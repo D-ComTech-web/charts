@@ -147,7 +147,7 @@
     "rollup-watch": "pnpm rollup --watch",
     "build": "npm-run-all tsc rollup bundle-dts",
     "build:watch": "npm-run-all tsc-incremental -p tsc-watch rollup-watch",
-    "build:prod": "cross-env NODE_ENV=production pnpm build",
+    "build:prod": "NODE_ENV=production pnpm build",
     "build:release": "cross-env BUILD_TAG=release pnpm build:prod",
     "build:toolkit": "pnpm --filter @tradingview/lwc-toolkit build",
     "prepare-release": "npm-run-all clean build:release && pnpm prepare-package-json-for-release",
