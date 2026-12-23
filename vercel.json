@@ -5,7 +5,7 @@
       "root": ".",
       "framework": "nextjs",
       "buildCommand": "pnpm build",
-      "installCommand": "pnpm install"
+      "installCommand": "pnpm install --frozen-lockfile --prod=false && pnpm --dir lightweight-charts install --frozen-lockfile --prod=false"
     }
   },
   "rewrites": [
