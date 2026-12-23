@@ -1,59 +1,31 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [
-    {
-      "path": "/api/alerts/evaluate",
-      "schedule": "0 0 * * *"
-    }
-  ],
+  "buildCommand": "pnpm build",
+  "installCommand": "pnpm install",
+  "framework": "nextjs",
+  "externals": {
+    "lightweight-charts": "lightweight-charts"
+  },
   "services": {
     "app": {
       "root": ".",
       "framework": "nextjs"
-    },
-    "indicator-examples": {
-      "root": "lightweight-charts/indicator-examples",
-      "framework": "vite",
-      "buildCommand": "pnpm build:examples:site",
-      "outputDirectory": "website"
-    },
-    "plugin-examples": {
-      "root": "lightweight-charts/plugin-examples",
-      "framework": "vite",
-      "buildCommand": "pnpm build:examples:site",
-      "outputDirectory": "website"
-    },
-    "website": {
-      "root": "lightweight-charts/website",
-      "framework": "docusaurus-2",
-      "buildCommand": "pnpm build",
-      "outputDirectory": "build"
     }
   },
   "rewrites": [
-    {
-      "source": "/indicators/(.*)",
-      "destination": {
-        "service": "indicator-examples"
-      }
-    },
-    {
-      "source": "/plugins/(.*)",
-      "destination": {
-        "service": "plugin-examples"
-      }
-    },
-    {
-      "source": "/docs/(.*)",
-      "destination": {
-        "service": "website"
-      }
-    },
     {
       "source": "/(.*)",
       "destination": {
         "service": "app"
       }
     }
-  ]
+  ],
+  "environmentVariables": {
+    "NEXT_PUBLIC_SUPABASE_URL": "$NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "$NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY": "$SUPABASE_SERVICE_ROLE_KEY",
+    "CRON_SECRET": "$CRON_SECRET",
+    "GROQ_API_KEY": "$GROQ_API_KEY",
+    "GROQ_MODEL": "$GROQ_MODEL"
+  }
 }
