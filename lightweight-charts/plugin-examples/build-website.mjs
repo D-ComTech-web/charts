@@ -17,6 +17,9 @@ const distFolder = resolve(currentDir, 'dist');
 const distSrcFolder = resolve(currentDir, 'dist', 'src');
 const websiteFolder = resolve(currentDir, 'website');
 const docsWebsiteFolder = resolve(currentDir, '..', 'website', 'build', 'plugin-examples');
+const baseHref = process.env.VERCEL === '1'
+	? '/plugins/'
+	: '/lightweight-charts/plugin-examples/';
 
 function emptyDir(dir) {
 	if (!existsSync(dir)) {
@@ -63,7 +66,7 @@ copy(
 	content => {
 		return content.replace(
 			'<head>',
-			'<head>\n<base href="/lightweight-charts/plugin-examples/">'
+			`<head>\n<base href="${baseHref}">`
 		);
 	}
 );

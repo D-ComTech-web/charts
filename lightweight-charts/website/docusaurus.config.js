@@ -17,6 +17,11 @@ const organizationName = process.env.GITHUB_ORGANIZATION_NAME || 'tradingview';
 const projectName = 'lightweight-charts';
 const projectUrl = `https://github.com/${organizationName}/${projectName}`;
 const githubPagesUrl = `https://${organizationName}.github.io`;
+const isVercel = process.env.VERCEL === '1';
+const siteBaseUrl = isVercel ? '/docs/' : `/${projectName}/`;
+const siteUrl = isVercel && process.env.VERCEL_URL
+	? `https://${process.env.VERCEL_URL}`
+	: githubPagesUrl;
 
 const cacheDir = path.resolve(
 	new URL('.', import.meta.url).pathname,
@@ -220,9 +225,9 @@ const getConfig = async () => {
 				onBrokenMarkdownLinks: 'warn',
 			},
 		},
-		favicon: '/favicon.ico',
-		url: githubPagesUrl,
-		baseUrl: `/${projectName}/`,
+		favicon: `${siteBaseUrl}favicon.ico`,
+		url: siteUrl,
+		baseUrl: siteBaseUrl,
 		organizationName,
 		projectName: 'lightweight-charts',
 		trailingSlash: false,
@@ -230,8 +235,8 @@ const getConfig = async () => {
 		future: {
 			faster: true,
 			v4: {
-				// required by `faster.ssgWorkerThreads`; our only postBuild hook
-				// (plugins/docs-markdown) does not use the removed `head` attribute
+				// required by `faster.ssgWorkerPages` and the removed legacy
+				// postBuild attribute; see docs for details.
 				removeLegacyPostBuildHeadAttribute: true,
 			},
 		},
@@ -242,7 +247,7 @@ const getConfig = async () => {
 				attributes: {
 					rel: 'apple-touch-icon',
 					sizes: '180x180',
-					href: `/${projectName}/img/favicon/apple-touch-icon.png`,
+					href: `${siteBaseUrl}img/favicon/apple-touch-icon.png`,
 				},
 			},
 			{
@@ -251,7 +256,7 @@ const getConfig = async () => {
 					rel: 'icon',
 					type: 'image/png',
 					sizes: '32x32',
-					href: `/${projectName}/img/favicon/32x32.png`,
+					href: `${siteBaseUrl}img/favicon/32x32.png`,
 				},
 			},
 			{
@@ -260,7 +265,7 @@ const getConfig = async () => {
 					rel: 'icon',
 					type: 'image/png',
 					sizes: '16x16',
-					href: `/${projectName}/img/favicon/16x16.png`,
+					href: `${siteBaseUrl}img/favicon/16x16.png`,
 				},
 			},
 			{
@@ -268,7 +273,7 @@ const getConfig = async () => {
 				attributes: {
 					rel: 'mask-icon',
 					color: '#2962ff',
-					href: `/${projectName}/img/favicon/safari-pinned-tab.svg`,
+					href: `${siteBaseUrl}img/favicon/safari-pinned-tab.svg`,
 				},
 			},
 			{
@@ -277,7 +282,7 @@ const getConfig = async () => {
 					rel: 'icon',
 					type: 'image/svg',
 					sizes: '32x32',
-					href: `/${projectName}/img/favicon/favicon.svg`,
+					href: `${siteBaseUrl}img/favicon/favicon.svg`,
 				},
 			},
 		],
