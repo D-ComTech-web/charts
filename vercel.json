@@ -3,9 +3,6 @@
   "buildCommand": "pnpm build",
   "installCommand": "pnpm install",
   "framework": "nextjs",
-  "externals": {
-    "lightweight-charts": "lightweight-charts"
-  },
   "services": {
     "app": {
       "root": ".",
