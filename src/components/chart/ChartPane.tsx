@@ -1,0 +1,62 @@
+"use client";
+
+import { useCandles } from "@/lib/client/queries";
+import { cls } from "@/lib/format";
+import type { ChartSlot } from "@/store/chart";
+import { usePreferences } from "@/store/preferences";
+import { PriceChart } from "./PriceChart";
+
+export interface ChartPaneProps {
+  slot: ChartSlot;
+  paneIndex: number;
+  isActive: boolean;
+  onActivate: () => void;
+  selectedDrawingId: string | null;
+  onSelectDrawing: (id: string | null) => void;
+  replayIndex?: number;
+  activeRing?: boolean;
+}
+
+/**
+ * One chart slot: fetches its own candles (deduplicated by TanStack Query across panes)
+ * and hands them to the Lightweight Charts (Dcom-Tech fork) renderer.
+ */
+export function ChartPane({
+  slot,
+  paneIndex,
+  isActive,
+  onActivate,
+  selectedDrawingId,
+  onSelectDrawing,
+  replayIndex = 0,
+  activeRing = true,
+}: ChartPaneProps) {
+  const quotesPollMs = usePreferences((s) => s.quotesPollMs);
+  const query = useCandles(slot, quotesPollMs);
+  const all = query.data?.candles ?? [];
+  const replaying = replayIndex > 0;
+  const candles = replaying ? all.slice(0, Math.max(1, Math.min(replayIndex, all.length))) : all;
+  const loading = query.isPending || (query.isFetching && all.length === 0);
+  const error = query.isError ? (query.error instanceof Error ? query.error.message : "Market data request failed.") : null;
+
+  return (
+    <div className={cls("h-full w-full overflow-hidden rounded-xl transition-shadow", activeRing ? (isActive ? "shadow-[0_0_0_1px_var(--c-accent)]" : "shadow-[0_0_0_1px_var(--c-line)]") : "")}>
+      <PriceChart
+        slot={slot}
+        candles={candles}
+        paneIndex={paneIndex}
+        isActive={isActive}
+        onActivate={onActivate}
+        selectedDrawingId={isActive ? selectedDrawingId : null}
+        onSelectDrawing={(id) => {
+          onSelectDrawing(id);
+          if (id) onActivate();
+        }}
+        replay={replaying}
+        loading={loading}
+        error={error}
+        onRetry={() => void query.refetch()}
+      />
+    </div>
+  );
+}

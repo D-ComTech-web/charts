@@ -1,0 +1,5 @@
+/* The example's chart, code, and prose; as wide as a plugin's README.
+   Headings are `.markdown > h2/h3`, sized by Infima like docs articles and plugin READMEs. */
+.body {
+	max-width: 880px;
+}

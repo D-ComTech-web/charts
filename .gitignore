@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+coverage/
+.env
+.env.local
+.env*.local
+*.tsbuildinfo
+
+# The chart engine source/build lives in ./lightweight-charts and is linked as a file: dependency.
+# Its own heavy folders are already ignored by its .gitignore; also ignore its caches here.
+/lightweight-charts/node_modules/
+/lightweight-charts/.cache/
+/lightweight-charts/lib/
