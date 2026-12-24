@@ -49,7 +49,7 @@ export async function compressImage(file: File, maxDim = 1400, quality = 0.82): 
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Your browser could not create a canvas for image compression.");
   // Fill first so transparent PNG screenshots don't turn black in JPEG.
-  ctx.fillStyle = "#0d131d";
+  ctx.fillStyle = "#131722";
   ctx.fillRect(0, 0, width, height);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";

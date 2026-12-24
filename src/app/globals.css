@@ -2,88 +2,90 @@
 @source not "../../lightweight-charts";
 
 /* ---------------------------------------------------------------------------
-   SLK Radar measured design tokens.
-   Default (light) matches the reference chart workspace; [data-theme="dark"]
-   matches its dark toggle; `.landing` scopes the fixed dark marketing palette.
+   TradingView colour system, applied across the SLK Radar chart workspace.
+   Values sampled from tradingview.com (light chart + dark chart): white canvas
+   with #ebebeb chrome and #2962ff / #089981 / #f23645 data colours in light;
+   #131722 canvas with #1e222d / #2a2e39 surfaces and #d1d4dc ink in dark.
+   `.landing` scopes the fixed dark marketing palette built from the same set.
 --------------------------------------------------------------------------- */
 
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --c-bg: #f4f4f5;
-  --c-bg-soft: #fafafa;
+  --c-bg: #ffffff;
+  --c-bg-soft: #f2f2f2;
   --c-surface: #ffffff;
-  --c-surface-2: #f4f4f5;
-  --c-surface-3: #ebebed;
-  --c-line: #e4e4e7;
-  --c-line-strong: #d4d4d8;
-  --c-ink: #18181b;
-  --c-muted: #71717a;
-  --c-faint: #a1a1aa;
+  --c-surface-2: #f0f3fa;
+  --c-surface-3: #ebebeb;
+  --c-line: #ebebeb;
+  --c-line-strong: #d1d4dc;
+  --c-ink: #131722;
+  --c-muted: #787b86;
+  --c-faint: #9598a1;
   --c-accent: #2962ff;
-  --c-accent-strong: #1e54e8;
+  --c-accent-strong: #1e53e5;
   --c-accent-ink: #ffffff;
   --c-up: #089981;
   --c-down: #f23645;
-  --c-warn: #d97706;
+  --c-warn: #f59e0b;
   --c-info: #2962ff;
   --c-purple: #7c3aed;
-  --c-shadow: 0 8px 24px -10px rgba(24, 24, 27, 0.18);
-  --grid-line: rgba(24, 24, 27, 0.04);
-  --chart-bar: #f4f4f5;
-  --chart-active: #ebebed;
-  --chart-overlay: rgba(255, 255, 255, 0.92);
+  --c-shadow: 0 8px 24px -10px rgba(19, 23, 34, 0.16);
+  --grid-line: rgba(19, 23, 34, 0.045);
+  --chart-bar: #f0f3fa;
+  --chart-active: #ebebeb;
+  --chart-overlay: rgba(255, 255, 255, 0.94);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --c-bg: #000000;
-  --c-bg-soft: #0a0a0b;
-  --c-surface: #131316;
-  --c-surface-2: #1e1e21;
-  --c-surface-3: #27272a;
-  --c-line: #27272a;
-  --c-line-strong: #3f3f46;
-  --c-ink: #fafafa;
-  --c-muted: #a1a1aa;
-  --c-faint: #71717a;
+  --c-bg: #131722;
+  --c-bg-soft: #0f121a;
+  --c-surface: #131722;
+  --c-surface-2: #1e222d;
+  --c-surface-3: #2a2e39;
+  --c-line: #2a2e39;
+  --c-line-strong: #363a45;
+  --c-ink: #d1d4dc;
+  --c-muted: #8f96a3;
+  --c-faint: #5d606b;
   --c-accent: #2962ff;
-  --c-accent-strong: #3b74ff;
+  --c-accent-strong: #3d74ff;
   --c-accent-ink: #ffffff;
   --c-up: #089981;
   --c-down: #f23645;
-  --c-warn: #f59e0b;
+  --c-warn: #ff9800;
   --c-info: #2962ff;
   --c-purple: #a78bfa;
   --c-shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.78);
-  --grid-line: rgba(250, 250, 250, 0.05);
-  --chart-bar: #1e1e21;
-  --chart-active: #27272a;
-  --chart-overlay: rgba(19, 19, 22, 0.92);
+  --grid-line: rgba(209, 212, 220, 0.045);
+  --chart-bar: #1e222d;
+  --chart-active: #2a2e39;
+  --chart-overlay: rgba(19, 23, 34, 0.94);
 }
 
-/* Fixed-dark SLK-style marketing palette (landing page only). */
+/* Fixed-dark TradingView marketing palette (landing page only). */
 .landing {
-  --c-bg: #0a0b0e;
-  --c-bg-soft: #0d0f13;
-  --c-surface: #111318;
-  --c-surface-2: #151920;
-  --c-surface-3: #1c2029;
-  --c-line: rgba(255, 255, 255, 0.08);
-  --c-line-strong: rgba(255, 255, 255, 0.16);
-  --c-ink: #f3f5f9;
-  --c-muted: #a3abbb;
-  --c-faint: #6f7787;
-  --c-accent: #0b5cff;
-  --c-accent-strong: #2a70ff;
+  --c-bg: #131722;
+  --c-bg-soft: #181c27;
+  --c-surface: #1e222d;
+  --c-surface-2: #222733;
+  --c-surface-3: #2a2e39;
+  --c-line: rgba(209, 212, 220, 0.1);
+  --c-line-strong: rgba(209, 212, 220, 0.2);
+  --c-ink: #d1d4dc;
+  --c-muted: #9aa0ac;
+  --c-faint: #6a6d78;
+  --c-accent: #2962ff;
+  --c-accent-strong: #4a76ff;
   --c-accent-ink: #ffffff;
   --c-up: #089981;
   --c-down: #f23645;
-  --c-warn: #f59e0b;
+  --c-warn: #ff9800;
   --c-info: #6ea4ff;
   --c-purple: #a78bfa;
   --c-shadow: 0 28px 70px -28px rgba(0, 0, 0, 0.85);
-  --grid-line: rgba(255, 255, 255, 0.035);
+  --grid-line: rgba(209, 212, 220, 0.04);
   color: var(--c-ink);
   background: var(--c-bg);
 }
