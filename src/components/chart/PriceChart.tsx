@@ -27,6 +27,8 @@ import { registerChartSnapshot } from "@/lib/client/chart-registry";
 import { fmtPrice, fmtPct } from "@/lib/format";
 import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
 import { computeIndicatorReadouts } from "@/lib/indicator-readouts";
+import { computeVolumeProfile, selectProfileCandles, type VolumeProfileResult } from "@/lib/volume-profile";
+import { VolumeProfileOverlay } from "./volume-profile-overlay";
 import { analyzeStructure, type StructureResult } from "@/lib/structure";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { providerInfo, timeframeLabel, type Candle } from "@/lib/types";
@@ -143,6 +145,7 @@ export function PriceChart({
   const magnet = useChart((s) => s.magnet);
   const allDrawings = useChart((s) => s.drawings);
   const toolStyles = useChart((s) => s.toolStyles);
+  const volumeProfile = useChart((s) => s.volumeProfile);
 
   const pal = getChartPalette(theme);
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
@@ -277,7 +280,9 @@ export function PriceChart({
   // -------------------------------------------------------------------------
   // Structural build: create chart + series for current appearance / indicators
   // -------------------------------------------------------------------------
-  const indicatorSig = indicators.map((i) => `${i.id}:${i.type}:${i.visible ? 1 : 0}:${JSON.stringify(i.params)}`).join("|");
+  const indicatorSig = indicators
+    .map((i) => `${i.id}:${i.type}:${i.visible ? 1 : 0}:${JSON.stringify(i.params)}:${i.color ?? ""}:${i.lineWidth ?? ""}`)
+    .join("|");
   // Only structural changes rebuild the chart. Visual appearance (colours, grid,
   // crosshair, volume, theme) is applied in place below, so those changes keep
   // the current viewport and never recreate indicator series.
@@ -427,6 +432,7 @@ export function PriceChart({
       typeCounts.set(ind.type, instanceIdx + 1);
       const defaults = def.colors;
       const colors = defaults.length > 1 ? defaults.map((_, i) => indicatorColors(ind.type, i, instanceIdx)) : [indicatorColors(ind.type, 0, instanceIdx)];
+      if (ind.color) colors[0] = ind.color;
       const res = computeIndicator(ind.type, seedCandles, params, colors);
       if (res.series.length === 0 && res.pane === "overlay") {
         // Overlay-only indicators such as Fibonacci price levels
@@ -460,7 +466,7 @@ export function PriceChart({
         if (s.type === "histogram") {
           opts.base = 0;
         } else {
-          opts.lineWidth = s.lineWidth ?? 2;
+          opts.lineWidth = ind.lineWidth ?? s.lineWidth ?? 2;
         }
         if (s.priceFormat) opts.priceFormat = s.priceFormat;
         const series =
@@ -1087,6 +1093,19 @@ export function PriceChart({
   const legendChange = legendCandle && legendPrev && legendPrev.close !== 0 ? ((legendCandle.close - legendPrev.close) / legendPrev.close) * 100 : null;
   const readouts = useMemo(() => computeIndicatorReadouts(indicators, candles), [indicators, candles]);
 
+  let profile: VolumeProfileResult | null = null;
+  if (geom && volumeProfile.enabled && candles.length > 0) {
+    let range: { from: number; to: number } | null = null;
+    try {
+      const r = builtRef.current?.chart.timeScale().getVisibleLogicalRange();
+      if (r) range = { from: r.from, to: r.to };
+    } catch {
+      /* chart may be mid-rebuild */
+    }
+    const slice = selectProfileCandles(candles, volumeProfile, range);
+    profile = computeVolumeProfile(slice, { rows: volumeProfile.rows, valueAreaPct: volumeProfile.valueAreaPct });
+  }
+
   // Draft preview
   const activeMeta = activeTool === "cursor" ? null : drawingToolMeta(activeTool);
   const previewTool: DrawingKind | null = draft?.tool ?? (drawingToolActive ? activeTool : null);
@@ -1222,6 +1241,20 @@ export function PriceChart({
             )}
           </div>
         ) : null}
+        {profile && profile.hasVolume ? (
+          <div className="tabular flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-4 text-muted">
+            <span className="whitespace-nowrap">
+              <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: pal.accent }} aria-hidden="true" />
+              <span className="font-medium">VP POC</span> <span className="font-semibold text-ink">{fmtPrice(profile.poc)}</span>
+            </span>
+            <span className="whitespace-nowrap">
+              <span className="font-medium">VAH</span> <span className="font-semibold text-ink">{fmtPrice(profile.vah)}</span>
+            </span>
+            <span className="whitespace-nowrap">
+              <span className="font-medium">VAL</span> <span className="font-semibold text-ink">{fmtPrice(profile.val)}</span>
+            </span>
+          </div>
+        ) : null}
       </div>
 
       {/* Overlay: SMC structure + user drawings + active draft */}
@@ -1272,6 +1305,17 @@ export function PriceChart({
               yOfPrice={(p) => yOfPrice(geom, p)}
               nearest={(t) => nearestIndex(candles, t)}
             />
+
+            {profile ? (
+              <VolumeProfileOverlay
+                profile={profile}
+                geom={{ W: geom.W, H: geom.H }}
+                palette={pal}
+                yOfPrice={(p) => yOfPrice(geom, p)}
+                mode={volumeProfile.mode}
+                fixedBars={volumeProfile.fixedBars}
+              />
+            ) : null}
 
             {drawings.map((d) => {
               if (d.hidden) return null;

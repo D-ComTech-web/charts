@@ -60,6 +60,11 @@ describe("computeIndicatorReadouts", () => {
     expect(out[0]!.series[0]!.value).toBe("—");
   });
 
+  it("uses the indicator colour override for the primary series", () => {
+    const out = computeIndicatorReadouts([{ id: "sma", type: "sma", params: { period: 20 }, visible: true, color: "#ff0000" }], data);
+    expect(out[0]!.series[0]!.color).toBe("#ff0000");
+  });
+
   it("summarises price-line-only overlays such as Fibonacci levels", () => {
     const out = computeIndicatorReadouts([{ id: "fib", type: "fibonacci", params: { lookback: 50 }, visible: true }], data);
     expect(out).toHaveLength(1);

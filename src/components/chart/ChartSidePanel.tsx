@@ -38,6 +38,7 @@ import { cls, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
 import { INDICATOR_DEFS, indicatorDef, latestIndicatorSnapshot, type IndicatorType } from "@/lib/indicators";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { analyzeStructure } from "@/lib/structure";
+import type { VolumeProfileMode } from "@/lib/volume-profile";
 import { providerInfo, timeframeLabel, type Candle, type ProviderId } from "@/lib/types";
 import { useAi } from "@/store/ai";
 import { useAlerts } from "@/store/alerts";
@@ -86,7 +87,15 @@ export function IndicatorManager() {
   const removeIndicator = useChart((s) => s.removeIndicator);
   const toggleIndicator = useChart((s) => s.toggleIndicator);
   const setIndicatorParams = useChart((s) => s.setIndicatorParams);
+  const setIndicatorStyle = useChart((s) => s.setIndicatorStyle);
+  const presets = useChart((s) => s.indicatorPresets);
+  const saveIndicatorPreset = useChart((s) => s.saveIndicatorPreset);
+  const applyIndicatorPreset = useChart((s) => s.applyIndicatorPreset);
+  const deleteIndicatorPreset = useChart((s) => s.deleteIndicatorPreset);
+  const vp = useChart((s) => s.volumeProfile);
+  const updateVolumeProfile = useChart((s) => s.updateVolumeProfile);
   const [addType, setAddType] = useState<IndicatorType>("rsi");
+  const [presetName, setPresetName] = useState("");
 
   const already = new Set(indicators.map((i) => i.type));
   const canAdd = (t: IndicatorType) => t === "sma" || t === "ema" || !already.has(t);
@@ -96,6 +105,77 @@ export function IndicatorManager() {
 
   return (
     <div className="space-y-3">
+      <div className="rounded-[10px] border border-line bg-surface-2/60 p-3">
+        <Toggle
+          checked={vp.enabled}
+          onChange={(v) => updateVolumeProfile({ enabled: v })}
+          label={<span className="text-xs font-semibold">Volume Profile</span>}
+          description="Volume traded by price, drawn on the price pane with POC and value-area (VAH/VAL) levels. Markets without volume data show a clear notice instead of fabricated values."
+        />
+        {vp.enabled ? (
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="mb-0.5 block text-[10px] font-medium text-muted">Range</span>
+              <Select
+                value={vp.mode}
+                onChange={(e) => updateVolumeProfile({ mode: e.target.value as VolumeProfileMode })}
+                className="h-7 text-xs"
+                aria-label="Volume profile range"
+              >
+                <option value="visible">Visible range</option>
+                <option value="session">UTC session</option>
+                <option value="fixed">Fixed bars</option>
+              </Select>
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block text-[10px] font-medium text-muted">Rows</span>
+              <Input
+                type="number"
+                min={6}
+                max={80}
+                value={vp.rows}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateVolumeProfile({ rows: v });
+                }}
+                className="h-7 px-2 text-xs"
+                aria-label="Volume profile rows"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block text-[10px] font-medium text-muted">Value area %</span>
+              <Input
+                type="number"
+                min={50}
+                max={95}
+                value={vp.valueAreaPct}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateVolumeProfile({ valueAreaPct: v });
+                }}
+                className="h-7 px-2 text-xs"
+                aria-label="Value area percent"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block text-[10px] font-medium text-muted">Fixed bars</span>
+              <Input
+                type="number"
+                min={20}
+                max={500}
+                value={vp.fixedBars}
+                disabled={vp.mode !== "fixed"}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateVolumeProfile({ fixedBars: v });
+                }}
+                className="h-7 px-2 text-xs disabled:opacity-50"
+                aria-label="Fixed range bars"
+              />
+            </label>
+          </div>
+        ) : null}
+      </div>
       <div className="rounded-[10px] border border-line bg-surface-2/60 p-3">
         <p className="text-xs font-semibold text-ink">Add indicator</p>
         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
@@ -200,10 +280,97 @@ export function IndicatorManager() {
                       })}
                     </div>
                   ) : null}
+                  <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-line/70 pt-2">
+                    <label className="flex items-center gap-1.5 text-[10px] font-medium text-muted">
+                      Colour
+                      <input
+                        type="color"
+                        aria-label={`${def.label} colour`}
+                        value={/^#[0-9a-fA-F]{6}$/.test(ind.color ?? "") ? ind.color! : /^#[0-9a-fA-F]{6}$/.test(def.colors[0] ?? "") ? def.colors[0]! : "#2962ff"}
+                        onChange={(e) => setIndicatorStyle(ind.id, { color: e.target.value })}
+                        className="h-6 w-7 cursor-pointer rounded border border-line bg-surface p-0.5"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[10px] font-medium text-muted">
+                      Width
+                      <Select
+                        aria-label={`${def.label} line width`}
+                        value={String(ind.lineWidth ?? 2)}
+                        onChange={(e) => setIndicatorStyle(ind.id, { lineWidth: Number(e.target.value) })}
+                        className="h-6 w-14 px-1 text-[10px]"
+                      >
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                      </Select>
+                    </label>
+                  </div>
                 </li>
               );
             })}
           </ul>
+        )}
+      </div>
+
+      <div>
+        <p className="mb-2 text-xs font-semibold text-ink">Presets</p>
+        <div className="flex gap-2">
+          <Input
+            value={presetName}
+            maxLength={60}
+            onChange={(e) => setPresetName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && indicators.length > 0) {
+                saveIndicatorPreset(presetName);
+                setPresetName("");
+              }
+            }}
+            placeholder="e.g. Trend + momentum"
+            aria-label="Indicator preset name"
+            className="h-8 flex-1 text-xs"
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={indicators.length === 0}
+            onClick={() => {
+              saveIndicatorPreset(presetName);
+              setPresetName("");
+            }}
+          >
+            Save
+          </Button>
+        </div>
+        {presets.length > 0 ? (
+          <ul className="mt-2 space-y-1.5">
+            {presets.map((preset) => (
+              <li key={preset.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2 py-1.5">
+                <div className="min-w-0">
+                  <p className="truncate text-[11.5px] font-medium text-ink">{preset.name}</p>
+                  <p className="truncate text-[10px] text-faint">{preset.indicators.map((i) => indicatorDef(i.type).label).join(", ") || "Empty set"}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button variant="secondary" size="sm" onClick={() => applyIndicatorPreset(preset.id)}>
+                    Apply
+                  </Button>
+                  <button
+                    type="button"
+                    aria-label={`Delete preset ${preset.name}`}
+                    title="Delete preset"
+                    onClick={() => deleteIndicatorPreset(preset.id)}
+                    className="rounded-md p-1.5 text-faint transition hover:bg-down/10 hover:text-down"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-[10.5px] leading-relaxed text-faint">
+            Save the current indicator set (types, params, colours and widths) to reuse it. Presets stay in this
+            browser workspace for now; cloud sync of indicator presets is tracked with the sync overhaul.
+          </p>
         )}
       </div>
       <p className="text-[11px] leading-relaxed text-faint">

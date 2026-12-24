@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { defaultIndicatorParams, type IndicatorType } from "@/lib/indicators";
 import type { LineStyleKind } from "@/lib/drawing-geometry";
+import { DEFAULT_VOLUME_PROFILE, type VolumeProfileSettings } from "@/lib/volume-profile";
 import { uid } from "@/lib/format";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
@@ -21,6 +22,17 @@ export interface ChartIndicator {
   type: IndicatorType;
   params: Record<string, number>;
   visible: boolean;
+  /** Optional override for the primary series colour. */
+  color?: string;
+  /** Optional override for line width (1–3). */
+  lineWidth?: number;
+}
+
+export interface IndicatorPreset {
+  id: string;
+  name: string;
+  createdAt: string;
+  indicators: ChartIndicator[];
 }
 
 export interface Appearance {
@@ -208,6 +220,8 @@ export interface ChartState {
   slots: ChartSlot[];
   activeSlot: number;
   indicators: ChartIndicator[];
+  indicatorPresets: IndicatorPreset[];
+  volumeProfile: VolumeProfileSettings;
   appearance: Appearance;
   smc: SmcSettings;
   activeTool: DrawingTool;
@@ -231,6 +245,11 @@ export interface ChartState {
   removeIndicator: (id: string) => void;
   toggleIndicator: (id: string) => void;
   setIndicatorParams: (id: string, params: Record<string, number>) => void;
+  setIndicatorStyle: (id: string, patch: Pick<Partial<ChartIndicator>, "color" | "lineWidth">) => void;
+  saveIndicatorPreset: (name: string) => string;
+  applyIndicatorPreset: (id: string) => void;
+  deleteIndicatorPreset: (id: string) => void;
+  updateVolumeProfile: (patch: Partial<VolumeProfileSettings>) => void;
   updateAppearance: (patch: Partial<Appearance>) => void;
   resetAppearance: () => void;
   updateSmc: (patch: Partial<SmcSettings>) => void;
@@ -276,6 +295,8 @@ export const useChart = create<ChartState>()(
       slots: DEFAULT_SLOTS.map((s) => ({ ...s })),
       activeSlot: 0,
       indicators: [],
+      indicatorPresets: [],
+      volumeProfile: { ...DEFAULT_VOLUME_PROFILE },
       appearance: { ...DEFAULT_APPEARANCE },
       smc: { ...DEFAULT_SMC },
       activeTool: "cursor",
@@ -327,6 +348,32 @@ export const useChart = create<ChartState>()(
       toggleIndicator: (id) => set({ indicators: get().indicators.map((i) => (i.id === id ? { ...i, visible: !i.visible } : i)) }),
       setIndicatorParams: (id, params) =>
         set({ indicators: get().indicators.map((i) => (i.id === id ? { ...i, params: { ...i.params, ...params } } : i)) }),
+      setIndicatorStyle: (id, patch) =>
+        set({ indicators: get().indicators.map((i) => (i.id === id ? { ...i, ...patch } : i)) }),
+      saveIndicatorPreset: (name) => {
+        const id = uid("ip");
+        const preset: IndicatorPreset = {
+          id,
+          name: name.trim().slice(0, 60) || `Preset ${get().indicatorPresets.length + 1}`,
+          createdAt: new Date().toISOString(),
+          indicators: get().indicators.map((i) => ({ ...i, params: { ...i.params } })),
+        };
+        set({ indicatorPresets: [preset, ...get().indicatorPresets].slice(0, 30) });
+        return id;
+      },
+      applyIndicatorPreset: (id) => {
+        const preset = get().indicatorPresets.find((p) => p.id === id);
+        if (!preset) return;
+        set({ indicators: preset.indicators.map((i) => ({ ...i, params: { ...i.params } })) });
+      },
+      deleteIndicatorPreset: (id) => set({ indicatorPresets: get().indicatorPresets.filter((p) => p.id !== id) }),
+      updateVolumeProfile: (patch) => {
+        const next = { ...get().volumeProfile, ...patch };
+        next.rows = Math.min(80, Math.max(6, Math.round(next.rows)));
+        next.valueAreaPct = Math.min(95, Math.max(50, Math.round(next.valueAreaPct)));
+        next.fixedBars = Math.min(500, Math.max(20, Math.round(next.fixedBars)));
+        set({ volumeProfile: next });
+      },
       updateAppearance: (patch) => set({ appearance: { ...get().appearance, ...patch } }),
       resetAppearance: () => set({ appearance: { ...DEFAULT_APPEARANCE } }),
       updateSmc: (patch) => set({ smc: { ...get().smc, ...patch } }),
@@ -442,6 +489,8 @@ export const useChart = create<ChartState>()(
         slots: s.slots,
         activeSlot: s.activeSlot,
         indicators: s.indicators,
+        indicatorPresets: s.indicatorPresets,
+        volumeProfile: s.volumeProfile,
         appearance: s.appearance,
         smc: s.smc,
         activeTool: s.activeTool,

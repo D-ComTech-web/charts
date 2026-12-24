@@ -19,6 +19,7 @@ export interface IndicatorLike {
   type: IndicatorType;
   params: Record<string, number>;
   visible: boolean;
+  color?: string;
 }
 
 export function formatIndicatorValue(value: number | null | undefined): string {
@@ -37,7 +38,7 @@ export function computeIndicatorReadouts(indicators: IndicatorLike[], candles: C
     if (!ind.visible) continue;
     const def = indicatorDef(ind.type);
     const params = { ...defaultIndicatorParams(ind.type), ...ind.params };
-    const res = computeIndicator(ind.type, candles, params);
+    const res = computeIndicator(ind.type, candles, params, ind.color ? [ind.color] : undefined);
     const series = res.series.map((s) => {
       const last = s.data.length > 0 ? s.data[s.data.length - 1] : undefined;
       return { label: s.label, value: formatIndicatorValue(last?.value ?? null), color: s.color };
