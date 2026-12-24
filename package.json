@@ -5,13 +5,12 @@
   "description": "Vantick — an AI-assisted trading workspace: charts, market structure, scanner, alerts, journal, analytics and backtesting.",
   "scripts": {
     "dev": "next dev",
-    "build:engine": "pnpm --dir lightweight-charts build:prod && node scripts/prepare-chart-engine.mjs",
-    "build": "pnpm build:engine && next build",
+    "verify:engine": "node scripts/verify-chart-engine.mjs",
+    "build": "pnpm verify:engine && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "sync:engine": "node scripts/sync-chart-engine.mjs"
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",

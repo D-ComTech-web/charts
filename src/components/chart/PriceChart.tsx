@@ -6,25 +6,31 @@ import {
   BarSeries,
   BaselineSeries,
   CandlestickSeries,
-  ColorType,
-  CrosshairMode,
   HistogramSeries,
   LineSeries,
   LineStyle,
   createChart,
+  type AreaStyleOptions,
+  type BarStyleOptions,
+  type BaselineStyleOptions,
+  type CandlestickStyleOptions,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
+  type LineStyleOptions,
   type Logical,
   type MouseEventParams,
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { Minus, Plus, RotateCcw } from "lucide-react";
+import { ChevronsRight, Crosshair, Lock, LockOpen, Minus, Plus, RotateCcw } from "lucide-react";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
-import { registerChartSnapshot } from "@/lib/client/chart-registry";
-import { fmtPrice, fmtPct } from "@/lib/format";
+import { registerChartControls, registerChartSnapshot } from "@/lib/client/chart-registry";
+import { fmtPrice, fmtPct, cls } from "@/lib/format";
+import { buildIndicatorReadouts, readoutAt } from "@/lib/chart/readouts";
+import { formatCrosshairTime, sessionMarkers } from "@/lib/chart/time";
+import { chartSourceCandles, isOhlcChartType } from "@/lib/chart/transform";
 import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
 import { analyzeStructure, type StructureResult } from "@/lib/structure";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
@@ -33,6 +39,7 @@ import { useChart, type ChartSlot, type ChartType, type Drawing, type DrawingKin
 import { usePreferences } from "@/store/preferences";
 import { getChartPalette, defaultDrawingColor, indicatorColors, withAlpha, type ChartPalette } from "./palette";
 import { renderDrawingShape, type PxPoint } from "./drawing-shapes";
+import { applyChartOptions, applyMainSeriesOptions, buildChartOptions, mainSeriesOptions } from "./chart-options";
 
 // Lightweight Charts v5 series APIs are generic over series type; this component manages
 // heterogeneous series collections, so a permissive alias keeps the plumbing readable.
@@ -55,6 +62,9 @@ interface Built {
   indicatorSeries: BuiltIndicator[];
   priceLines: IPriceLine[];
   paneCount: number;
+  slotKey: string;
+  paneKey: string;
+  intraday: boolean;
   dispose: () => void;
 }
 
@@ -107,12 +117,6 @@ function nearestOhlc(candle: Candle, price: number): number {
   return best;
 }
 
-function timeAxisLabel(time: number, intraday: boolean): string {
-  const d = new Date(time * 1000);
-  if (intraday) return d.toLocaleString("en-US", { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
-  return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "2-digit" });
-}
-
 export function PriceChart({
   slot,
   candles,
@@ -133,6 +137,8 @@ export function PriceChart({
   const activeTool = useChart((s) => s.activeTool);
   const magnet = useChart((s) => s.magnet);
   const allDrawings = useChart((s) => s.drawings);
+  const autoScale = useChart((s) => s.autoScale);
+  const priceScaleLocked = useChart((s) => s.priceScaleLocked);
 
   const pal = getChartPalette(theme);
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
@@ -260,117 +266,64 @@ export function PriceChart({
   }
 
   // -------------------------------------------------------------------------
-  // Structural build: create chart + series for current appearance / indicators
+  // Structural build: create chart + series for the slot, chart type and
+  // indicator pane layout. Appearance/indicator-parameter changes are applied
+  // in place (options effect below) and never dispose the chart.
   // -------------------------------------------------------------------------
-  const indicatorSig = indicators.map((i) => `${i.id}:${i.type}:${i.visible ? 1 : 0}:${JSON.stringify(i.params)}`).join("|");
-  const buildKey = JSON.stringify({ slotKey, theme, appearance, indicatorSig, paneIndex });
+  const chartType = appearance.chartType;
+  const indicatorStructureSig = indicators.map((i) => `${i.id}:${i.type}:${i.visible ? 1 : 0}`).join("|");
+  const paneKey = `${slotKey}|${indicatorStructureSig}`;
+  const buildKey = JSON.stringify({ slotKey, chartType, indicatorStructureSig, showVolume: appearance.showVolume, paneIndex });
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const pal = getChartPalette(theme);
+    const pal = getChartPalette(usePreferences.getState().theme);
     const app = useChart.getState().appearance;
     const inds = useChart.getState().indicators;
+    const view = useChart.getState();
     const seedCandles = candlesRef.current;
+    const previous = builtRef.current;
+    // Rebuilds caused by chart-type / indicator-layout changes keep the current
+    // zoom + pan position instead of re-fitting the viewport.
+    const preservedRange = previous && previous.slotKey === slotKey ? previous.chart.timeScale().getVisibleLogicalRange() : null;
 
-    const chart = createChart(container, {
-      autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: pal.bg },
-        textColor: pal.muted,
-        fontSize: 11,
-        fontFamily: 'Geist, "Geist Fallback", Arial, sans-serif',
-        attributionLogo: false,
-        panes: { separatorColor: pal.line, separatorHoverColor: pal.lineStrong, enableResize: true },
-      },
-      grid: {
-        vertLines: { color: pal.grid, visible: app.grid },
-        horzLines: { color: pal.grid, visible: app.grid },
-      },
-      crosshair: {
-        mode: app.crosshair ? CrosshairMode.Normal : CrosshairMode.Hidden,
-        vertLine: { color: withAlpha(pal.accent, 0.5), width: 1, style: LineStyle.Dashed, labelBackgroundColor: pal.surface2 },
-        horzLine: { color: withAlpha(pal.accent, 0.5), width: 1, style: LineStyle.Dashed, labelBackgroundColor: pal.surface2 },
-      },
-      rightPriceScale: {
-        borderColor: pal.line,
-        scaleMargins: app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 },
-      },
-      leftPriceScale: { visible: false, borderColor: pal.line },
-      timeScale: {
-        borderColor: pal.line,
-        timeVisible: intraday,
-        secondsVisible: false,
-        rightOffset: 5,
-        barSpacing: 7,
-        minBarSpacing: 0.4,
-        fixLeftEdge: false,
-        lockVisibleTimeRangeOnResize: true,
-      },
-      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
-      localization: { priceFormatter: (p: number) => fmtPrice(p) },
-    });
+    const chart = createChart(
+      container,
+      buildChartOptions(app, pal, { intraday, autoScale: view.autoScale, priceScaleLocked: view.priceScaleLocked }),
+    );
 
     // Main series
-    let mainSeries: AnySeries;
     const firstClose = seedCandles[0]?.close ?? 0;
-    if (app.chartType === "candles") {
+    let mainSeries: AnySeries;
+    if (app.chartType === "line") {
       mainSeries = chart.addSeries(
-        CandlestickSeries,
-        {
-          upColor: app.upColor,
-          downColor: app.downColor,
-          wickUpColor: app.wickUpColor,
-          wickDownColor: app.wickDownColor,
-          borderVisible: false,
-          priceLineVisible: false,
-          lastValueVisible: true,
-        },
+        LineSeries,
+        mainSeriesOptions("line", app) as Partial<LineStyleOptions>,
+        0,
+      ) as unknown as AnySeries;
+    } else if (app.chartType === "area") {
+      mainSeries = chart.addSeries(
+        AreaSeries,
+        mainSeriesOptions("area", app) as Partial<AreaStyleOptions>,
+        0,
+      ) as unknown as AnySeries;
+    } else if (app.chartType === "baseline") {
+      mainSeries = chart.addSeries(
+        BaselineSeries,
+        mainSeriesOptions("baseline", app, firstClose) as Partial<BaselineStyleOptions>,
         0,
       ) as unknown as AnySeries;
     } else if (app.chartType === "bars") {
       mainSeries = chart.addSeries(
         BarSeries,
-        {
-          upColor: app.upColor,
-          downColor: app.downColor,
-          thinBars: false,
-          priceLineVisible: false,
-          lastValueVisible: true,
-        },
-        0,
-      ) as unknown as AnySeries;
-    } else if (app.chartType === "line") {
-      mainSeries = chart.addSeries(LineSeries, { color: app.lineColor, lineWidth: 2, priceLineVisible: false, lastValueVisible: true }, 0) as unknown as AnySeries;
-    } else if (app.chartType === "area") {
-      mainSeries = chart.addSeries(
-        AreaSeries,
-        {
-          lineColor: app.lineColor,
-          topColor: app.areaTopColor,
-          bottomColor: app.areaBottomColor,
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: true,
-        },
+        mainSeriesOptions("bars", app) as Partial<BarStyleOptions>,
         0,
       ) as unknown as AnySeries;
     } else {
       mainSeries = chart.addSeries(
-        BaselineSeries,
-        {
-          baseValue: { type: "price", price: firstClose },
-          topLineColor: app.upColor,
-          topFillColor1: withAlpha(app.upColor, 0.28),
-          topFillColor2: withAlpha(app.upColor, 0.03),
-          bottomLineColor: app.downColor,
-          bottomFillColor1: withAlpha(app.downColor, 0.03),
-          bottomFillColor2: withAlpha(app.downColor, 0.28),
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: true,
-        },
+        CandlestickSeries,
+        mainSeriesOptions(app.chartType, app, firstClose) as Partial<CandlestickStyleOptions>,
         0,
       ) as unknown as AnySeries;
     }
@@ -475,12 +428,19 @@ export function PriceChart({
       builtIndicators.push({ id: ind.id, type: ind.type, params, colors: res.series.map((s) => s.color), series: created });
     }
 
-    // Distribute panes: main pane keeps the majority of the height.
+    // Distribute panes: restore the user's saved heights for this layout, else
+    // keep the main pane dominant and shrink oscillator panes.
+    const buildPaneKey = paneKey;
     if (nextPane > 1) {
       try {
         const panes = chart.panes();
-        panes[0]?.setStretchFactor(1);
-        for (let p = 1; p < panes.length; p++) panes[p]?.setStretchFactor(0.26);
+        const saved = view.paneStretch[buildPaneKey];
+        if (saved && saved.length === panes.length) {
+          panes.forEach((pane, i) => pane.setStretchFactor(saved[i] ?? 1));
+        } else {
+          panes[0]?.setStretchFactor(1);
+          for (let p = 1; p < panes.length; p++) panes[p]?.setStretchFactor(0.26);
+        }
       } catch {
         /* pane stretching is best-effort */
       }
@@ -513,6 +473,9 @@ export function PriceChart({
       indicatorSeries: builtIndicators,
       priceLines,
       paneCount: nextPane,
+      slotKey,
+      paneKey: buildPaneKey,
+      intraday,
       dispose: () => {
         try {
           chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
@@ -527,10 +490,66 @@ export function PriceChart({
     builtRef.current = built;
     setHoverIndex(null);
     setOverlaySize({ w: container.clientWidth, h: container.clientHeight });
-    applyDataRef.current(true);
+    applyDataRef.current(!preservedRange);
+    if (preservedRange) {
+      try {
+        chart.timeScale().setVisibleLogicalRange(preservedRange);
+      } catch {
+        chart.timeScale().fitContent();
+      }
+    }
     setTick((v) => v + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buildKey]);
+
+  // -------------------------------------------------------------------------
+  // In-place option updates: appearance, theme and view controls never rebuild
+  // the chart, so zoom/pan position is preserved.
+  // -------------------------------------------------------------------------
+  const appearanceSig = JSON.stringify(appearance);
+  useEffect(() => {
+    const built = builtRef.current;
+    if (!built) return;
+    const app = useChart.getState().appearance;
+    const palNow = getChartPalette(usePreferences.getState().theme);
+    const view = useChart.getState();
+    applyChartOptions(built.chart, app, palNow, {
+      intraday: built.intraday,
+      autoScale: view.autoScale,
+      priceScaleLocked: view.priceScaleLocked,
+    });
+    applyMainSeriesOptions(built.mainSeries, built.kind, app, candlesRef.current[0]?.close ?? 0);
+    if (built.volumeSeries) applyDataRef.current(false);
+    setTick((v) => v + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appearanceSig, theme, autoScale, priceScaleLocked]);
+
+  // Persist pane heights after the user drags a pane separator.
+  useEffect(() => {
+    const onUp = () => {
+      const built = builtRef.current;
+      if (!built) return;
+      const panes = built.chart.panes();
+      if (panes.length < 2) return;
+      const factors = panes.map((p) => Number(p.getStretchFactor().toFixed(4)));
+      const stored = useChart.getState().paneStretch[built.paneKey];
+      if (stored && stored.length === factors.length && stored.every((v, i) => Math.abs(v - (factors[i] ?? 0)) < 1e-3)) return;
+      useChart.getState().setPaneStretch(built.paneKey, factors);
+    };
+    window.addEventListener("pointerup", onUp);
+    return () => window.removeEventListener("pointerup", onUp);
+  }, []);
+
+  // Expose viewport controls to the workspace toolbar and keyboard shortcuts.
+  useEffect(() => {
+    return registerChartControls(paneIndex, {
+      zoomIn: () => zoomChart(0.8),
+      zoomOut: () => zoomChart(1.25),
+      fitContent: () => resetChartView(),
+      goToLatest: () => scrollToLatestBars(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paneIndex]);
 
   // Dispose on unmount
   useEffect(() => {
@@ -561,8 +580,9 @@ export function PriceChart({
     if (list.length === 0) return;
     const t = (c: Candle) => c.time as UTCTimestamp;
     const kind = built.kind;
-    if (kind === "candles" || kind === "bars") {
-      built.mainSeries.setData(list.map((c) => ({ time: t(c), open: c.open, high: c.high, low: c.low, close: c.close })));
+    if (isOhlcChartType(kind)) {
+      const source = chartSourceCandles(list, kind);
+      built.mainSeries.setData(source.map((c) => ({ time: t(c), open: c.open, high: c.high, low: c.low, close: c.close })));
     } else {
       built.mainSeries.setData(list.map((c) => ({ time: t(c), value: c.close })));
     }
@@ -612,6 +632,36 @@ export function PriceChart({
   useEffect(() => {
     applyDataRef.current(false);
   }, [candles, slotKey]);
+
+  // Indicator parameter edits only recompute series data — the chart and panes stay intact.
+  const indicatorDataSig = indicators.map((i) => `${i.id}:${i.visible ? 1 : 0}:${JSON.stringify(i.params)}`).join("|");
+  useEffect(() => {
+    const built = builtRef.current;
+    if (!built || built.indicatorSeries.length === 0) return;
+    const list = candlesRef.current;
+    if (list.length === 0) return;
+    const current = useChart.getState().indicators;
+    let changed = false;
+    for (const ind of built.indicatorSeries) {
+      const stored = current.find((i) => i.id === ind.id);
+      if (!stored || !stored.visible) continue;
+      const params = { ...defaultIndicatorParams(stored.type), ...stored.params };
+      ind.params = params;
+      const res = computeIndicator(ind.type, list, params, ind.colors);
+      ind.series.forEach((target, idx) => {
+        const src = res.series[idx];
+        if (!src) return;
+        const data =
+          src.type === "histogram"
+            ? src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value, color: p.color ?? src.color }))
+            : src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value }));
+        target.setData(data);
+      });
+      changed = true;
+    }
+    if (changed) setTick((v) => v + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [indicatorDataSig]);
 
   // -------------------------------------------------------------------------
   // Crosshair mirroring between layout slots
@@ -695,7 +745,8 @@ export function PriceChart({
       out.height = lwcCanvas.height || Math.max(1, container.clientHeight);
       const ctx = out.getContext("2d");
       if (!ctx) return null;
-      ctx.fillStyle = getChartPalette(usePreferences.getState().theme).bg;
+      const snapAppearance = useChart.getState().appearance;
+      ctx.fillStyle = snapAppearance.backgroundColor || getChartPalette(usePreferences.getState().theme).bg;
       ctx.fillRect(0, 0, out.width, out.height);
       ctx.drawImage(lwcCanvas, 0, 0, out.width, out.height);
 
@@ -899,6 +950,19 @@ export function PriceChart({
   const legendPrev = hoverIndex !== null ? candles[hoverIndex - 1] ?? null : candles[candles.length - 2] ?? null;
   const legendChange = legendCandle && legendPrev && legendPrev.close !== 0 ? ((legendCandle.close - legendPrev.close) / legendPrev.close) * 100 : null;
 
+  // Indicator values in the legend follow the hovered bar (or the latest bar).
+  const readoutSeries = useMemo(() => buildIndicatorReadouts(indicators, candles), [indicators, candles]);
+  const legendReadouts = useMemo(
+    () => readoutAt(readoutSeries, hoverIndex ?? candles.length - 1, candles.length),
+    [readoutSeries, hoverIndex, candles.length],
+  );
+
+  // Session markers are rendered for intraday timeframes when enabled in settings.
+  const sessions = useMemo(
+    () => (appearance.sessions && intraday ? sessionMarkers(candles, appearance.timezone) : []),
+    [appearance.sessions, appearance.timezone, intraday, candles],
+  );
+
   // Draft preview
   const previewTool: DrawingKind | null = drawingToolActive && hoverPoint && (draft || drawingToolPoints(activeTool) === 1) ? (draft?.tool ?? activeTool) : null;
   let previewNode: ReactNode = null;
@@ -963,6 +1027,7 @@ export function PriceChart({
       ) : null}
 
       {/* Legend — SLK-style compact overlay: SYMBOL · TF · SOURCE  Live  O H L C */}
+      {appearance.legend ? (
       <div className="pointer-events-none absolute left-2.5 top-2 z-10 flex max-w-[calc(100%-84px)] flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-4">
           <InstrumentIcon provider={slot.provider} symbol={slot.symbol} display={display} size={18} />
@@ -1008,10 +1073,26 @@ export function PriceChart({
               </span>
             ))}
             {legendChange !== null ? <span style={{ color: legendChange >= 0 ? pal.up : pal.down }}>{fmtPct(legendChange)}</span> : null}
-            <span className="hidden text-muted sm:inline">{timeAxisLabel(legendCandle.time, intraday)}</span>
+            <span className="hidden text-muted sm:inline">{formatCrosshairTime(legendCandle.time, appearance.timezone, intraday)}</span>
           </div>
         ) : null}
+        {legendReadouts.map((r) => (
+          <div key={r.id} data-indicator-readout={r.type} className="tabular flex flex-wrap items-center gap-x-2 gap-y-0 text-[10.5px] leading-4">
+            <span className="font-semibold" style={{ color: r.values[0]?.color ?? pal.accent }}>
+              {r.title}
+            </span>
+            {r.values.map((v) => (
+              <span key={v.key} className="text-muted">
+                {r.values.length > 1 ? `${v.label} ` : ""}
+                <span className="font-medium" style={{ color: v.color }}>
+                  {v.value === null ? "—" : fmtPrice(v.value, Math.abs(v.value) >= 1000 ? undefined : 2)}
+                </span>
+              </span>
+            ))}
+          </div>
+        ))}
       </div>
+      ) : null}
 
       {/* Overlay: SMC structure + user drawings + active draft */}
       {geom ? (
@@ -1045,6 +1126,20 @@ export function PriceChart({
             </clipPath>
           </defs>
           <g clipPath={`url(#${clipId})`}>
+            {sessions.map((marker, i) => {
+              const x = xOfTime(geom, marker.time);
+              if (x === null || x < -1 || x > geom.W + 1) return null;
+              return (
+                <g key={`session-${marker.time}-${i}`} style={{ pointerEvents: "none" }}>
+                  <line x1={x} y1={0} x2={x} y2={geom.H} stroke={withAlpha(pal.muted, 0.28)} strokeWidth={1} strokeDasharray="3 4" />
+                  {i > 0 && x > 240 && geom.W > 480 ? (
+                    <text x={x + 4} y={12} fontSize={9} fontWeight={600} fill={withAlpha(pal.muted, 0.85)}>
+                      {marker.label}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })}
             <SmcOverlay
               structure={structure}
               candles={candles}
@@ -1106,13 +1201,13 @@ export function PriceChart({
         </svg>
       ) : null}
 
-      {/* Navigation controls — zoom in / out / reset bottom-left, Auto bottom-right (SLK placement) */}
+      {/* Navigation controls — zoom in/out/fit bottom-left; crosshair, price-scale lock, auto scale, go-to-latest bottom-right */}
       {candles.length > 0 && !loading && !error ? (
         <>
           <div className="absolute bottom-[30px] left-2.5 z-30 flex overflow-hidden rounded-[4px] border border-line bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
             <button
               type="button"
-              title="Zoom in"
+              title="Zoom in (+)"
               aria-label="Zoom in"
               onClick={() => zoomChart(0.8)}
               className="focus-ring flex h-6 w-6 items-center justify-center text-muted transition hover:bg-surface-2 hover:text-ink"
@@ -1121,7 +1216,7 @@ export function PriceChart({
             </button>
             <button
               type="button"
-              title="Zoom out"
+              title="Zoom out (-)"
               aria-label="Zoom out"
               onClick={() => zoomChart(1.25)}
               className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
@@ -1130,7 +1225,7 @@ export function PriceChart({
             </button>
             <button
               type="button"
-              title="Reset view (fit all candles)"
+              title="Fit content / reset view (0)"
               aria-label="Reset chart view"
               onClick={resetChartView}
               className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
@@ -1138,14 +1233,56 @@ export function PriceChart({
               <RotateCcw size={11} />
             </button>
           </div>
-          <button
-            type="button"
-            title="Auto-fit latest bars (scroll to real time)"
-            onClick={scrollToLatestBars}
-            className="focus-ring absolute bottom-[30px] right-2 z-30 h-5 rounded-[4px] border border-accent/45 bg-surface px-1.5 text-[11px] font-medium leading-none text-accent transition hover:bg-accent/10"
-          >
-            Auto
-          </button>
+          <div className="absolute bottom-[30px] right-2 z-30 flex overflow-hidden rounded-[4px] border border-line bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
+            <button
+              type="button"
+              title={`Crosshair ${appearance.crosshair ? "on" : "off"} (C)`}
+              aria-label="Toggle crosshair"
+              aria-pressed={appearance.crosshair}
+              onClick={() => useChart.getState().updateAppearance({ crosshair: !appearance.crosshair })}
+              className={cls(
+                "focus-ring flex h-6 w-6 items-center justify-center transition hover:bg-surface-2",
+                appearance.crosshair ? "text-accent" : "text-muted hover:text-ink",
+              )}
+            >
+              <Crosshair size={13} />
+            </button>
+            <button
+              type="button"
+              title={priceScaleLocked ? "Unlock price scale (L)" : "Lock price scale (L)"}
+              aria-label="Toggle price scale lock"
+              aria-pressed={priceScaleLocked}
+              onClick={() => useChart.getState().setPriceScaleLocked(!priceScaleLocked)}
+              className={cls(
+                "focus-ring flex h-6 w-6 items-center justify-center border-l border-line transition hover:bg-surface-2",
+                priceScaleLocked ? "text-accent" : "text-muted hover:text-ink",
+              )}
+            >
+              {priceScaleLocked ? <Lock size={12} /> : <LockOpen size={12} />}
+            </button>
+            <button
+              type="button"
+              title={`Auto scale ${autoScale ? "on" : "off"} (A)`}
+              aria-label="Toggle auto scale"
+              aria-pressed={autoScale}
+              onClick={() => useChart.getState().setAutoScale(!autoScale)}
+              className={cls(
+                "focus-ring h-6 border-l border-line px-1.5 text-[11px] font-medium leading-none transition hover:bg-surface-2",
+                autoScale ? "text-accent" : "text-muted hover:text-ink",
+              )}
+            >
+              Auto
+            </button>
+            <button
+              type="button"
+              title="Go to latest bars (End)"
+              aria-label="Go to latest bars"
+              onClick={scrollToLatestBars}
+              className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
+            >
+              <ChevronsRight size={13} />
+            </button>
+          </div>
         </>
       ) : null}
 
@@ -1154,7 +1291,7 @@ export function PriceChart({
         <div className="pointer-events-none absolute bottom-2 left-3 z-10 flex items-center gap-2 rounded-md border border-line bg-surface/90 px-2 py-1 text-[10px] text-muted backdrop-blur">
           <span className="font-semibold text-accent">{draft ? "Click to finish · Esc cancels" : hoverPoint ? `Click to place ${toolLabel(activeTool)}` : ""}</span>
           <span className="tabular">{fmtPrice(hoverPoint.price)}</span>
-          <span>{timeAxisLabel(hoverPoint.time, intraday)}</span>
+          <span>{formatCrosshairTime(hoverPoint.time, appearance.timezone, intraday)}</span>
           {magnet ? <span className="text-warn">Magnet</span> : null}
         </div>
       ) : null}

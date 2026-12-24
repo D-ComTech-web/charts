@@ -19,7 +19,7 @@ export interface ChartPaneProps {
 
 /**
  * One chart slot: fetches its own candles (deduplicated by TanStack Query across panes)
- * and hands them to the Lightweight Charts (Dcom-Tech fork) renderer.
+ * and hands them to the Lightweight Charts renderer.
  */
 export function ChartPane({
   slot,

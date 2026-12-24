@@ -7,8 +7,8 @@ coverage/
 .env*.local
 *.tsbuildinfo
 
-# The chart engine source/build lives in ./lightweight-charts and is linked as a file: dependency.
-# Its own heavy folders are already ignored by its .gitignore; also ignore its caches here.
+# The app consumes the registry `lightweight-charts` package. The vendored fork in
+# ./lightweight-charts is kept as reference source only and is not built or linked.
 /lightweight-charts/node_modules/
 /lightweight-charts/.cache/
 /lightweight-charts/lib/

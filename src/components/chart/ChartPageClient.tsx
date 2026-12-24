@@ -9,12 +9,15 @@ import {
   ArrowUp,
   ArrowUpRight,
   BellRing,
+  BrickWall,
   Camera,
+  CandlestickChart,
   ChartArea,
   ChartCandlestick,
   ChartColumn,
   ChartLine,
   ChartNoAxesCombined,
+  ChartSpline,
   Check,
   CheckCheck,
   ChevronDown,
@@ -26,6 +29,7 @@ import {
   FolderOpen,
   GitBranch,
   History,
+  Keyboard,
   Layers,
   LogOut,
   Magnet,
@@ -34,6 +38,7 @@ import {
   Minus,
   MousePointer2,
   PanelRight,
+  PanelRightClose,
   Pause,
   Play,
   Plus,
@@ -65,8 +70,8 @@ import { ChartPane } from "@/components/chart/ChartPane";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
-import { Button, Field, Input, Modal, Select, Toggle } from "@/components/ui";
-import { takeChartSnapshot } from "@/lib/client/chart-registry";
+import { Button, Field, Input, Modal, Segmented, Select, Toggle } from "@/components/ui";
+import { getChartControls, takeChartSnapshot } from "@/lib/client/chart-registry";
 import { useCandles, useQuotes } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
 import { clamp, cls, fmtCompact, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
@@ -74,13 +79,16 @@ import { instrumentLabel, searchInstruments } from "@/lib/market/instruments";
 import { isProvider, isTimeframe, providerInfo, statusLabel, TIMEFRAMES, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
 import { useAlerts } from "@/store/alerts";
 import {
+  CHART_TIMEZONES,
   DRAWING_TOOLS,
+  PRICE_PRECISION_OPTIONS,
   useChart,
   type ChartSlot,
   type ChartType,
   type DrawingTool,
   type LayoutCount,
 } from "@/store/chart";
+import { getChartPalette } from "./palette";
 import { usePreferences } from "@/store/preferences";
 import { useWatchlist } from "@/store/watchlist";
 
@@ -137,10 +145,45 @@ const ALL_TOOLS: DrawingTool[] = ["cursor", ...RAIL_GROUPS.flatMap((g) => g.tool
 
 const CHART_TYPES: Array<{ value: ChartType; label: string; icon: LucideIcon }> = [
   { value: "candles", label: "Candlesticks", icon: ChartCandlestick },
+  { value: "hollow", label: "Hollow candles", icon: CandlestickChart },
+  { value: "heikinAshi", label: "Heikin Ashi", icon: ChartSpline },
   { value: "bars", label: "OHLC bars", icon: ChartColumn },
   { value: "line", label: "Line", icon: ChartLine },
   { value: "area", label: "Area", icon: ChartArea },
   { value: "baseline", label: "Baseline", icon: ChartNoAxesCombined },
+  { value: "renko", label: "Renko bricks", icon: BrickWall },
+];
+
+const CHART_SHORTCUTS: Array<{ group: string; items: Array<{ keys: string; label: string }> }> = [
+  {
+    group: "Chart view",
+    items: [
+      { keys: "+ / -", label: "Zoom in / out" },
+      { keys: "0", label: "Fit content (reset view)" },
+      { keys: "End", label: "Go to latest bars" },
+      { keys: "A", label: "Toggle auto scale" },
+      { keys: "L", label: "Toggle price scale lock" },
+      { keys: "C", label: "Toggle crosshair" },
+    ],
+  },
+  {
+    group: "Drawings",
+    items: [
+      { keys: "M", label: "Toggle magnet snap" },
+      { keys: "Esc", label: "Cancel drawing / back to cursor" },
+      { keys: "Delete", label: "Remove selected drawing" },
+      { keys: "Ctrl/⌘ + Z", label: "Undo drawing change" },
+      { keys: "Ctrl/⌘ + Y", label: "Redo drawing change" },
+    ],
+  },
+  {
+    group: "Workspace",
+    items: [
+      { keys: "H", label: "Show / hide side panel" },
+      { keys: "F", label: "Enter / exit fullscreen" },
+      { keys: "?", label: "Open this shortcut help" },
+    ],
+  },
 ];
 
 const INLINE_TIMEFRAMES: Timeframe[] = ["5m", "15m", "1h", "4h", "1d"];
@@ -172,7 +215,7 @@ const FEED_ALIASES: Record<string, ProviderId> = {
 
 type ToolbarMenu = "timeframes" | "chartType" | "layout" | "user" | null;
 type MobileMenu = "tf" | "tools" | "more" | null;
-type ModalId = "symbols" | "indicators" | "smc" | "appearance" | "layouts" | null;
+type ModalId = "symbols" | "indicators" | "smc" | "appearance" | "layouts" | "shortcuts" | null;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -410,6 +453,79 @@ export function ChartPageClient() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Chart workspace shortcuts (ignored while typing or when a dialog is open).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      const key = e.key;
+      if (key === "?") {
+        if (modal) return;
+        e.preventDefault();
+        openModal("shortcuts");
+        return;
+      }
+      if (modal) return;
+      const state = useChart.getState();
+      const controls = getChartControls(state.activeSlot);
+      const toggle = (fn: () => void) => {
+        if (e.repeat) return;
+        e.preventDefault();
+        fn();
+      };
+      switch (key) {
+        case "+":
+        case "=":
+          e.preventDefault();
+          controls?.zoomIn();
+          break;
+        case "-":
+        case "_":
+          e.preventDefault();
+          controls?.zoomOut();
+          break;
+        case "0":
+          e.preventDefault();
+          controls?.fitContent();
+          break;
+        case "End":
+          e.preventDefault();
+          controls?.goToLatest();
+          break;
+        case "a":
+        case "A":
+          toggle(() => state.setAutoScale(!state.autoScale));
+          break;
+        case "l":
+        case "L":
+          toggle(() => state.setPriceScaleLocked(!state.priceScaleLocked));
+          break;
+        case "c":
+        case "C":
+          toggle(() => state.updateAppearance({ crosshair: !state.appearance.crosshair }));
+          break;
+        case "m":
+        case "M":
+          if (!replayOn) toggle(() => state.setMagnet(!state.magnet));
+          break;
+        case "h":
+        case "H":
+          toggle(() => setPanelOpen((v) => !v));
+          break;
+        case "f":
+        case "F":
+          toggle(() => toggleFullscreen());
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modal, replayOn]);
 
   function selectInstrument(provider: ProviderId, symbol: string) {
     useChart.getState().setSlotInstrument(activeSlot, provider, symbol);
@@ -993,27 +1109,26 @@ export function ChartPageClient() {
 
         <span className="mx-1 hidden h-5 w-px shrink-0 bg-line lg:block" />
 
-        {/* Undo / redo */}
+        {/* Panels & keyboard help (undo/redo live in the drawing rail and mobile bar) */}
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            title="Undo drawing change (Ctrl+Z)"
-            aria-label="Undo drawing change"
-            disabled={!canUndo}
-            onClick={() => useChart.getState().undoDrawings()}
-            className={ICON_BTN}
+            title={panelOpen ? "Hide side panel (H)" : "Show side panel (H)"}
+            aria-label={panelOpen ? "Hide side panel" : "Show side panel"}
+            aria-pressed={panelOpen}
+            onClick={() => setPanelOpen((v) => !v)}
+            className={cls(ICON_BTN, panelOpen && "bg-surface-2 text-ink")}
           >
-            <Undo2 size={16} />
+            {panelOpen ? <PanelRightClose size={17} /> : <PanelRight size={17} />}
           </button>
           <button
             type="button"
-            title="Redo drawing change (Ctrl+Y)"
-            aria-label="Redo drawing change"
-            disabled={!canRedo}
-            onClick={() => useChart.getState().redoDrawings()}
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+            onClick={() => openModal("shortcuts")}
             className={ICON_BTN}
           >
-            <Redo2 size={16} />
+            <Keyboard size={17} />
           </button>
         </div>
       </div>
@@ -1449,6 +1564,15 @@ export function ChartPageClient() {
                           { label: "Chart snapshot", icon: Camera, onSelect: () => void handleSnapshot() },
                           { label: "Chart settings", icon: Settings2, onSelect: () => openModal("appearance") },
                           { label: "Structure overlays", icon: Layers, onSelect: () => openModal("smc") },
+                          {
+                            label: panelOpen ? "Hide side panel" : "Show side panel",
+                            icon: PanelRight,
+                            onSelect: () => {
+                              setPanelOpen((v) => !v);
+                              setMobileMenu(null);
+                            },
+                          },
+                          { label: "Keyboard shortcuts", icon: Keyboard, onSelect: () => openModal("shortcuts") },
                           { label: isFullscreen ? "Exit fullscreen" : "Fullscreen", icon: isFullscreen ? Minimize2 : Maximize2, onSelect: toggleFullscreen },
                           {
                             label: theme === "dark" ? "Light theme" : "Dark theme",
@@ -1564,6 +1688,7 @@ export function ChartPageClient() {
       <SmcModal open={modal === "smc"} onClose={() => setModal(null)} />
       <AppearanceModal open={modal === "appearance"} onClose={() => setModal(null)} onOpenSmc={() => setModal("smc")} />
       <LayoutsModal open={modal === "layouts"} onClose={() => setModal(null)} />
+      <ShortcutsModal open={modal === "shortcuts"} onClose={() => setModal(null)} />
     </div>
   );
 }
@@ -1629,17 +1754,83 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
   );
 }
 
+/** Colour field whose empty value follows the active theme palette. */
+function ThemeColorField({
+  label,
+  value,
+  fallback,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  fallback: string;
+  onChange: (v: string) => void;
+}) {
+  const active = value.trim() !== "";
+  return (
+    <Field label={label}>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          value={active ? value : fallback}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-8 w-10 shrink-0 cursor-pointer rounded-lg border border-line bg-surface p-1"
+          aria-label={`${label} colour`}
+        />
+        <Input
+          value={active ? value : fallback}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-8 font-mono text-xs"
+          aria-label={`${label} value`}
+        />
+        <button
+          type="button"
+          title={active ? "Follow the active theme colour" : "Following the active theme colour"}
+          aria-label={`Use theme colour for ${label}`}
+          disabled={!active}
+          onClick={() => onChange("")}
+          className="focus-ring h-8 shrink-0 rounded-md border border-line px-2 text-[11px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
+        >
+          Theme
+        </button>
+      </div>
+    </Field>
+  );
+}
+
+type AppearanceTab = "chart" | "appearance" | "scales" | "time";
+
 function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; onClose: () => void; onOpenSmc: () => void }) {
   const appearance = useChart((s) => s.appearance);
   const update = useChart((s) => s.updateAppearance);
   const reset = useChart((s) => s.resetAppearance);
-  const showCandleColors = appearance.chartType === "candles" || appearance.chartType === "bars" || appearance.chartType === "baseline";
+  const autoScale = useChart((s) => s.autoScale);
+  const setAutoScale = useChart((s) => s.setAutoScale);
+  const priceScaleLocked = useChart((s) => s.priceScaleLocked);
+  const setPriceScaleLocked = useChart((s) => s.setPriceScaleLocked);
+  const theme = usePreferences((s) => s.theme);
+  const pal = getChartPalette(theme);
+  const [tab, setTab] = useState<AppearanceTab>("chart");
+
+  const type = appearance.chartType;
+  const isCandle = type === "candles" || type === "hollow" || type === "heikinAshi" || type === "renko";
+  const isBars = type === "bars";
+  const isBaseline = type === "baseline";
+  const isLine = type === "line" || type === "area";
+  const showWick = type === "candles" || type === "hollow" || type === "heikinAshi";
+  const showBorder = type === "candles" || type === "heikinAshi" || type === "renko";
+  const showAreaFill = type === "area";
+  const showBodyColors = isCandle || isBars || isBaseline;
+  const showBorderColors = showBorder || type === "hollow";
+  const bodyUpLabel = isBaseline ? "Bullish colour" : type === "heikinAshi" ? "Up HA candles" : isBars ? "Up bars" : type === "hollow" ? "Up outline" : "Up candles";
+  const bodyDownLabel = isBaseline ? "Bearish colour" : type === "heikinAshi" ? "Down HA candles" : isBars ? "Down bars" : "Down candles";
+
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="Chart settings"
-      subtitle="Global chart styling. Colours are stored as hex so exported snapshots render identically."
+      subtitle="Appearance and scale options apply to every chart slot and are stored per browser."
       size="lg"
       footer={
         <>
@@ -1654,7 +1845,15 @@ function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; onClose:
             Structure overlays
           </Button>
           <div className="flex-1" />
-          <Button variant="ghost" icon={<RotateCcw size={14} />} onClick={reset}>
+          <Button
+            variant="ghost"
+            icon={<RotateCcw size={14} />}
+            onClick={() => {
+              reset();
+              setAutoScale(true);
+              setPriceScaleLocked(false);
+            }}
+          >
             Reset defaults
           </Button>
           <Button variant="primary" onClick={onClose}>
@@ -1663,49 +1862,263 @@ function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; onClose:
         </>
       }
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Chart type" className="sm:col-span-2">
-          <Select value={appearance.chartType} onChange={(e) => update({ chartType: e.target.value as ChartType })}>
-            {CHART_TYPES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {showCandleColors ? (
-          <div className="grid grid-cols-2 gap-3 sm:col-span-2">
-            <ColorField label="Up candles" value={appearance.upColor} onChange={(v) => update({ upColor: v })} />
-            <ColorField label="Down candles" value={appearance.downColor} onChange={(v) => update({ downColor: v })} />
-            <ColorField label="Up wicks" value={appearance.wickUpColor} onChange={(v) => update({ wickUpColor: v })} />
-            <ColorField label="Down wicks" value={appearance.wickDownColor} onChange={(v) => update({ wickDownColor: v })} />
-          </div>
-        ) : null}
-        {appearance.chartType === "line" || appearance.chartType === "area" || appearance.chartType === "baseline" ? (
-          <div className="grid grid-cols-2 gap-3 sm:col-span-2">
-            <ColorField label="Line colour" value={appearance.lineColor} onChange={(v) => update({ lineColor: v })} />
-          </div>
-        ) : null}
-        {appearance.chartType === "area" || appearance.chartType === "baseline" ? (
-          <div className="grid grid-cols-2 gap-3 sm:col-span-2">
-            <Field label="Area top / fill">
-              <Input value={appearance.areaTopColor} onChange={(e) => update({ areaTopColor: e.target.value })} className="h-8 font-mono text-xs" />
-            </Field>
-            <Field label="Area bottom / fade">
-              <Input value={appearance.areaBottomColor} onChange={(e) => update({ areaBottomColor: e.target.value })} className="h-8 font-mono text-xs" />
-            </Field>
-          </div>
-        ) : null}
-        <div className="space-y-3 sm:col-span-2">
-          <Toggle checked={appearance.showVolume} onChange={(v) => update({ showVolume: v })} label="Volume histogram" description="Shown as an overlay at the bottom of the price pane when candles or bars are selected." />
-          <Toggle checked={appearance.grid} onChange={(v) => update({ grid: v })} label="Grid lines" description="Horizontal and vertical guide lines." />
-          <Toggle checked={appearance.crosshair} onChange={(v) => update({ crosshair: v })} label="Crosshair" description="Dashed crosshair with price and time labels, mirrored across layout slots." />
-          <Toggle checked={appearance.watermark} onChange={(v) => update({ watermark: v })} label="Instrument watermark" description="Large faded symbol and timeframe behind the chart." />
+      <Segmented<AppearanceTab>
+        className="mb-4"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: "chart", label: "Chart" },
+          { value: "appearance", label: "Appearance" },
+          { value: "scales", label: "Scales" },
+          { value: "time", label: "Time" },
+        ]}
+      />
+
+      {tab === "chart" ? (
+        <div className="space-y-4">
+          <Field label="Chart type">
+            <Select value={type} onChange={(e) => update({ chartType: e.target.value as ChartType })}>
+              {CHART_TYPES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <p className="text-[11px] leading-relaxed text-muted">
+            {type === "heikinAshi"
+              ? "Heikin Ashi averages each candle with the prior HA open/close to smooth trends."
+              : type === "hollow"
+                ? "Hollow candles draw up candles as outlines and fill down candles."
+                : type === "renko"
+                  ? "Renko builds wick-less bricks from close moves of one ATR(14)-derived brick size."
+                  : "Candle, bar and line styles can be customised below."}
+          </p>
+
+          {showBodyColors ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <ColorField label={bodyUpLabel} value={appearance.upColor} onChange={(v) => update({ upColor: v })} />
+              <ColorField label={bodyDownLabel} value={appearance.downColor} onChange={(v) => update({ downColor: v })} />
+              {showWick ? (
+                <>
+                  <ColorField label="Up wicks" value={appearance.wickUpColor} onChange={(v) => update({ wickUpColor: v })} />
+                  <ColorField label="Down wicks" value={appearance.wickDownColor} onChange={(v) => update({ wickDownColor: v })} />
+                </>
+              ) : null}
+            </div>
+          ) : null}
+
+          {showBorderColors ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <ColorField label="Border up" value={appearance.borderUpColor} onChange={(v) => update({ borderUpColor: v })} />
+              <ColorField label="Border down" value={appearance.borderDownColor} onChange={(v) => update({ borderDownColor: v })} />
+            </div>
+          ) : null}
+
+          {(showWick || showBorder) && type !== "renko" ? (
+            <div className="space-y-3 border-t border-line pt-3">
+              {showWick ? (
+                <Toggle checked={appearance.wickVisible} onChange={(v) => update({ wickVisible: v })} label="Show wicks" description="Draw high/low wicks on candle bodies." />
+              ) : null}
+              {showBorder ? (
+                <Toggle checked={appearance.candleBorder} onChange={(v) => update({ candleBorder: v })} label="Candle body borders" description="Outline candle bodies with the border colours." />
+              ) : null}
+            </div>
+          ) : null}
+
+          {isLine ? (
+            <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
+              <ColorField label="Line colour" value={appearance.lineColor} onChange={(v) => update({ lineColor: v })} />
+              {showAreaFill ? (
+                <>
+                  <Field label="Area top / fill">
+                    <Input value={appearance.areaTopColor} onChange={(e) => update({ areaTopColor: e.target.value })} className="h-8 font-mono text-xs" aria-label="Area top fill colour" />
+                  </Field>
+                  <Field label="Area bottom / fade">
+                    <Input value={appearance.areaBottomColor} onChange={(e) => update({ areaBottomColor: e.target.value })} className="h-8 font-mono text-xs" aria-label="Area bottom fill colour" />
+                  </Field>
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </div>
+      ) : null}
+
+      {tab === "appearance" ? (
+        <div className="space-y-4">
+          <div className="rounded-[10px] border border-line bg-surface-2/50 p-3">
+            <Toggle
+              checked={appearance.backgroundColor !== ""}
+              onChange={(v) => update({ backgroundColor: v ? (theme === "dark" ? "#0d1117" : "#ffffff") : "" })}
+              label="Custom chart background"
+              description={`Off follows the ${theme} theme canvas (${pal.bg}).`}
+            />
+            {appearance.backgroundColor !== "" ? (
+              <div className="mt-3">
+                <ColorField label="Background colour" value={appearance.backgroundColor} onChange={(v) => update({ backgroundColor: v })} />
+              </div>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <ThemeColorField label="Horizontal grid colour" value={appearance.gridHorizontalColor} fallback={pal.grid} onChange={(v) => update({ gridHorizontalColor: v })} />
+            <ThemeColorField label="Vertical grid colour" value={appearance.gridVerticalColor} fallback={pal.grid} onChange={(v) => update({ gridVerticalColor: v })} />
+          </div>
+          <div className="space-y-3 border-t border-line pt-3">
+            <Toggle checked={appearance.grid} onChange={(v) => update({ grid: v })} label="Grid lines" description="Master switch for chart guide lines." />
+            <Toggle
+              checked={appearance.grid && appearance.gridHorizontal}
+              disabled={!appearance.grid}
+              onChange={(v) => update({ gridHorizontal: v })}
+              label="Horizontal grid lines"
+              description="Price-level guide lines."
+            />
+            <Toggle
+              checked={appearance.grid && appearance.gridVertical}
+              disabled={!appearance.grid}
+              onChange={(v) => update({ gridVertical: v })}
+              label="Vertical grid lines"
+              description="Time-axis guide lines."
+            />
+          </div>
+
+          <div className="space-y-3 border-t border-line pt-3">
+            <Toggle checked={appearance.crosshair} onChange={(v) => update({ crosshair: v })} label="Crosshair" description="Crosshair with price and time labels, mirrored across layout slots." />
+            {appearance.crosshair ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <ThemeColorField label="Crosshair colour" value={appearance.crosshairColor} fallback={pal.accent} onChange={(v) => update({ crosshairColor: v })} />
+                <Field label="Crosshair line style">
+                  <Select value={appearance.crosshairStyle} onChange={(e) => update({ crosshairStyle: e.target.value as "solid" | "dashed" | "dotted" })}>
+                    <option value="solid">Solid</option>
+                    <option value="dashed">Dashed</option>
+                    <option value="dotted">Dotted</option>
+                  </Select>
+                </Field>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="space-y-3 border-t border-line pt-3">
+            <Toggle checked={appearance.showVolume} onChange={(v) => update({ showVolume: v })} label="Volume histogram" description="Overlay at the bottom of the price pane." />
+            <Toggle checked={appearance.legend} onChange={(v) => update({ legend: v })} label="Legend" description="Symbol, OHLC, change and indicator readouts in the top-left corner." />
+            <Toggle checked={appearance.watermark} onChange={(v) => update({ watermark: v })} label="Instrument watermark" description="Large faded symbol and timeframe behind the chart." />
+            <Toggle checked={appearance.lastPriceLabel} onChange={(v) => update({ lastPriceLabel: v })} label="Last price label" description="Shows the latest value on the price scale." />
+            <Toggle checked={appearance.lastPriceLine} onChange={(v) => update({ lastPriceLine: v })} label="Last price line" description="Draws a horizontal line from the latest bar to the price scale." />
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "scales" ? (
+        <div className="space-y-4">
+          <div className="space-y-3">
+            <Toggle
+              checked={autoScale}
+              onChange={setAutoScale}
+              label="Auto scale price axis"
+              description="Keep the visible bars fitted to the price axis (A). Turn off to fix the scale range manually."
+            />
+            <Toggle
+              checked={priceScaleLocked}
+              onChange={setPriceScaleLocked}
+              label="Lock price scale"
+              description="Prevent drag-resizing the price axis with the pointer (L)."
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
+            <Field label="Top margin (%)" hint="Shown as a fraction of the pane height (0–50).">
+              <Input
+                type="number"
+                min={0}
+                max={50}
+                step={1}
+                value={Math.round(appearance.scaleTop * 100)}
+                onChange={(e) => update({ scaleTop: clamp(Number(e.target.value) / 100, 0, 0.5) })}
+                aria-label="Top price scale margin percent"
+              />
+            </Field>
+            <Field label="Bottom margin (%)" hint={appearance.showVolume ? "Volume overlay needs at least 24% at the bottom." : "Shown as a fraction of the pane height (0–50)."}>
+              <Input
+                type="number"
+                min={0}
+                max={50}
+                step={1}
+                value={Math.round(appearance.scaleBottom * 100)}
+                onChange={(e) => update({ scaleBottom: clamp(Number(e.target.value) / 100, 0, 0.5) })}
+                aria-label="Bottom price scale margin percent"
+              />
+            </Field>
+            <Field label="Price precision" className="sm:col-span-2" hint="Auto picks decimals from the instrument price magnitude.">
+              <Select
+                value={String(appearance.pricePrecision)}
+                onChange={(e) => update({ pricePrecision: e.target.value === "auto" ? "auto" : Number(e.target.value) })}
+                aria-label="Price precision"
+              >
+                {PRICE_PRECISION_OPTIONS.map((o) => (
+                  <option key={String(o.value)} value={String(o.value)}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "time" ? (
+        <div className="space-y-4">
+          <Field label="Chart timezone" hint="Applied to the time axis, crosshair labels, legend time and session markers.">
+            <Select value={appearance.timezone} onChange={(e) => update({ timezone: e.target.value })} aria-label="Chart timezone">
+              {CHART_TIMEZONES.map((z) => (
+                <option key={z.value} value={z.value}>
+                  {z.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Toggle
+            checked={appearance.sessions}
+            onChange={(v) => update({ sessions: v })}
+            label="Session markers"
+            description="Draw day/session boundaries and date labels on intraday charts, using the selected timezone."
+          />
+          <p className="text-[11px] leading-relaxed text-faint">
+            Session markers are shown on intraday timeframes (1m–4H). Daily and higher timeframes already sit on a calendar grid.
+          </p>
+        </div>
+      ) : null}
+    </Modal>
+  );
+}
+
+function ShortcutsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Keyboard shortcuts"
+      subtitle="Shortcuts work while the chart workspace is focused and are ignored while typing in a field."
+      size="lg"
+      footer={
+        <Button variant="primary" onClick={onClose}>
+          Done
+        </Button>
+      }
+    >
+      <div className="grid gap-5 sm:grid-cols-2">
+        {CHART_SHORTCUTS.map((group) => (
+          <section key={group.group}>
+            <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-faint">{group.group}</h4>
+            <ul className="space-y-1.5">
+              {group.items.map((item) => (
+                <li key={item.keys} className="flex items-center justify-between gap-3 text-[13px]">
+                  <span className="text-muted">{item.label}</span>
+                  <kbd className="shrink-0 rounded-md border border-line bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-ink">{item.keys}</kbd>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
-      <p className="mt-4 text-[11px] leading-relaxed text-faint">
-        Theme (dark / light) follows the theme toggle in the chart toolbar and re-colours the chart engine to match.
-      </p>
     </Modal>
   );
 }

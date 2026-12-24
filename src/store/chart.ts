@@ -3,11 +3,39 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { defaultIndicatorParams, type IndicatorType } from "@/lib/indicators";
-import { uid } from "@/lib/format";
+import { clamp, uid } from "@/lib/format";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
-export type ChartType = "candles" | "bars" | "line" | "area" | "baseline";
+export type ChartType = "candles" | "hollow" | "heikinAshi" | "bars" | "line" | "area" | "baseline" | "renko";
 export type LayoutCount = 1 | 2 | 3 | 4;
+export type CrosshairStyle = "solid" | "dashed" | "dotted";
+export type PricePrecision = "auto" | number;
+
+export const PRICE_PRECISION_OPTIONS: Array<{ value: PricePrecision; label: string }> = [
+  { value: "auto", label: "Auto" },
+  { value: 0, label: "0" },
+  { value: 1, label: "1" },
+  { value: 2, label: "2" },
+  { value: 3, label: "3" },
+  { value: 4, label: "4" },
+  { value: 5, label: "5" },
+  { value: 6, label: "6" },
+  { value: 7, label: "7" },
+  { value: 8, label: "8" },
+];
+
+export const CHART_TIMEZONES: Array<{ value: string; label: string }> = [
+  { value: "local", label: "Local time" },
+  { value: "UTC", label: "UTC" },
+  { value: "America/New_York", label: "New York (UTC-5/-4)" },
+  { value: "America/Chicago", label: "Chicago (UTC-6/-5)" },
+  { value: "Europe/London", label: "London (UTC+0/+1)" },
+  { value: "Europe/Berlin", label: "Berlin (UTC+1/+2)" },
+  { value: "Asia/Dubai", label: "Dubai (UTC+4)" },
+  { value: "Asia/Singapore", label: "Singapore (UTC+8)" },
+  { value: "Asia/Tokyo", label: "Tokyo (UTC+9)" },
+  { value: "Australia/Sydney", label: "Sydney (UTC+10/+11)" },
+];
 
 export interface ChartSlot {
   provider: ProviderId;
@@ -29,12 +57,36 @@ export interface Appearance {
   downColor: string;
   wickUpColor: string;
   wickDownColor: string;
+  wickVisible: boolean;
+  candleBorder: boolean;
+  borderUpColor: string;
+  borderDownColor: string;
   lineColor: string;
   areaTopColor: string;
   areaBottomColor: string;
+  /** Empty string follows the active theme background. */
+  backgroundColor: string;
   grid: boolean;
+  gridHorizontal: boolean;
+  gridVertical: boolean;
+  /** Empty string follows the active theme grid colour. */
+  gridHorizontalColor: string;
+  gridVerticalColor: string;
   crosshair: boolean;
+  /** Empty string follows the active theme accent. */
+  crosshairColor: string;
+  crosshairStyle: CrosshairStyle;
   watermark: boolean;
+  legend: boolean;
+  lastPriceLine: boolean;
+  lastPriceLabel: boolean;
+  pricePrecision: PricePrecision;
+  /** "local", "UTC" or an IANA time zone name. */
+  timezone: string;
+  sessions: boolean;
+  /** Price-scale margins as fractions of the pane height (0–0.5). */
+  scaleTop: number;
+  scaleBottom: number;
 }
 
 export interface SmcSettings {
@@ -149,13 +201,42 @@ export const DEFAULT_APPEARANCE: Appearance = {
   downColor: "#f23645",
   wickUpColor: "#089981",
   wickDownColor: "#f23645",
+  wickVisible: true,
+  candleBorder: false,
+  borderUpColor: "#089981",
+  borderDownColor: "#f23645",
   lineColor: "#2962ff",
   areaTopColor: "rgba(41, 98, 255, 0.28)",
   areaBottomColor: "rgba(41, 98, 255, 0.02)",
+  backgroundColor: "",
   grid: true,
+  gridHorizontal: true,
+  gridVertical: true,
+  gridHorizontalColor: "",
+  gridVerticalColor: "",
   crosshair: true,
+  crosshairColor: "",
+  crosshairStyle: "dashed",
   watermark: true,
+  legend: true,
+  lastPriceLine: false,
+  lastPriceLabel: true,
+  pricePrecision: "auto",
+  timezone: "local",
+  sessions: false,
+  scaleTop: 0.08,
+  scaleBottom: 0.08,
 };
+
+/** Merge persisted appearance with defaults so new settings survive upgrades. */
+export function normalizeAppearance(input: Partial<Appearance> | undefined): Appearance {
+  const merged = { ...DEFAULT_APPEARANCE, ...(input ?? {}) };
+  const precision = merged.pricePrecision;
+  merged.pricePrecision = precision === "auto" ? "auto" : clamp(Math.round(Number(precision) || 0), 0, 8);
+  merged.scaleTop = clamp(Number(merged.scaleTop) || 0, 0, 0.5);
+  merged.scaleBottom = clamp(Number(merged.scaleBottom) || 0, 0, 0.5);
+  return merged;
+}
 
 export const DEFAULT_SMC: SmcSettings = {
   swings: false,
@@ -186,6 +267,10 @@ export interface ChartState {
   past: DrawingMap[];
   future: DrawingMap[];
   savedLayouts: SavedLayout[];
+  autoScale: boolean;
+  priceScaleLocked: boolean;
+  /** Persisted pane stretch factors keyed by `slotKey|indicatorStructureSig`. */
+  paneStretch: Record<string, number[]>;
 
   setLayout: (layout: LayoutCount) => void;
   setActiveSlot: (index: number) => void;
@@ -201,6 +286,9 @@ export interface ChartState {
   updateAppearance: (patch: Partial<Appearance>) => void;
   resetAppearance: () => void;
   updateSmc: (patch: Partial<SmcSettings>) => void;
+  setAutoScale: (on: boolean) => void;
+  setPriceScaleLocked: (on: boolean) => void;
+  setPaneStretch: (key: string, factors: number[]) => void;
 
   setActiveTool: (tool: DrawingTool) => void;
   setMagnet: (on: boolean) => void;
@@ -251,6 +339,9 @@ export const useChart = create<ChartState>()(
       past: [],
       future: [],
       savedLayouts: [],
+      autoScale: true,
+      priceScaleLocked: false,
+      paneStretch: {},
 
       setLayout: (layout) => set({ layout, activeSlot: clampActive(layout, get().activeSlot) }),
       setActiveSlot: (index) => {
@@ -292,9 +383,13 @@ export const useChart = create<ChartState>()(
       toggleIndicator: (id) => set({ indicators: get().indicators.map((i) => (i.id === id ? { ...i, visible: !i.visible } : i)) }),
       setIndicatorParams: (id, params) =>
         set({ indicators: get().indicators.map((i) => (i.id === id ? { ...i, params: { ...i.params, ...params } } : i)) }),
-      updateAppearance: (patch) => set({ appearance: { ...get().appearance, ...patch } }),
+      updateAppearance: (patch) => set({ appearance: normalizeAppearance({ ...get().appearance, ...patch }) }),
       resetAppearance: () => set({ appearance: { ...DEFAULT_APPEARANCE } }),
       updateSmc: (patch) => set({ smc: { ...get().smc, ...patch } }),
+      setAutoScale: (on) => set({ autoScale: on }),
+      setPriceScaleLocked: (on) => set({ priceScaleLocked: on }),
+      setPaneStretch: (key, factors) =>
+        set({ paneStretch: { ...get().paneStretch, [key]: factors.map((f) => Math.max(0.05, Number(f) || 0.05)) } }),
 
       setActiveTool: (tool) => set({ activeTool: tool }),
       setMagnet: (on) => set({ magnet: on }),
@@ -370,7 +465,7 @@ export const useChart = create<ChartState>()(
           slots: cfg.slots.map((s) => ({ ...s })),
           activeSlot: clampActive(cfg.layout, cfg.activeSlot),
           indicators: cfg.indicators.map((i) => ({ ...i, params: { ...i.params } })),
-          appearance: { ...DEFAULT_APPEARANCE, ...cfg.appearance },
+          appearance: normalizeAppearance(cfg.appearance),
           smc: { ...DEFAULT_SMC, ...cfg.smc },
         });
       },
@@ -383,7 +478,7 @@ export const useChart = create<ChartState>()(
     }),
     {
       name: "vantick.chart.v1",
-      version: 2,
+      version: 3,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<ChartState>;
         if (version < 2) {
@@ -392,11 +487,22 @@ export const useChart = create<ChartState>()(
           return {
             ...state,
             indicators: [],
-            appearance: { ...DEFAULT_APPEARANCE, ...state.appearance, showVolume: false },
+            appearance: normalizeAppearance({ ...state.appearance, showVolume: false }),
             smc: { ...DEFAULT_SMC },
+            autoScale: true,
+            priceScaleLocked: false,
+            paneStretch: {},
           } as ChartState;
         }
-        return state as ChartState;
+        // v3: chart settings expanded (grid/crosshair colours, borders, precision,
+        // timezone, sessions, scale margins) plus auto-scale/lock/pane stretch.
+        return {
+          ...state,
+          appearance: normalizeAppearance(state.appearance),
+          autoScale: state.autoScale ?? true,
+          priceScaleLocked: state.priceScaleLocked ?? false,
+          paneStretch: state.paneStretch ?? {},
+        } as ChartState;
       },
       partialize: (s) => ({
         layout: s.layout,
@@ -410,6 +516,9 @@ export const useChart = create<ChartState>()(
         keepDrawing: s.keepDrawing,
         drawings: s.drawings,
         savedLayouts: s.savedLayouts,
+        autoScale: s.autoScale,
+        priceScaleLocked: s.priceScaleLocked,
+        paneStretch: s.paneStretch,
       }),
     },
   ),
