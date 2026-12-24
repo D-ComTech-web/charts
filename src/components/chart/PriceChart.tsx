@@ -58,6 +58,7 @@ import {
 } from "@/store/chart";
 import { usePreferences } from "@/store/preferences";
 import { getChartPalette, defaultDrawingColor, indicatorColors, withAlpha, type ChartPalette } from "./palette";
+import { resolveCandleColors } from "@/lib/chart/candle-colors";
 import { renderDrawingShape, type PxPoint } from "./drawing-shapes";
 
 // Lightweight Charts v5 series APIs are generic over series type; this component manages
@@ -428,8 +429,10 @@ export function PriceChart({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const pal = getChartPalette(usePreferences.getState().theme);
+    const themeMode = usePreferences.getState().theme;
+    const pal = getChartPalette(themeMode);
     const app = useChart.getState().appearance;
+    const candle = resolveCandleColors(app, themeMode);
     const inds = useChart.getState().indicators;
     const seedCandles = candlesRef.current;
 
@@ -453,13 +456,13 @@ export function PriceChart({
       mainSeries = chart.addSeries(
         CandlestickSeries,
         {
-          upColor: app.upColor,
-          downColor: app.downColor,
-          wickUpColor: app.wickUpColor,
-          wickDownColor: app.wickDownColor,
+          upColor: candle.up,
+          downColor: candle.down,
+          wickUpColor: candle.wickUp,
+          wickDownColor: candle.wickDown,
           borderVisible: app.borderVisible,
-          borderUpColor: app.borderUpColor,
-          borderDownColor: app.borderDownColor,
+          borderUpColor: candle.borderUp,
+          borderDownColor: candle.borderDown,
           priceLineVisible: app.showPriceLine,
           priceLineColor: app.priceLineColor ?? pal.accent,
           priceLineWidth: app.priceLineWidth,
@@ -471,8 +474,8 @@ export function PriceChart({
       mainSeries = chart.addSeries(
         BarSeries,
         {
-          upColor: app.upColor,
-          downColor: app.downColor,
+          upColor: candle.up,
+          downColor: candle.down,
           thinBars: false,
           priceLineVisible: app.showPriceLine,
           priceLineColor: app.priceLineColor ?? pal.accent,
@@ -514,12 +517,12 @@ export function PriceChart({
         BaselineSeries,
         {
           baseValue: { type: "price", price: firstClose },
-          topLineColor: app.upColor,
-          topFillColor1: withAlpha(app.upColor, 0.28),
-          topFillColor2: withAlpha(app.upColor, 0.03),
-          bottomLineColor: app.downColor,
-          bottomFillColor1: withAlpha(app.downColor, 0.03),
-          bottomFillColor2: withAlpha(app.downColor, 0.28),
+          topLineColor: candle.up,
+          topFillColor1: withAlpha(candle.up, 0.28),
+          topFillColor2: withAlpha(candle.up, 0.03),
+          bottomLineColor: candle.down,
+          bottomFillColor1: withAlpha(candle.down, 0.03),
+          bottomFillColor2: withAlpha(candle.down, 0.28),
           lineWidth: 2,
           priceLineVisible: app.showPriceLine,
           priceLineColor: app.priceLineColor ?? pal.accent,
@@ -712,6 +715,7 @@ export function PriceChart({
     if (!built) return;
     const app = appearance;
     const pal = getChartPalette(theme);
+    const candle = resolveCandleColors(app, theme);
     const styled = styleChartOptions(pal, app, intraday, app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 });
     built.chart.applyOptions({
       ...styled,
@@ -732,16 +736,16 @@ export function PriceChart({
     if (built.kind === "candles") {
       built.mainSeries.applyOptions({
         ...commonSeriesStyle,
-        upColor: app.upColor,
-        downColor: app.downColor,
-        wickUpColor: app.wickUpColor,
-        wickDownColor: app.wickDownColor,
+        upColor: candle.up,
+        downColor: candle.down,
+        wickUpColor: candle.wickUp,
+        wickDownColor: candle.wickDown,
         borderVisible: app.borderVisible,
-        borderUpColor: app.borderUpColor,
-        borderDownColor: app.borderDownColor,
+        borderUpColor: candle.borderUp,
+        borderDownColor: candle.borderDown,
       });
     } else if (built.kind === "bars") {
-      built.mainSeries.applyOptions({ ...commonSeriesStyle, upColor: app.upColor, downColor: app.downColor });
+      built.mainSeries.applyOptions({ ...commonSeriesStyle, upColor: candle.up, downColor: candle.down });
     } else if (built.kind === "line") {
       built.mainSeries.applyOptions({ ...commonSeriesStyle, color: app.lineColor });
     } else if (built.kind === "area") {
@@ -749,12 +753,12 @@ export function PriceChart({
     } else {
       built.mainSeries.applyOptions({
         ...commonSeriesStyle,
-        topLineColor: app.upColor,
-        topFillColor1: withAlpha(app.upColor, 0.28),
-        topFillColor2: withAlpha(app.upColor, 0.03),
-        bottomLineColor: app.downColor,
-        bottomFillColor1: withAlpha(app.downColor, 0.03),
-        bottomFillColor2: withAlpha(app.downColor, 0.28),
+        topLineColor: candle.up,
+        topFillColor1: withAlpha(candle.up, 0.28),
+        topFillColor2: withAlpha(candle.up, 0.03),
+        bottomLineColor: candle.down,
+        bottomFillColor1: withAlpha(candle.down, 0.03),
+        bottomFillColor2: withAlpha(candle.down, 0.28),
       });
     }
 

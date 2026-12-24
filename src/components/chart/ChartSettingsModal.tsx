@@ -8,6 +8,7 @@ import { DEFAULT_APPEARANCE, useChart, type Appearance, type ChartType, type Lin
 import { usePreferences } from "@/store/preferences";
 import type { LineStyleKind } from "@/lib/drawing-geometry";
 import { cls } from "@/lib/format";
+import { resolveCandleColors, SLK_CANDLE_DOWN, SLK_CANDLE_UP } from "@/lib/chart/candle-colors";
 import { getChartPalette } from "./palette";
 
 type SettingsTab = "symbol" | "status" | "canvas" | "events";
@@ -20,8 +21,8 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
 ];
 
 const SWATCHES = [
-  "#45a557",
-  "#e5484d",
+  SLK_CANDLE_UP,
+  SLK_CANDLE_DOWN,
   "#0072f5",
   "#ffb224",
   "#bf7af0",
@@ -423,6 +424,7 @@ export function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; o
   const update = useChart((s) => s.updateAppearance);
   const theme = usePreferences((s) => s.theme);
   const pal = getChartPalette(theme);
+  const candle = resolveCandleColors(appearance, theme);
   const [tab, setTab] = useState<SettingsTab>("symbol");
   const [templateOpen, setTemplateOpen] = useState(false);
   const originalRef = useRef<Appearance | null>(null);
@@ -571,22 +573,22 @@ export function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; o
               <div className="flex min-h-8 items-center justify-between gap-3">
                 <span className="text-[13px] text-ink">Body</span>
                 <div className="flex items-center gap-1">
-                  <ColorButton label="Up candle body colour" value={appearance.upColor} fallback={pal.up} onChange={(v) => set({ upColor: v ?? pal.up })} />
-                  <ColorButton label="Down candle body colour" value={appearance.downColor} fallback={pal.down} onChange={(v) => set({ downColor: v ?? pal.down })} />
+                  <ColorButton label="Up candle body colour" value={appearance.upColor} fallback={candle.up} onChange={(v) => set({ upColor: v ?? candle.up })} />
+                  <ColorButton label="Down candle body colour" value={appearance.downColor} fallback={candle.down} onChange={(v) => set({ downColor: v ?? candle.down })} />
                 </div>
               </div>
               <div className="flex min-h-8 items-center justify-between gap-3">
                 <SlkCheck label="Borders" checked={appearance.borderVisible} onChange={(v) => set({ borderVisible: v })} />
                 <div className="flex items-center gap-1">
-                  <ColorButton label="Up candle border colour" value={appearance.borderUpColor} fallback={pal.up} onChange={(v) => set({ borderUpColor: v ?? pal.up })} />
-                  <ColorButton label="Down candle border colour" value={appearance.borderDownColor} fallback={pal.down} onChange={(v) => set({ borderDownColor: v ?? pal.down })} />
+                  <ColorButton label="Up candle border colour" value={appearance.borderUpColor} fallback={candle.borderUp} allowAuto onChange={(v) => set({ borderUpColor: v })} />
+                  <ColorButton label="Down candle border colour" value={appearance.borderDownColor} fallback={candle.borderDown} allowAuto onChange={(v) => set({ borderDownColor: v })} />
                 </div>
               </div>
               <div className="flex min-h-8 items-center justify-between gap-3">
                 <span className="text-[13px] text-ink">Wick</span>
                 <div className="flex items-center gap-1">
-                  <ColorButton label="Up candle wick colour" value={appearance.wickUpColor} fallback={pal.up} onChange={(v) => set({ wickUpColor: v ?? pal.up })} />
-                  <ColorButton label="Down candle wick colour" value={appearance.wickDownColor} fallback={pal.down} onChange={(v) => set({ wickDownColor: v ?? pal.down })} />
+                  <ColorButton label="Up candle wick colour" value={appearance.wickUpColor} fallback={candle.wickUp} allowAuto onChange={(v) => set({ wickUpColor: v })} />
+                  <ColorButton label="Down candle wick colour" value={appearance.wickDownColor} fallback={candle.wickDown} allowAuto onChange={(v) => set({ wickDownColor: v })} />
                 </div>
               </div>
             </SlkSection>

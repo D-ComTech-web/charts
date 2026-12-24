@@ -7,6 +7,7 @@ import type { LineStyleKind } from "@/lib/drawing-geometry";
 import { DEFAULT_VOLUME_PROFILE, type VolumeProfileSettings } from "@/lib/volume-profile";
 import { DEFAULT_STRUCTURE_OPTIONS, type StructureOptions } from "@/lib/structure";
 import { uid } from "@/lib/format";
+import { SLK_CANDLE_DOWN, SLK_CANDLE_UP } from "@/lib/chart/candle-colors";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
 export type ChartType = "candles" | "hollow" | "heikinAshi" | "bars" | "line" | "area" | "baseline" | "renko";
@@ -58,14 +59,14 @@ export type LineWidthSetting = 1 | 2 | 3 | 4;
 export interface Appearance {
   chartType: ChartType;
   showVolume: boolean;
-  // Symbol / candles
+  // Symbol / candles — null wick/border colours follow the theme (SLK outlines)
   upColor: string;
   downColor: string;
-  wickUpColor: string;
-  wickDownColor: string;
+  wickUpColor: string | null;
+  wickDownColor: string | null;
   borderVisible: boolean;
-  borderUpColor: string;
-  borderDownColor: string;
+  borderUpColor: string | null;
+  borderDownColor: string | null;
   lineColor: string;
   areaTopColor: string;
   areaBottomColor: string;
@@ -357,13 +358,13 @@ const DEFAULT_SLOTS: ChartSlot[] = [
 export const DEFAULT_APPEARANCE: Appearance = {
   chartType: "candles",
   showVolume: false,
-  upColor: "#45a557",
-  downColor: "#e5484d",
-  wickUpColor: "#45a557",
-  wickDownColor: "#e5484d",
+  upColor: SLK_CANDLE_UP,
+  downColor: SLK_CANDLE_DOWN,
+  wickUpColor: null,
+  wickDownColor: null,
   borderVisible: true,
-  borderUpColor: "#45a557",
-  borderDownColor: "#e5484d",
+  borderUpColor: null,
+  borderDownColor: null,
   lineColor: "#0072f5",
   areaTopColor: "rgba(0, 114, 245, 0.28)",
   areaBottomColor: "rgba(0, 114, 245, 0.02)",
@@ -382,8 +383,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   showIndicatorInputs: false,
   showIndicatorValues: true,
   backgroundOverride: null,
-  gridVert: true,
-  gridHorz: true,
+  gridVert: false,
+  gridHorz: false,
   gridVertColor: null,
   gridHorzColor: null,
   crosshair: true,
@@ -412,6 +413,31 @@ export const DEFAULT_APPEARANCE: Appearance = {
   sessionBreakWidth: 1,
   sessionBreakLineStyle: "dashed",
 };
+
+const LEGACY_CANDLE_UP = "#45a557";
+const LEGACY_CANDLE_DOWN = "#e5484d";
+
+/** Promote untouched legacy candle/grid defaults to the SLK style without overwriting custom choices. */
+function upgradeToSlkCandles(app: Appearance): Appearance {
+  const up = app.upColor.toLowerCase();
+  const down = app.downColor.toLowerCase();
+  const untouchedUp = up === LEGACY_CANDLE_UP || up === SLK_CANDLE_UP;
+  const untouchedDown = down === LEGACY_CANDLE_DOWN || down === SLK_CANDLE_DOWN;
+  const followUp = (value: string | null) => value !== null && (value.toLowerCase() === LEGACY_CANDLE_UP || value.toLowerCase() === SLK_CANDLE_UP);
+  const followDown = (value: string | null) => value !== null && (value.toLowerCase() === LEGACY_CANDLE_DOWN || value.toLowerCase() === SLK_CANDLE_DOWN);
+  const gridUntouched = app.gridVert && app.gridHorz && app.gridVertColor === null && app.gridHorzColor === null;
+  return {
+    ...app,
+    upColor: up === LEGACY_CANDLE_UP ? SLK_CANDLE_UP : app.upColor,
+    downColor: down === LEGACY_CANDLE_DOWN ? SLK_CANDLE_DOWN : app.downColor,
+    wickUpColor: untouchedUp && followUp(app.wickUpColor) ? null : app.wickUpColor,
+    wickDownColor: untouchedDown && followDown(app.wickDownColor) ? null : app.wickDownColor,
+    borderUpColor: untouchedUp && followUp(app.borderUpColor) ? null : app.borderUpColor,
+    borderDownColor: untouchedDown && followDown(app.borderDownColor) ? null : app.borderDownColor,
+    gridVert: gridUntouched ? false : app.gridVert,
+    gridHorz: gridUntouched ? false : app.gridHorz,
+  };
+}
 
 export const DEFAULT_SMC: SmcSettings = {
   swings: false,
@@ -734,27 +760,30 @@ export const useChart = create<ChartState>()(
     }),
     {
       name: "vantick.chart.v1",
-      version: 4,
+      version: 5,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<ChartState>;
-        const appearance = { ...DEFAULT_APPEARANCE, ...(state.appearance ?? {}) } as Appearance;
+        let appearance = { ...DEFAULT_APPEARANCE, ...(state.appearance ?? {}) } as Appearance;
         // v4: the original phase-7 defaults (1px dotted) were hard to see; promote only untouched legacy defaults.
-        const upgraded: Appearance =
-          version < 4 && appearance.bidAskLineWidth === 1 && appearance.bidAskLineStyle === "dotted"
-            ? { ...appearance, bidAskLineWidth: 2, bidAskLineStyle: "solid" }
-            : appearance;
+        if (version < 4 && appearance.bidAskLineWidth === 1 && appearance.bidAskLineStyle === "dotted") {
+          appearance = { ...appearance, bidAskLineWidth: 2, bidAskLineStyle: "solid" };
+        }
+        if (version < 5) {
+          // v5: SLK Radar candle palette and gridless canvas; promote only untouched legacy defaults.
+          appearance = upgradeToSlkCandles(appearance);
+        }
         if (version < 2) {
           // v2: charts start clean (SLK reference) — drop the legacy default
           // indicators, volume histogram and structure overlays from saved state.
           return {
             ...state,
             indicators: [],
-            appearance: { ...upgraded, showVolume: false },
+            appearance: { ...appearance, showVolume: false },
             smc: { ...DEFAULT_SMC },
           } as ChartState;
         }
-        if (version < 4) {
-          return { ...state, appearance: upgraded } as ChartState;
+        if (version < 5) {
+          return { ...state, appearance } as ChartState;
         }
         return state as ChartState;
       },
