@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   BellRing,
   BookOpen,
+  CalendarDays,
   CalendarRange,
   Calculator,
   Camera,
@@ -46,6 +47,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Radar,
   Redo2,
   RotateCcw,
   Ruler,
@@ -218,6 +220,8 @@ const GRID_CLASS: Record<LayoutCount, string> = {
 const PANEL_TABS: Array<{ id: PanelTab; label: string; icon: LucideIcon }> = [
   { id: "watchlist", label: "Watchlist", icon: Star },
   { id: "alerts", label: "Alerts", icon: BellRing },
+  { id: "bias", label: "Bias alerts", icon: Radar },
+  { id: "news", label: "News: the economic calendar", icon: CalendarDays },
   { id: "structure", label: "Structure", icon: TrendingUp },
   { id: "indicators", label: "Indicators", icon: SlidersHorizontal },
   { id: "ai", label: "AI analyst", icon: Sparkles },
@@ -1720,6 +1724,7 @@ export function ChartPageClient() {
             onTab={setPanelTab}
             onClose={() => setPanelOpen(false)}
             onSelectInstrument={selectInstrument}
+            onDrawingCreated={setSelectedDrawingId}
             className="fixed inset-y-0 right-0 z-50 w-[min(92vw,320px)] shadow-[var(--c-shadow)] lg:static lg:inset-auto lg:z-auto lg:w-[316px] lg:shrink-0 lg:shadow-none"
           />
         ) : null}

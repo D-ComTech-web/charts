@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { AuthProvider } from "@/components/auth-provider";
+import { NewsReminderMonitor } from "@/components/chart/NewsReminderMonitor";
 import { SyncBridge } from "@/components/sync-bridge";
 import { usePreferences } from "@/store/preferences";
 import { useToasts, type ToastKind } from "@/lib/client/toast";
@@ -70,6 +71,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <AuthProvider>
         <ThemeSync>
           <SyncBridge />
+          <NewsReminderMonitor />
           {children}
           <ToastViewport />
         </ThemeSync>

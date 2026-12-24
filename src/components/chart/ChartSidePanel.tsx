@@ -9,6 +9,7 @@ import {
   BellRing,
   Brain,
   Calculator,
+  CalendarDays,
   Check,
   ChevronDown,
   Eye,
@@ -18,6 +19,7 @@ import {
   LockOpen,
   PanelRight,
   Plus,
+  Radar,
   Send,
   SlidersHorizontal,
   Sparkles,
@@ -31,6 +33,8 @@ import {
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { ObjectsDataDock } from "./ObjectTreeDock";
+import { BiasAlertsPanel } from "./BiasAlertsPanel";
+import { NewsCalendarPanel, useCalendarFeed } from "./NewsCalendarPanel";
 import { Badge, Button, EmptyState, Field, Input, Select, Toggle } from "@/components/ui";
 import { fetchAiStatus, streamAi } from "@/lib/client/api";
 import { useQuotes } from "@/lib/client/queries";
@@ -39,6 +43,7 @@ import { buildAnalysisContext } from "@/lib/ai-context";
 import { ALERT_CONDITIONS, alertConditionDef, type AlertConditionType } from "@/lib/alerts";
 import { cls, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
 import { INDICATOR_DEFS, indicatorDef, latestIndicatorSnapshot, type IndicatorType } from "@/lib/indicators";
+import { calendarRangeLabel } from "@/lib/market/economic-calendar";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { calculateLotSize, formatLotSize, formatPipSize, pipSizeForAssetClass, unitLabelForSlot, type RiskMode, type StopMode } from "@/lib/lot-size";
 import { analyzeStructure } from "@/lib/structure";
@@ -50,7 +55,7 @@ import { DRAWING_TOOLS, drawingContextKey, drawingToolMeta, useChart, type Chart
 import { usePreferences } from "@/store/preferences";
 import { useWatchlist } from "@/store/watchlist";
 
-export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "alerts" | "ai" | "lots";
+export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "alerts" | "bias" | "news" | "ai" | "lots";
 
 const EMPTY: Drawing[] = [];
 
@@ -1777,6 +1782,8 @@ const TAB_TITLES: Record<PanelTab, string> = {
   indicators: "Indicators",
   structure: "Structure",
   alerts: "Alerts",
+  bias: "Bias alerts",
+  news: "News",
   ai: "AI analyst",
   lots: "Lot size",
 };
@@ -1787,6 +1794,8 @@ const TAB_ICONS: Record<PanelTab, LucideIcon> = {
   indicators: SlidersHorizontal,
   structure: TrendingUp,
   alerts: BellRing,
+  bias: Radar,
+  news: CalendarDays,
   ai: Sparkles,
   lots: Calculator,
 };
@@ -1800,6 +1809,7 @@ export function ChartSidePanel({
   onTab,
   onClose,
   onSelectInstrument,
+  onDrawingCreated,
   className,
 }: {
   slot: ChartSlot;
@@ -1810,6 +1820,7 @@ export function ChartSidePanel({
   onTab: (t: PanelTab) => void;
   onClose: () => void;
   onSelectInstrument?: (provider: ProviderId, symbol: string) => void;
+  onDrawingCreated?: (drawingId: string) => void;
   className?: string;
 }) {
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
@@ -1818,7 +1829,9 @@ export function ChartSidePanel({
     const activeTab = tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     activeTab?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [tab]);
-  const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "ai" || tab === "objects";
+  const calendarQuery = useCalendarFeed(tab === "news");
+  const newsRange = tab === "news" && calendarQuery.data ? calendarRangeLabel(calendarQuery.data.events) : "";
+  const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "bias" || tab === "news" || tab === "ai" || tab === "objects";
   let body: ReactNode;
   if (tab === "watchlist") body = <WatchlistPanel slot={slot} onSelectInstrument={onSelectInstrument} onClose={onClose} />;
   else if (tab === "objects")
@@ -1834,6 +1847,8 @@ export function ChartSidePanel({
   else if (tab === "indicators") body = <IndicatorManager />;
   else if (tab === "structure") body = <StructurePanel slot={slot} candles={candles} />;
   else if (tab === "alerts") body = <AlertsPanel slot={slot} candles={candles} />;
+  else if (tab === "bias") body = <BiasAlertsPanel slot={slot} candles={candles} onDrawingCreated={onDrawingCreated} />;
+  else if (tab === "news") body = <NewsCalendarPanel slot={slot} />;
   else if (tab === "lots") body = <LotSizePanel slot={slot} />;
   else body = <AiPanel slot={slot} candles={candles} />;
 
@@ -1841,7 +1856,10 @@ export function ChartSidePanel({
     <aside className={cls("flex h-full min-h-0 flex-col overflow-hidden border-l border-line bg-surface", className)} aria-label="Chart side panel">
       {tab !== "watchlist" && tab !== "objects" ? (
         <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
-          <p className="truncate text-[13px] font-semibold text-ink">{TAB_TITLES[tab]}</p>
+          <div className="flex min-w-0 items-baseline gap-2">
+            <p className="truncate text-[13px] font-semibold text-ink">{TAB_TITLES[tab]}</p>
+            {tab === "news" && newsRange ? <span className="shrink-0 text-[11.5px] font-medium text-muted">{newsRange}</span> : null}
+          </div>
           <button type="button" onClick={onClose} className="focus-ring rounded-md p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close panel">
             <X size={15} />
           </button>

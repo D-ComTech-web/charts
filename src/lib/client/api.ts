@@ -4,6 +4,7 @@ import type { Candle, DataStatus, Instrument, ProviderId, Quote, Tick, Timeframe
 import type { ScanResult } from "@/lib/scanner";
 import type { ProviderCapabilities } from "@/lib/market/capabilities";
 import type { DataQualityReport } from "@/lib/market/quality";
+import type { CalendarFeed } from "@/lib/market/economic-calendar";
 
 export class ApiError extends Error {
   status: number;
@@ -199,6 +200,10 @@ export function fetchScanner(
   if (params.minScore !== undefined) q.set("minScore", String(params.minScore));
   if (params.symbols && params.symbols.length > 0) q.set("symbols", params.symbols.join(","));
   return getJson<ScannerResponse>(`/api/scanner?${q.toString()}`, signal);
+}
+
+export function fetchCalendar(signal?: AbortSignal): Promise<CalendarFeed> {
+  return getJson<CalendarFeed>("/api/market/calendar", signal);
 }
 
 export interface AiStatus {

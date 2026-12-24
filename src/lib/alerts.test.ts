@@ -246,3 +246,59 @@ describe("market structure alert conditions", () => {
     expect(short.message).toBe("Not enough candles for structure analysis.");
   });
 });
+
+describe("SLK alert triggers: crossing, rejection and confirmation patterns", () => {
+  function bar(time: number, open: number, high: number, low: number, close: number): Candle {
+    return { time, open, high, low, close, volume: 1000 };
+  }
+
+  it("Triggers crossing up/down only on the bar that trades through the level from the other side", () => {
+    const bars = [bar(START, 99, 100.5, 98.5, 100), bar(START + STEP, 100, 106, 99.5, 105)];
+    const up = run({ conditionType: "price_cross_above", candles: bars, threshold: 105 });
+    expect(up.triggered).toBe(true);
+    // Next bar starts above the level, so it is no longer a crossing even though it trades higher.
+    const stillUp = run({
+      conditionType: "price_cross_above",
+      candles: [...bars, bar(START + 2 * STEP, 105, 108, 104, 107)],
+      threshold: 105,
+    });
+    expect(stillUp.triggered).toBe(false);
+    // Not touched at all.
+    const miss = run({ conditionType: "price_cross_above", candles: bars, threshold: 120 });
+    expect(miss.triggered).toBe(false);
+  });
+
+  it("Triggers rejection above and below only when the wick breaks the level and the close returns", () => {
+    const rejection = [bar(START, 99, 100.5, 98.5, 100), bar(START + STEP, 104.8, 106.4, 104.2, 104.6)];
+    expect(run({ conditionType: "rejection_above", candles: rejection, threshold: 106 }).triggered).toBe(true);
+    expect(run({ conditionType: "rejection_below", candles: rejection, threshold: 106 }).triggered).toBe(false);
+
+    const support = [bar(START, 101, 101.5, 99.5, 100), bar(START + STEP, 100.2, 100.9, 97.6, 100.4)];
+    expect(run({ conditionType: "rejection_below", candles: support, threshold: 98 }).triggered).toBe(true);
+    expect(run({ conditionType: "rejection_above", candles: support, threshold: 98 }).triggered).toBe(false);
+  });
+
+  it("Detects 4th's pin bars and gates repeat notifications through the edge state", () => {
+    const bullPin = [bar(START, 101, 101.5, 99.5, 100), bar(START + STEP, 100.2, 100.6, 96, 100.3)];
+    const res = run({ conditionType: "pin_bar_bullish", candles: bullPin });
+    expect(res.triggered).toBe(true);
+    expect(run({ conditionType: "pin_bar_bearish", candles: bullPin }).triggered).toBe(false);
+    expect(run({ conditionType: "pin_bar_bullish", candles: bullPin, state: { conditionMet: true } }).triggered).toBe(false);
+
+    const bearPin = [bar(START, 100, 101.5, 99.5, 100.8), bar(START + STEP, 101.2, 105.5, 100.9, 101.4)];
+    expect(run({ conditionType: "pin_bar_bearish", candles: bearPin }).triggered).toBe(true);
+    expect(run({ conditionType: "pin_bar_bullish", candles: bearPin }).triggered).toBe(false);
+  });
+
+  it("Detects CISD when the latest candle closes through the prior opposite-colour candle's open", () => {
+    const bearishThenReclaim = [bar(START, 101, 101.5, 99.5, 100), bar(START + STEP, 100, 100.1, 97.8, 98), bar(START + 2 * STEP, 98.2, 100.8, 98.1, 100.6)];
+    expect(run({ conditionType: "cisd_bullish", candles: bearishThenReclaim }).triggered).toBe(true);
+    expect(run({ conditionType: "cisd_bearish", candles: bearishThenReclaim }).triggered).toBe(false);
+
+    const noReclaim = [bar(START, 101, 101.5, 99.5, 100), bar(START + STEP, 100, 100.1, 97.8, 98), bar(START + 2 * STEP, 98.2, 99.6, 98.1, 99.4)];
+    expect(run({ conditionType: "cisd_bullish", candles: noReclaim }).triggered).toBe(false);
+
+    const bullishThenBreak = [bar(START, 99, 100.5, 98.5, 100), bar(START + STEP, 100, 102.1, 99.9, 101.8), bar(START + 2 * STEP, 101.6, 101.7, 99.2, 99.4)];
+    expect(run({ conditionType: "cisd_bearish", candles: bullishThenBreak }).triggered).toBe(true);
+  });
+});
