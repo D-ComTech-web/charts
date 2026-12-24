@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { getProvider, MarketDataError } from "@/lib/market/providers";
-import { findInstrument } from "@/lib/market/instruments";
-import { isProvider, isTimeframe, providerInfo } from "@/lib/types";
+import { isProvider, isTimeframe } from "@/lib/types";
+import { fetchCandlesRouted } from "@/lib/market/router";
 import { clientIp, jsonError, rateLimit, rateLimitResponse } from "@/lib/server/http";
+import { marketErrorResponse } from "@/lib/server/market-response";
 
 export const dynamic = "force-dynamic";
 
@@ -13,50 +13,43 @@ export async function GET(req: Request) {
   const providerParam = url.searchParams.get("provider") ?? "binance";
   const symbolParam = (url.searchParams.get("symbol") ?? "").trim();
   const timeframeParam = url.searchParams.get("timeframe") ?? "1h";
-  if (!isProvider(providerParam)) return jsonError("Unknown provider. Use binance, yahoo or demo.", 400);
+  if (!isProvider(providerParam)) {
+    return jsonError("Unknown provider. Use binance, twelvedata, deriv, yahoo or demo.", 400);
+  }
   if (!isTimeframe(timeframeParam)) return jsonError("Unknown timeframe.", 400);
   if (!symbolParam || symbolParam.length > 40) return jsonError("Missing or invalid symbol.", 400);
   const limitRaw = Number(url.searchParams.get("limit") ?? 500);
   const limit = Math.min(1000, Math.max(20, Number.isFinite(limitRaw) ? Math.round(limitRaw) : 500));
-  const instrument = findInstrument(providerParam, symbolParam);
-  if (!instrument) {
-    const note =
-      providerParam === "binance"
-        ? "This symbol is not in the supported Binance list."
-        : providerParam === "yahoo"
-          ? "This symbol is not in the supported Yahoo list."
-          : "This symbol is not in the sample data list.";
-    return jsonError(note, 404, { code: "unknown_symbol", provider: providerParam, symbol: symbolParam });
-  }
-  const provider = getProvider(providerParam);
+
   try {
-    const candles = await provider.getCandles(instrument.symbol, timeframeParam, limit);
-    if (candles.length === 0) {
-      return jsonError(`No candles returned for ${instrument.display} ${timeframeParam} from ${providerInfo(providerParam).label}.`, 502, {
-        code: "empty_data",
-        provider: providerParam,
-        symbol: instrument.symbol,
-        timeframe: timeframeParam,
-      });
-    }
+    const result = await fetchCandlesRouted(providerParam, symbolParam, timeframeParam, limit, { timeframe: timeframeParam });
     return NextResponse.json(
       {
-        provider: providerParam,
-        symbol: instrument.symbol,
-        display: instrument.display,
-        name: instrument.name,
-        assetClass: instrument.assetClass,
-        timeframe: timeframeParam,
+        provider: result.provider,
+        requestedProvider: result.requestedProvider,
+        symbol: result.symbol,
+        requestedSymbol: result.requestedSymbol,
+        display: result.display,
+        name: result.name,
+        assetClass: result.assetClass,
+        timeframe: result.timeframe,
         limit,
-        status: provider.status,
-        source: provider.label,
-        fetchedAt: new Date().toISOString(),
-        candles,
+        status: result.status,
+        delayed: result.delayed,
+        synthetic: result.synthetic,
+        source: result.source,
+        fetchedAt: result.fetchedAt,
+        lastUpdate: result.lastUpdate,
+        streaming: result.streaming,
+        volume: result.volume,
+        marketStatus: result.marketStatus,
+        routing: result.routing,
+        quality: result.quality,
+        candles: result.candles,
       },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (e) {
-    const message = e instanceof MarketDataError ? e.message : e instanceof Error ? e.message : "Market data request failed.";
-    return jsonError(message, 502, { code: "provider_error", provider: providerParam, symbol: instrument.symbol, timeframe: timeframeParam });
+    return marketErrorResponse(e, providerParam, { timeframe: timeframeParam, requestedSymbol: symbolParam });
   }
 }

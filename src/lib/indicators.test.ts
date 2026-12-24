@@ -1,18 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
+  adx,
   atr,
   bollinger,
+  cci,
   computeIndicator,
+  donchian,
   ema,
   ichimoku,
+  INDICATOR_DEFS,
+  indicatorDefaultColors,
+  keltner,
   latestIndicatorSnapshot,
   macd,
+  momentum,
+  obv,
+  psar,
+  resolveVwapAnchor,
+  roc,
   rsi,
   sma,
   stochastic,
   supertrend,
   trueRange,
   vwap,
+  vwma,
+  wma,
 } from "./indicators";
 import type { Candle } from "./types";
 
@@ -280,5 +293,238 @@ describe("computeIndicator & latestIndicatorSnapshot", () => {
     expect(macdSnap.macdHist).not.toBeNull();
     expect(macdSnap.macd).not.toBeNull();
     expect(macdSnap.macdSignal).not.toBeNull();
+  });
+});
+
+describe("expanded indicator library", () => {
+  it("ships every indicator required by the indicators directive", () => {
+    const types = new Set(INDICATOR_DEFS.map((d) => d.type));
+    for (const required of [
+      "sma",
+      "ema",
+      "wma",
+      "vwma",
+      "supertrend",
+      "ichimoku",
+      "psar",
+      "rsi",
+      "macd",
+      "stochastic",
+      "cci",
+      "adx",
+      "momentum",
+      "roc",
+      "bollinger",
+      "atr",
+      "keltner",
+      "donchian",
+      "volume",
+      "obv",
+      "vwap",
+      "volumeProfile",
+    ] as const) {
+      expect(types.has(required)).toBe(true);
+    }
+    const categories = new Set(INDICATOR_DEFS.map((d) => d.category));
+    expect(categories.has("Trend")).toBe(true);
+    expect(categories.has("Momentum")).toBe(true);
+    expect(categories.has("Volatility")).toBe(true);
+    expect(categories.has("Volume")).toBe(true);
+    for (const def of INDICATOR_DEFS) {
+      expect(def.colors.length).toBeGreaterThan(0);
+    }
+    expect(indicatorDefaultColors("sma", 0)).toEqual(["#2962ff"]);
+    expect(indicatorDefaultColors("sma", 1)).toEqual(["#f59e0b"]);
+    expect(indicatorDefaultColors("ema", 0)).toEqual(["#f59e0b"]);
+  });
+
+  it("computes WMA with linear weights and null warmup", () => {
+    expectSeriesEqual(wma([1, 2, 3], 2), [null, 5 / 3, 8 / 3]);
+    expectSeriesEqual(wma([5, 5, 5, 5], 3), [null, null, 5, 5]);
+    expect(wma([1, 2], 3)).toEqual([null, null]);
+  });
+
+  it("computes volume-weighted MA and returns null when volume is absent", () => {
+    const candles: Candle[] = [
+      { time: 1, open: 10, high: 10, low: 10, close: 10, volume: 1 },
+      { time: 2, open: 20, high: 20, low: 20, close: 20, volume: 3 },
+      { time: 3, open: 30, high: 30, low: 30, close: 30, volume: 1 },
+    ];
+    expectSeriesEqual(vwma(candles, 2), [null, (10 * 1 + 20 * 3) / 4, (20 * 3 + 30 * 1) / 4]);
+    const noVolume = candles.map((c) => ({ ...c, volume: 0 }));
+    expect(vwma(noVolume, 2)).toEqual([null, null, null]);
+  });
+
+  it("computes Parabolic SAR below rising prices and above falling prices", () => {
+    const up = mk(Array.from({ length: 40 }, (_, i) => 100 + i * 0.8));
+    const upPsar = psar(up, 0.02, 0.2);
+    const last = upPsar[upPsar.length - 1];
+    expect(last).not.toBeNull();
+    expect(last!).toBeLessThan(up[up.length - 1]!.low);
+    for (const v of upPsar) {
+      if (v !== null) expect(Number.isFinite(v)).toBe(true);
+    }
+    const down = mk(Array.from({ length: 40 }, (_, i) => 200 - i * 0.8));
+    const downPsar = psar(down, 0.02, 0.2);
+    const downLast = downPsar[downPsar.length - 1];
+    expect(downLast).not.toBeNull();
+    expect(downLast!).toBeGreaterThan(down[down.length - 1]!.high);
+  });
+
+  it("computes CCI around zero for constant prices and positive for a steady rise", () => {
+    const flat = mk(Array(30).fill(100), { spread: 0.5 });
+    const flatCci = cci(flat, 20);
+    expect(flatCci[18]).toBeNull();
+    expect(flatCci[29]).toBeCloseTo(0, 10);
+    const rising = mk(Array.from({ length: 30 }, (_, i) => 100 + i), { spread: 0.2 });
+    const risingCci = cci(rising, 20);
+    expect(risingCci[29]!).toBeGreaterThan(0);
+  });
+
+  it("computes ADX with +DI/-DI and confirms trend direction", () => {
+    const up = mk(Array.from({ length: 80 }, (_, i) => 100 + i * 0.6), { spread: 0.4 });
+    const upRes = adx(up, 14);
+    expect(upRes.adx[26]).toBeNull();
+    expect(upRes.adx[80 - 1]).not.toBeNull();
+    expect(upRes.plusDI[79]!).toBeGreaterThan(upRes.minusDI[79]!);
+    expect(upRes.adx[79]!).toBeGreaterThan(20);
+    expect(upRes.plusDI[13]).toBeNull();
+
+    const down = mk(Array.from({ length: 80 }, (_, i) => 200 - i * 0.6), { spread: 0.4 });
+    const downRes = adx(down, 14);
+    expect(downRes.minusDI[79]!).toBeGreaterThan(downRes.plusDI[79]!);
+    expect(downRes.adx[79]!).toBeGreaterThan(20);
+  });
+
+  it("computes Momentum and ROC aligned to the lagged close", () => {
+    const values = [10, 12, 15, 14, 16];
+    expectSeriesEqual(momentum(values, 2), [null, null, 5, 2, 1]);
+    expectSeriesEqual(roc(values, 2), [null, null, 50, (14 - 12) / 12 * 100, (16 - 15) / 15 * 100]);
+    expect(roc([0, 1, 2], 1)[1]).toBeNull();
+  });
+
+  it("computes Keltner channels from EMA and ATR with ordered bands", () => {
+    const candles = mk(Array.from({ length: 60 }, (_, i) => 100 + Math.sin(i / 4) * 3));
+    const k = keltner(candles, 20, 10, 2);
+    expect(k.upper[18]).toBeNull();
+    const last = 59;
+    expect(k.middle[last]).not.toBeNull();
+    expect(k.upper[last]!).toBeGreaterThan(k.middle[last]!);
+    expect(k.lower[last]!).toBeLessThan(k.middle[last]!);
+    const expectedMiddle = ema(candles.map((c) => c.close), 20)[last]!;
+    expect(k.middle[last]!).toBeCloseTo(expectedMiddle, 10);
+    expect(k.upper[last]! - k.middle[last]!).toBeCloseTo(k.middle[last]! - k.lower[last]!, 10);
+  });
+
+  it("computes Donchian channel highs/lows over the rolling window", () => {
+    const candles = mk([10, 11, 12, 13, 14], { spread: 1 });
+    const d = donchian(candles, 3);
+    expect(d.upper.slice(0, 2)).toEqual([null, null]);
+    expect(d.upper[2]).toBeCloseTo(13, 10);
+    expect(d.lower[2]).toBeCloseTo(9, 10);
+    expect(d.middle[2]).toBeCloseTo(11, 10);
+    expect(d.upper[4]).toBeCloseTo(15, 10);
+    expect(d.lower[4]).toBeCloseTo(11, 10);
+  });
+
+  it("computes OBV from supplied volume and close direction", () => {
+    const candles: Candle[] = [
+      { time: 1, open: 10, high: 10, low: 10, close: 10, volume: 5 },
+      { time: 2, open: 10, high: 12, low: 10, close: 12, volume: 7 },
+      { time: 3, open: 12, high: 12, low: 10, close: 11, volume: 4 },
+      { time: 4, open: 11, high: 11, low: 11, close: 11, volume: 9 },
+      { time: 5, open: 11, high: 13, low: 11, close: 13, volume: 3 },
+    ];
+    expect(obv(candles)).toEqual([0, 7, 3, 3, 6]);
+    expect(obv([])).toEqual([]);
+  });
+
+  it("supports session-aware and anchored VWAP", () => {
+    const t1 = Date.UTC(2024, 0, 2, 2, 0) / 1000; // Jan 1 21:00 New York
+    const t2 = Date.UTC(2024, 0, 2, 14, 0) / 1000; // Jan 2 09:00 New York (same UTC day)
+    const sessionCandles: Candle[] = [
+      { time: t1, open: 10, high: 10, low: 10, close: 10, volume: 1 },
+      { time: t2, open: 20, high: 20, low: 20, close: 20, volume: 3 },
+    ];
+    const ny = vwap(sessionCandles, { anchor: "newYork" });
+    expect(ny[0]).toBeCloseTo(10, 10);
+    expect(ny[1]).toBeCloseTo(20, 10); // reset on the New York calendar day
+    const utc = vwap(sessionCandles, { anchor: "utc" });
+    expect(utc[1]).toBeCloseTo((10 * 1 + 20 * 3) / 4, 10);
+
+    const sunday = Date.UTC(2024, 0, 7, 12, 0) / 1000;
+    const monday = Date.UTC(2024, 0, 8, 12, 0) / 1000;
+    const weekCandles: Candle[] = [
+      { time: sunday - 3600, open: 10, high: 10, low: 10, close: 10, volume: 1 },
+      { time: sunday, open: 20, high: 20, low: 20, close: 20, volume: 1 },
+      { time: monday, open: 30, high: 30, low: 30, close: 30, volume: 1 },
+    ];
+    const weekly = vwap(weekCandles, { anchor: "week" });
+    expect(weekly[1]).toBeCloseTo(15, 10);
+    expect(weekly[2]).toBeCloseTo(30, 10);
+
+    const anchoredCandles: Candle[] = [
+      { time: 1, open: 10, high: 10, low: 10, close: 10, volume: 1 },
+      { time: 2, open: 20, high: 20, low: 20, close: 20, volume: 1 },
+      { time: 3, open: 30, high: 30, low: 30, close: 30, volume: 1 },
+    ];
+    const anchored = vwap(anchoredCandles, { anchor: "anchored", anchorBars: 1 });
+    expect(anchored[0]).toBeNull();
+    expect(anchored[1]).toBeCloseTo(20, 10);
+    expect(anchored[2]).toBeCloseTo(25, 10);
+
+    expect(resolveVwapAnchor("auto", { assetClass: "crypto" })).toBe("utc");
+    expect(resolveVwapAnchor("auto", { assetClass: "stocks" })).toBe("newYork");
+    expect(resolveVwapAnchor("auto", { assetClass: "forex" })).toBe("london");
+    expect(resolveVwapAnchor("auto", {})).toBe("utc");
+    expect(resolveVwapAnchor("tokyo", { assetClass: "stocks" })).toBe("tokyo");
+  });
+
+  it("builds series for the new indicator types through computeIndicator", () => {
+    const candles = mk(Array.from({ length: 90 }, (_, i) => 100 + Math.sin(i / 6) * 5 + i * 0.15));
+    const cases: Array<{ type: Parameters<typeof computeIndicator>[0]; keys: string[]; pane: "overlay" | "oscillator" }> = [
+      { type: "wma", keys: ["wma"], pane: "overlay" },
+      { type: "vwma", keys: ["vwma"], pane: "overlay" },
+      { type: "psar", keys: ["psar"], pane: "overlay" },
+      { type: "keltner", keys: ["kcUpper", "kcMiddle", "kcLower"], pane: "overlay" },
+      { type: "donchian", keys: ["dcUpper", "dcMiddle", "dcLower"], pane: "overlay" },
+      { type: "cci", keys: ["cci"], pane: "oscillator" },
+      { type: "adx", keys: ["adx", "plusDI", "minusDI"], pane: "oscillator" },
+      { type: "momentum", keys: ["momentum"], pane: "oscillator" },
+      { type: "roc", keys: ["roc"], pane: "oscillator" },
+      { type: "obv", keys: ["obv"], pane: "oscillator" },
+    ];
+    for (const c of cases) {
+      const res = computeIndicator(c.type, candles, {});
+      expect(res.pane).toBe(c.pane);
+      expect(res.series.map((s) => s.key)).toEqual(c.keys);
+      for (const s of res.series) expect(s.data.length).toBeGreaterThan(0);
+    }
+    const vwapRes = computeIndicator("vwap", candles, { anchor: 6, anchorBars: 20 });
+    expect(vwapRes.series[0]!.label).toBe("VWAP anchored (20)");
+    expect(vwapRes.series[0]!.data.length).toBe(21);
+    const vpRes = computeIndicator("volumeProfile", candles, {});
+    expect(vpRes.pane).toBe("overlay");
+    expect(vpRes.series).toEqual([]);
+  });
+
+  it("summarises volume profile POC/VAH/VAL in the latest snapshot", () => {
+    const profileCandles: Candle[] = [
+      { time: 1, open: 10, high: 12, low: 10, close: 11, volume: 100 },
+      { time: 2, open: 11, high: 13, low: 11, close: 12, volume: 100 },
+      { time: 3, open: 12, high: 14, low: 12, close: 13, volume: 200 },
+    ];
+    const snap = latestIndicatorSnapshot("volumeProfile", profileCandles, { rows: 4, valueArea: 70 });
+    expect(snap.supported).toBe(1);
+    expect(snap.poc).toBeCloseTo(12.5, 8);
+    expect(snap.vah).toBeCloseTo(14, 8);
+    expect(snap.val).toBeCloseTo(11, 8);
+    const unsupported = latestIndicatorSnapshot(
+      "volumeProfile",
+      profileCandles.map((c) => ({ ...c, volume: 0 })),
+      {},
+    );
+    expect(unsupported.supported).toBe(0);
+    expect(unsupported.poc).toBeNull();
   });
 });

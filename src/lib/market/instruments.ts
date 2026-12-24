@@ -5,71 +5,120 @@ interface Seed {
   display?: string;
   name: string;
   assetClass?: AssetClass;
+  /** Shared canonical key used by provider routing/failover (same underlying instrument only). */
+  routeKey?: string;
 }
 
 const BINANCE_SEED: Seed[] = [
-  { symbol: "BTCUSDT", name: "Bitcoin / TetherUS" },
-  { symbol: "ETHUSDT", name: "Ethereum / TetherUS" },
-  { symbol: "SOLUSDT", name: "Solana / TetherUS" },
-  { symbol: "BNBUSDT", name: "BNB / TetherUS" },
-  { symbol: "XRPUSDT", name: "XRP / TetherUS" },
-  { symbol: "ADAUSDT", name: "Cardano / TetherUS" },
-  { symbol: "DOGEUSDT", name: "Dogecoin / TetherUS" },
-  { symbol: "AVAXUSDT", name: "Avalanche / TetherUS" },
-  { symbol: "LINKUSDT", name: "Chainlink / TetherUS" },
-  { symbol: "DOTUSDT", name: "Polkadot / TetherUS" },
-  { symbol: "LTCUSDT", name: "Litecoin / TetherUS" },
-  { symbol: "BCHUSDT", name: "Bitcoin Cash / TetherUS" },
-  { symbol: "TRXUSDT", name: "TRON / TetherUS" },
-  { symbol: "ATOMUSDT", name: "Cosmos / TetherUS" },
-  { symbol: "NEARUSDT", name: "NEAR Protocol / TetherUS" },
-  { symbol: "APTUSDT", name: "Aptos / TetherUS" },
-  { symbol: "ARBUSDT", name: "Arbitrum / TetherUS" },
-  { symbol: "OPUSDT", name: "Optimism / TetherUS" },
-  { symbol: "SUIUSDT", name: "Sui / TetherUS" },
-  { symbol: "FILUSDT", name: "Filecoin / TetherUS" },
-  { symbol: "UNIUSDT", name: "Uniswap / TetherUS" },
-  { symbol: "AAVEUSDT", name: "Aave / TetherUS" },
-  { symbol: "ETCUSDT", name: "Ethereum Classic / TetherUS" },
-  { symbol: "XLMUSDT", name: "Stellar / TetherUS" },
+  { symbol: "BTCUSDT", name: "Bitcoin / TetherUS", routeKey: "CRYPTO:BTCUSDT" },
+  { symbol: "ETHUSDT", name: "Ethereum / TetherUS", routeKey: "CRYPTO:ETHUSDT" },
+  { symbol: "SOLUSDT", name: "Solana / TetherUS", routeKey: "CRYPTO:SOLUSDT" },
+  { symbol: "BNBUSDT", name: "BNB / TetherUS", routeKey: "CRYPTO:BNBUSDT" },
+  { symbol: "XRPUSDT", name: "XRP / TetherUS", routeKey: "CRYPTO:XRPUSDT" },
+  { symbol: "ADAUSDT", name: "Cardano / TetherUS", routeKey: "CRYPTO:ADAUSDT" },
+  { symbol: "DOGEUSDT", name: "Dogecoin / TetherUS", routeKey: "CRYPTO:DOGEUSDT" },
+  { symbol: "AVAXUSDT", name: "Avalanche / TetherUS", routeKey: "CRYPTO:AVAXUSDT" },
+  { symbol: "LINKUSDT", name: "Chainlink / TetherUS", routeKey: "CRYPTO:LINKUSDT" },
+  { symbol: "DOTUSDT", name: "Polkadot / TetherUS", routeKey: "CRYPTO:DOTUSDT" },
+  { symbol: "LTCUSDT", name: "Litecoin / TetherUS", routeKey: "CRYPTO:LTCUSDT" },
+  { symbol: "BCHUSDT", name: "Bitcoin Cash / TetherUS", routeKey: "CRYPTO:BCHUSDT" },
+  { symbol: "TRXUSDT", name: "TRON / TetherUS", routeKey: "CRYPTO:TRXUSDT" },
+  { symbol: "ATOMUSDT", name: "Cosmos / TetherUS", routeKey: "CRYPTO:ATOMUSDT" },
+  { symbol: "NEARUSDT", name: "NEAR Protocol / TetherUS", routeKey: "CRYPTO:NEARUSDT" },
+  { symbol: "APTUSDT", name: "Aptos / TetherUS", routeKey: "CRYPTO:APTUSDT" },
+  { symbol: "ARBUSDT", name: "Arbitrum / TetherUS", routeKey: "CRYPTO:ARBUSDT" },
+  { symbol: "OPUSDT", name: "Optimism / TetherUS", routeKey: "CRYPTO:OPUSDT" },
+  { symbol: "SUIUSDT", name: "Sui / TetherUS", routeKey: "CRYPTO:SUIUSDT" },
+  { symbol: "FILUSDT", name: "Filecoin / TetherUS", routeKey: "CRYPTO:FILUSDT" },
+  { symbol: "UNIUSDT", name: "Uniswap / TetherUS", routeKey: "CRYPTO:UNIUSDT" },
+  { symbol: "AAVEUSDT", name: "Aave / TetherUS", routeKey: "CRYPTO:AAVEUSDT" },
+  { symbol: "ETCUSDT", name: "Ethereum Classic / TetherUS", routeKey: "CRYPTO:ETCUSDT" },
+  { symbol: "XLMUSDT", name: "Stellar / TetherUS", routeKey: "CRYPTO:XLMUSDT" },
 ];
 
 const YAHOO_SEED: Seed[] = [
-  { symbol: "EURUSD=X", display: "EURUSD", name: "Euro / US Dollar", assetClass: "forex" },
-  { symbol: "GBPUSD=X", display: "GBPUSD", name: "British Pound / US Dollar", assetClass: "forex" },
-  { symbol: "USDJPY=X", display: "USDJPY", name: "US Dollar / Japanese Yen", assetClass: "forex" },
-  { symbol: "AUDUSD=X", display: "AUDUSD", name: "Australian Dollar / US Dollar", assetClass: "forex" },
-  { symbol: "USDCAD=X", display: "USDCAD", name: "US Dollar / Canadian Dollar", assetClass: "forex" },
-  { symbol: "USDCHF=X", display: "USDCHF", name: "US Dollar / Swiss Franc", assetClass: "forex" },
-  { symbol: "NZDUSD=X", display: "NZDUSD", name: "New Zealand Dollar / US Dollar", assetClass: "forex" },
-  { symbol: "EURGBP=X", display: "EURGBP", name: "Euro / British Pound", assetClass: "forex" },
-  { symbol: "GC=F", display: "XAUUSD", name: "Gold Futures", assetClass: "commodities" },
-  { symbol: "SI=F", display: "XAGUSD", name: "Silver Futures", assetClass: "commodities" },
-  { symbol: "CL=F", display: "USOIL", name: "Crude Oil WTI Futures", assetClass: "commodities" },
-  { symbol: "NG=F", display: "NGAS", name: "Natural Gas Futures", assetClass: "commodities" },
-  { symbol: "HG=F", display: "COPPER", name: "Copper Futures", assetClass: "commodities" },
-  { symbol: "^GSPC", display: "SPX", name: "S&P 500 Index", assetClass: "indices" },
-  { symbol: "^NDX", display: "NDX", name: "Nasdaq 100 Index", assetClass: "indices" },
-  { symbol: "^DJI", display: "DJI", name: "Dow Jones Industrial Average", assetClass: "indices" },
-  { symbol: "^FTSE", display: "FTSE100", name: "FTSE 100 Index", assetClass: "indices" },
-  { symbol: "^GDAXI", display: "DAX", name: "DAX Index", assetClass: "indices" },
-  { symbol: "^N225", display: "N225", name: "Nikkei 225 Index", assetClass: "indices" },
-  { symbol: "AAPL", name: "Apple Inc.", assetClass: "stocks" },
-  { symbol: "MSFT", name: "Microsoft Corporation", assetClass: "stocks" },
-  { symbol: "NVDA", name: "NVIDIA Corporation", assetClass: "stocks" },
-  { symbol: "TSLA", name: "Tesla, Inc.", assetClass: "stocks" },
-  { symbol: "AMZN", name: "Amazon.com, Inc.", assetClass: "stocks" },
-  { symbol: "GOOGL", name: "Alphabet Inc.", assetClass: "stocks" },
-  { symbol: "META", name: "Meta Platforms, Inc.", assetClass: "stocks" },
-  { symbol: "SPY", name: "SPDR S&P 500 ETF Trust", assetClass: "stocks" },
-  { symbol: "QQQ", name: "Invesco QQQ Trust", assetClass: "stocks" },
+  { symbol: "EURUSD=X", display: "EURUSD", name: "Euro / US Dollar", assetClass: "forex", routeKey: "FX:EURUSD" },
+  { symbol: "GBPUSD=X", display: "GBPUSD", name: "British Pound / US Dollar", assetClass: "forex", routeKey: "FX:GBPUSD" },
+  { symbol: "USDJPY=X", display: "USDJPY", name: "US Dollar / Japanese Yen", assetClass: "forex", routeKey: "FX:USDJPY" },
+  { symbol: "AUDUSD=X", display: "AUDUSD", name: "Australian Dollar / US Dollar", assetClass: "forex", routeKey: "FX:AUDUSD" },
+  { symbol: "USDCAD=X", display: "USDCAD", name: "US Dollar / Canadian Dollar", assetClass: "forex", routeKey: "FX:USDCAD" },
+  { symbol: "USDCHF=X", display: "USDCHF", name: "US Dollar / Swiss Franc", assetClass: "forex", routeKey: "FX:USDCHF" },
+  { symbol: "NZDUSD=X", display: "NZDUSD", name: "New Zealand Dollar / US Dollar", assetClass: "forex", routeKey: "FX:NZDUSD" },
+  { symbol: "EURGBP=X", display: "EURGBP", name: "Euro / British Pound", assetClass: "forex", routeKey: "FX:EURGBP" },
+  { symbol: "GC=F", display: "XAUUSD", name: "Gold Futures (COMEX)", assetClass: "commodities", routeKey: "FUT:GC=F" },
+  { symbol: "SI=F", display: "XAGUSD", name: "Silver Futures (COMEX)", assetClass: "commodities", routeKey: "FUT:SI=F" },
+  { symbol: "CL=F", display: "USOIL", name: "Crude Oil WTI Futures", assetClass: "commodities", routeKey: "FUT:CL=F" },
+  { symbol: "NG=F", display: "NGAS", name: "Natural Gas Futures", assetClass: "commodities", routeKey: "FUT:NG=F" },
+  { symbol: "HG=F", display: "COPPER", name: "Copper Futures", assetClass: "commodities", routeKey: "FUT:HG=F" },
+  { symbol: "^GSPC", display: "SPX", name: "S&P 500 Index", assetClass: "indices", routeKey: "INDEX:SPX" },
+  { symbol: "^NDX", display: "NDX", name: "Nasdaq 100 Index", assetClass: "indices", routeKey: "INDEX:NDX" },
+  { symbol: "^DJI", display: "DJI", name: "Dow Jones Industrial Average", assetClass: "indices", routeKey: "INDEX:DJI" },
+  { symbol: "^FTSE", display: "FTSE100", name: "FTSE 100 Index", assetClass: "indices", routeKey: "INDEX:FTSE100" },
+  { symbol: "^GDAXI", display: "DAX", name: "DAX Index", assetClass: "indices", routeKey: "INDEX:DAX" },
+  { symbol: "^N225", display: "N225", name: "Nikkei 225 Index", assetClass: "indices", routeKey: "INDEX:N225" },
+  { symbol: "AAPL", name: "Apple Inc.", assetClass: "stocks", routeKey: "EQUITY:AAPL" },
+  { symbol: "MSFT", name: "Microsoft Corporation", assetClass: "stocks", routeKey: "EQUITY:MSFT" },
+  { symbol: "NVDA", name: "NVIDIA Corporation", assetClass: "stocks", routeKey: "EQUITY:NVDA" },
+  { symbol: "TSLA", name: "Tesla, Inc.", assetClass: "stocks", routeKey: "EQUITY:TSLA" },
+  { symbol: "AMZN", name: "Amazon.com, Inc.", assetClass: "stocks", routeKey: "EQUITY:AMZN" },
+  { symbol: "GOOGL", name: "Alphabet Inc.", assetClass: "stocks", routeKey: "EQUITY:GOOGL" },
+  { symbol: "META", name: "Meta Platforms, Inc.", assetClass: "stocks", routeKey: "EQUITY:META" },
+  { symbol: "SPY", name: "SPDR S&P 500 ETF Trust", assetClass: "stocks", routeKey: "EQUITY:SPY" },
+  { symbol: "QQQ", name: "Invesco QQQ Trust", assetClass: "stocks", routeKey: "EQUITY:QQQ" },
+];
+
+/**
+ * Twelve Data catalog. Only routeKeys that represent the same underlying instrument as a
+ * Yahoo entry are shared; spot metals (XAU/USD) are NOT mapped to COMEX futures (GC=F).
+ */
+const TWELVEDATA_SEED: Seed[] = [
+  { symbol: "EUR/USD", display: "EUR/USD", name: "Euro / US Dollar", assetClass: "forex", routeKey: "FX:EURUSD" },
+  { symbol: "GBP/USD", display: "GBP/USD", name: "British Pound / US Dollar", assetClass: "forex", routeKey: "FX:GBPUSD" },
+  { symbol: "USD/JPY", display: "USD/JPY", name: "US Dollar / Japanese Yen", assetClass: "forex", routeKey: "FX:USDJPY" },
+  { symbol: "AUD/USD", display: "AUD/USD", name: "Australian Dollar / US Dollar", assetClass: "forex", routeKey: "FX:AUDUSD" },
+  { symbol: "USD/CAD", display: "USD/CAD", name: "US Dollar / Canadian Dollar", assetClass: "forex", routeKey: "FX:USDCAD" },
+  { symbol: "USD/CHF", display: "USD/CHF", name: "US Dollar / Swiss Franc", assetClass: "forex", routeKey: "FX:USDCHF" },
+  { symbol: "NZD/USD", display: "NZD/USD", name: "New Zealand Dollar / US Dollar", assetClass: "forex", routeKey: "FX:NZDUSD" },
+  { symbol: "EUR/GBP", display: "EUR/GBP", name: "Euro / British Pound", assetClass: "forex", routeKey: "FX:EURGBP" },
+  { symbol: "XAU/USD", display: "XAU/USD", name: "Gold Spot / US Dollar", assetClass: "commodities", routeKey: "METAL:XAUUSD" },
+  { symbol: "XAG/USD", display: "XAG/USD", name: "Silver Spot / US Dollar", assetClass: "commodities", routeKey: "METAL:XAGUSD" },
+  { symbol: "WTI/USD", display: "WTI/USD", name: "Crude Oil WTI Spot / US Dollar", assetClass: "commodities", routeKey: "CMDTY:WTI" },
+  { symbol: "AAPL", name: "Apple Inc.", assetClass: "stocks", routeKey: "EQUITY:AAPL" },
+  { symbol: "MSFT", name: "Microsoft Corporation", assetClass: "stocks", routeKey: "EQUITY:MSFT" },
+  { symbol: "NVDA", name: "NVIDIA Corporation", assetClass: "stocks", routeKey: "EQUITY:NVDA" },
+  { symbol: "TSLA", name: "Tesla, Inc.", assetClass: "stocks", routeKey: "EQUITY:TSLA" },
+  { symbol: "AMZN", name: "Amazon.com, Inc.", assetClass: "stocks", routeKey: "EQUITY:AMZN" },
+  { symbol: "GOOGL", name: "Alphabet Inc.", assetClass: "stocks", routeKey: "EQUITY:GOOGL" },
+  { symbol: "META", name: "Meta Platforms, Inc.", assetClass: "stocks", routeKey: "EQUITY:META" },
+  { symbol: "SPY", name: "SPDR S&P 500 ETF Trust", assetClass: "stocks", routeKey: "EQUITY:SPY" },
+  { symbol: "QQQ", name: "Invesco QQQ Trust", assetClass: "stocks", routeKey: "EQUITY:QQQ" },
+  { symbol: "SPX", display: "SPX", name: "S&P 500 Index", assetClass: "indices", routeKey: "INDEX:SPX" },
+  { symbol: "NDX", display: "NDX", name: "Nasdaq 100 Index", assetClass: "indices", routeKey: "INDEX:NDX" },
+  { symbol: "DJI", display: "DJI", name: "Dow Jones Industrial Average", assetClass: "indices", routeKey: "INDEX:DJI" },
+];
+
+const DERIV_SEED: Seed[] = [
+  { symbol: "R_10", display: "Volatility 10", name: "Volatility 10 Index", assetClass: "synthetic", routeKey: "SYNTH:R_10" },
+  { symbol: "R_25", display: "Volatility 25", name: "Volatility 25 Index", assetClass: "synthetic", routeKey: "SYNTH:R_25" },
+  { symbol: "R_50", display: "Volatility 50", name: "Volatility 50 Index", assetClass: "synthetic", routeKey: "SYNTH:R_50" },
+  { symbol: "R_75", display: "Volatility 75", name: "Volatility 75 Index", assetClass: "synthetic", routeKey: "SYNTH:R_75" },
+  { symbol: "R_100", display: "Volatility 100", name: "Volatility 100 Index", assetClass: "synthetic", routeKey: "SYNTH:R_100" },
+  { symbol: "1HZ10V", display: "Volatility 10 (1s)", name: "Volatility 10 (1s) Index", assetClass: "synthetic", routeKey: "SYNTH:1HZ10V" },
+  { symbol: "1HZ25V", display: "Volatility 25 (1s)", name: "Volatility 25 (1s) Index", assetClass: "synthetic", routeKey: "SYNTH:1HZ25V" },
+  { symbol: "1HZ50V", display: "Volatility 50 (1s)", name: "Volatility 50 (1s) Index", assetClass: "synthetic", routeKey: "SYNTH:1HZ50V" },
+  { symbol: "1HZ75V", display: "Volatility 75 (1s)", name: "Volatility 75 (1s) Index", assetClass: "synthetic", routeKey: "SYNTH:1HZ75V" },
+  { symbol: "1HZ100V", display: "Volatility 100 (1s)", name: "Volatility 100 (1s) Index", assetClass: "synthetic", routeKey: "SYNTH:1HZ100V" },
+  { symbol: "BOOM500", display: "Boom 500", name: "Boom 500 Index", assetClass: "synthetic", routeKey: "SYNTH:BOOM500" },
+  { symbol: "BOOM1000", display: "Boom 1000", name: "Boom 1000 Index", assetClass: "synthetic", routeKey: "SYNTH:BOOM1000" },
+  { symbol: "CRASH500", display: "Crash 500", name: "Crash 500 Index", assetClass: "synthetic", routeKey: "SYNTH:CRASH500" },
+  { symbol: "CRASH1000", display: "Crash 1000", name: "Crash 1000 Index", assetClass: "synthetic", routeKey: "SYNTH:CRASH1000" },
 ];
 
 const DEMO_SEED: Seed[] = [
-  { symbol: "DEMO-BTC", display: "BTCUSD (sample)", name: "Sample Bitcoin series", assetClass: "crypto" },
-  { symbol: "DEMO-ETH", display: "ETHUSD (sample)", name: "Sample Ethereum series", assetClass: "crypto" },
-  { symbol: "DEMO-EURUSD", display: "EURUSD (sample)", name: "Sample Euro series", assetClass: "forex" },
-  { symbol: "DEMO-XAUUSD", display: "XAUUSD (sample)", name: "Sample Gold series", assetClass: "commodities" },
+  { symbol: "DEMO-BTC", display: "BTCUSD (DEMO)", name: "Demo Bitcoin sample series", assetClass: "crypto" },
+  { symbol: "DEMO-ETH", display: "ETHUSD (DEMO)", name: "Demo Ethereum sample series", assetClass: "crypto" },
+  { symbol: "DEMO-EURUSD", display: "EURUSD (DEMO)", name: "Demo Euro sample series", assetClass: "forex" },
+  { symbol: "DEMO-XAUUSD", display: "XAUUSD (DEMO)", name: "Demo Gold sample series", assetClass: "commodities" },
 ];
 
 function build(provider: ProviderId, seed: Seed[], status: Instrument["status"], exchange: string): Instrument[] {
@@ -81,13 +130,16 @@ function build(provider: ProviderId, seed: Seed[], status: Instrument["status"],
     assetClass: s.assetClass ?? "crypto",
     status,
     exchange,
+    ...(s.routeKey ? { routeKey: s.routeKey } : {}),
   }));
 }
 
 export const INSTRUMENTS: Instrument[] = [
   ...build("binance", BINANCE_SEED, "live", "Binance Spot"),
   ...build("yahoo", YAHOO_SEED, "delayed", "Yahoo Finance"),
-  ...build("demo", DEMO_SEED, "sample", "Local generator"),
+  ...build("twelvedata", TWELVEDATA_SEED, "live", "Twelve Data"),
+  ...build("deriv", DERIV_SEED, "live", "Deriv Synthetic"),
+  ...build("demo", DEMO_SEED, "sample", "Local DEMO generator"),
 ];
 
 export const DEFAULT_BINANCE_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "ADAUSDT", "DOGEUSDT", "AVAXUSDT"];
@@ -98,6 +150,15 @@ export function instrumentsForProvider(provider: ProviderId): Instrument[] {
 
 export function findInstrument(provider: ProviderId, symbol: string): Instrument | undefined {
   return INSTRUMENTS.find((i) => i.provider === provider && i.symbol === symbol);
+}
+
+/** Find the equivalent instrument in another provider that represents the same underlying market. */
+export function findEquivalentInstrument(provider: ProviderId, routeKey: string): Instrument | undefined {
+  return INSTRUMENTS.find((i) => i.provider === provider && i.routeKey === routeKey);
+}
+
+export function instrumentsByRouteKey(routeKey: string): Instrument[] {
+  return INSTRUMENTS.filter((i) => i.routeKey === routeKey);
 }
 
 export function instrumentLabel(provider: ProviderId, symbol: string): string {
@@ -114,10 +175,17 @@ export function searchInstruments(provider: ProviderId | "all", query: string, l
     .slice(0, limit);
 }
 
+export function normalizeInstrumentSymbol(provider: ProviderId, raw: string): string {
+  const s = raw.trim();
+  const found = findInstrument(provider, s) ?? findInstrument(provider, s.toUpperCase());
+  return found?.symbol ?? s;
+}
+
 export const ASSET_CLASS_LABEL: Record<AssetClass, string> = {
   crypto: "Crypto",
   forex: "Forex",
   stocks: "Stocks",
   indices: "Indices",
   commodities: "Commodities",
+  synthetic: "Synthetic indices",
 };

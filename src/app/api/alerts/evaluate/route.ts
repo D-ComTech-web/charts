@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { evaluateAlert, isAlertConditionType, type AlertParams, type AlertState, type AlertConditionType } from "@/lib/alerts";
 import { uid } from "@/lib/format";
-import { getProvider } from "@/lib/market/providers";
+import { fetchCandlesRouted, fetchQuoteRouted } from "@/lib/market/router";
 import { getSupabaseAdmin } from "@/lib/server/supabase-admin";
 import { serverEnv } from "@/lib/server/http";
 import { isProvider, isTimeframe } from "@/lib/types";
@@ -61,24 +61,24 @@ async function handle(req: Request) {
     (a) => isProvider(a.provider) && isTimeframe(a.timeframe) && isAlertConditionType(a.condition_type),
   );
 
-  const candleCache = new Map<string, Promise<Awaited<ReturnType<ReturnType<typeof getProvider>["getCandles"]>>>>();
+  const candleCache = new Map<string, Promise<Awaited<ReturnType<typeof fetchCandlesRouted>>>>();
   const getCandles = (provider: AlertRow["provider"], symbol: string, timeframe: AlertRow["timeframe"]) => {
     const key = `${provider}|${symbol}|${timeframe}`;
     const existing = candleCache.get(key);
     if (existing) return existing;
     if (!isProvider(provider) || !isTimeframe(timeframe)) return Promise.reject(new Error("Unsupported provider or timeframe."));
-    const p = getProvider(provider).getCandles(symbol, timeframe, 300);
+    const p = fetchCandlesRouted(provider, symbol, timeframe, 300, { timeframe });
     candleCache.set(key, p);
     return p;
   };
-  const quoteCache = new Map<string, Promise<Awaited<ReturnType<ReturnType<typeof getProvider>["getQuote"]>> | null>>();
+  const quoteCache = new Map<string, Promise<Awaited<ReturnType<typeof fetchQuoteRouted>>["quote"] | null>>();
   const getQuote = (provider: AlertRow["provider"], symbol: string) => {
     const key = `${provider}|${symbol}`;
     const existing = quoteCache.get(key);
     if (existing) return existing;
     if (!isProvider(provider)) return Promise.resolve(null);
-    const p = getProvider(provider)
-      .getQuote(symbol)
+    const p = fetchQuoteRouted(provider, symbol)
+      .then((r) => r.quote)
       .catch(() => null);
     quoteCache.set(key, p);
     return p;
@@ -89,7 +89,8 @@ async function handle(req: Request) {
   for (const alert of alerts) {
     try {
       if (!isProvider(alert.provider) || !isTimeframe(alert.timeframe) || !isAlertConditionType(alert.condition_type)) continue;
-      const [candles, quote] = await Promise.all([getCandles(alert.provider, alert.symbol, alert.timeframe), getQuote(alert.provider, alert.symbol)]);
+      const [routedCandles, quote] = await Promise.all([getCandles(alert.provider, alert.symbol, alert.timeframe), getQuote(alert.provider, alert.symbol)]);
+      const candles = routedCandles.candles;
       const result = evaluateAlert({
         conditionType: alert.condition_type as AlertConditionType,
         threshold: alert.threshold,

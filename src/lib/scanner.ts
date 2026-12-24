@@ -1,9 +1,10 @@
 import { rsi, sma } from "./indicators";
-import { getProvider } from "./market/providers";
+import { providerCapabilities } from "./market/capabilities";
+import { fetchCandlesRouted, fetchQuoteRouted } from "./market/router";
 import { instrumentLabel } from "./market/instruments";
 import { analyzeStructure, structureSummary } from "./structure";
-import type { Candle, ProviderId, Timeframe } from "./types";
-import { timeframeLabel } from "./types";
+import type { Candle, DataStatus, ProviderId, Timeframe } from "./types";
+import { providerInfo, timeframeLabel } from "./types";
 
 export type ScanBias = "strong_bullish" | "bullish" | "neutral" | "bearish" | "strong_bearish";
 
@@ -25,8 +26,14 @@ export interface ScanResult {
   positionPct: number;
   signals: string[];
   bars: number;
-  dataStatus: "live" | "delayed" | "sample";
+  dataStatus: DataStatus;
+  /** Provider that actually served the candles (differs from `provider` when the router fell back). */
+  sourceProvider?: ProviderId;
   error?: string;
+}
+
+export function dataStatusForProvider(provider: ProviderId): DataStatus {
+  return providerCapabilities(provider).dataStatus;
 }
 
 export function biasFromScore(score: number): ScanBias {
@@ -56,6 +63,7 @@ export function evaluateScan(
   timeframe: Timeframe,
   candles: Candle[],
   changePercent: number | null = null,
+  meta: { dataStatus?: DataStatus; sourceProvider?: ProviderId } = {},
 ): ScanResult {
   const display = instrumentLabel(provider, symbol);
   const n = candles.length;
@@ -177,7 +185,8 @@ export function evaluateScan(
     positionPct: structure.dealingRange.positionPct,
     signals: displaySignals,
     bars: n,
-    dataStatus: provider === "binance" ? "live" : provider === "yahoo" ? "delayed" : "sample",
+    dataStatus: meta.dataStatus ?? dataStatusForProvider(provider),
+    ...(meta.sourceProvider ? { sourceProvider: meta.sourceProvider } : {}),
   };
 }
 
@@ -191,15 +200,17 @@ export interface ScanOptions {
 }
 
 export async function scanSymbols(options: ScanOptions): Promise<ScanResult[]> {
-  const provider = getProvider(options.provider);
   const limit = Math.min(800, Math.max(80, options.limit ?? 320));
   const settled = await Promise.allSettled(
     options.symbols.map(async (symbol): Promise<ScanResult> => {
-      const [candles, quote] = await Promise.all([
-        provider.getCandles(symbol, options.timeframe, limit),
-        provider.getQuote(symbol).catch(() => null),
+      const [routed, quote] = await Promise.all([
+        fetchCandlesRouted(options.provider, symbol, options.timeframe, limit, { timeframe: options.timeframe }),
+        fetchQuoteRouted(options.provider, symbol).catch(() => null),
       ]);
-      return evaluateScan(symbol, options.provider, options.timeframe, candles, quote?.changePercent ?? null);
+      return evaluateScan(symbol, options.provider, options.timeframe, routed.candles, quote?.quote.changePercent ?? null, {
+        dataStatus: routed.status,
+        sourceProvider: routed.provider,
+      });
     }),
   );
   const results: ScanResult[] = [];
@@ -226,7 +237,7 @@ export async function scanSymbols(options: ScanOptions): Promise<ScanResult[]> {
         positionPct: 50,
         signals: [],
         bars: 0,
-        dataStatus: options.provider === "binance" ? "live" : options.provider === "yahoo" ? "delayed" : "sample",
+        dataStatus: dataStatusForProvider(options.provider),
         error: r.reason instanceof Error ? r.reason.message : "Failed to load data.",
       });
     }
@@ -246,5 +257,5 @@ export async function scanSymbols(options: ScanOptions): Promise<ScanResult[]> {
 }
 
 export function scanTitle(provider: ProviderId, timeframe: Timeframe): string {
-  return `${provider === "binance" ? "Binance" : provider === "yahoo" ? "Yahoo Finance" : "Sample"} · ${timeframeLabel(timeframe)}`;
+  return `${providerInfo(provider).label} · ${timeframeLabel(timeframe)}`;
 }

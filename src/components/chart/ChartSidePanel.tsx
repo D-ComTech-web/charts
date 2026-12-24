@@ -463,12 +463,14 @@ function WatchlistPanel({
   }, [menuOpen]);
 
   const symbolsByProvider = useMemo(() => {
-    const groups: Record<ProviderId, string[]> = { binance: [], yahoo: [], demo: [] };
+    const groups: Record<ProviderId, string[]> = { binance: [], twelvedata: [], deriv: [], yahoo: [], demo: [] };
     for (const it of items) groups[it.provider].push(it.symbol);
     return groups;
   }, [items]);
 
   const binanceQ = useQuotes("binance", symbolsByProvider.binance, quotesPollMs);
+  const twelvedataQ = useQuotes("twelvedata", symbolsByProvider.twelvedata, quotesPollMs);
+  const derivQ = useQuotes("deriv", symbolsByProvider.deriv, quotesPollMs);
   const yahooQ = useQuotes("yahoo", symbolsByProvider.yahoo, quotesPollMs);
   const demoQ = useQuotes("demo", symbolsByProvider.demo, quotesPollMs);
 
@@ -476,6 +478,8 @@ function WatchlistPanel({
     const map = new Map<string, { price: number; changePercent: number; status: string }>();
     for (const [provider, q] of [
       ["binance", binanceQ.data],
+      ["twelvedata", twelvedataQ.data],
+      ["deriv", derivQ.data],
       ["yahoo", yahooQ.data],
       ["demo", demoQ.data],
     ] as const) {

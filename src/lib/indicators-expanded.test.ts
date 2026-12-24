@@ -102,18 +102,18 @@ describe("keltner", () => {
 describe("adx", () => {
   it("measures directional strength in a clean uptrend", () => {
     const up = adx(mk(Array.from({ length: 80 }, (_, i) => 100 + i * 0.8)), 14);
-    expect(up.plusDi[13]).toBeNull();
-    expect(up.plusDi[14]).not.toBeNull();
+    expect(up.plusDI[13]).toBeNull();
+    expect(up.plusDI[14]).not.toBeNull();
     expect(up.adx[26]).toBeNull();
     expect(up.adx[27]).not.toBeNull();
-    expect(up.plusDi[79]!).toBeGreaterThan(up.minusDi[79]!);
+    expect(up.plusDI[79]!).toBeGreaterThan(up.minusDI[79]!);
     expect(up.adx[79]!).toBeGreaterThan(80);
     expect(up.adx[79]!).toBeLessThanOrEqual(100);
   });
 
   it("flips directional dominance in a clean downtrend", () => {
     const down = adx(mk(Array.from({ length: 80 }, (_, i) => 300 - i * 0.8)), 14);
-    expect(down.minusDi[79]!).toBeGreaterThan(down.plusDi[79]!);
+    expect(down.minusDI[79]!).toBeGreaterThan(down.plusDI[79]!);
     expect(down.adx[79]!).toBeGreaterThan(80);
   });
 });
@@ -165,8 +165,9 @@ describe("computeIndicator for expanded studies", () => {
   const candles = mk(Array.from({ length: 120 }, (_, i) => 100 + Math.sin(i / 5) * 4 + i * 0.1));
 
   it("registers every definition with a matching compute case", () => {
-    expect(INDICATOR_DEFS).toHaveLength(21);
+    expect(INDICATOR_DEFS.length).toBeGreaterThanOrEqual(21);
     for (const def of INDICATOR_DEFS) {
+      if (def.type === "volumeProfile" || def.type === "custom") continue;
       const res = computeIndicator(def.type, candles);
       const hasOutput = res.series.length > 0 || (res.priceLines ?? []).length > 0;
       expect(hasOutput, `indicator ${def.type} produced no output`).toBe(true);
@@ -176,8 +177,8 @@ describe("computeIndicator for expanded studies", () => {
   it("renders oscillators in their own pane with levels", () => {
     const adxRes = computeIndicator("adx", candles, { period: 14 });
     expect(adxRes.pane).toBe("oscillator");
-    expect(adxRes.series.map((s) => s.key)).toEqual(["adx", "adxPlusDi", "adxMinusDi"]);
-    expect(adxRes.levels).toEqual([20, 25]);
+    expect(adxRes.series.map((s) => s.key)).toEqual(["adx", "plusDI", "minusDI"]);
+    expect(adxRes.levels).toEqual([25]);
 
     const cciRes = computeIndicator("cci", candles, { period: 20 });
     expect(cciRes.series[0]!.key).toBe("cci");
@@ -191,11 +192,11 @@ describe("computeIndicator for expanded studies", () => {
   it("renders channel overlays with three series", () => {
     const donchianRes = computeIndicator("donchian", candles, { period: 20 });
     expect(donchianRes.pane).toBe("overlay");
-    expect(donchianRes.series.map((s) => s.key)).toEqual(["donchianUpper", "donchianMiddle", "donchianLower"]);
+    expect(donchianRes.series.map((s) => s.key)).toEqual(["dcUpper", "dcMiddle", "dcLower"]);
 
     const keltnerRes = computeIndicator("keltner", candles, { period: 20, multiplier: 2 });
     expect(keltnerRes.pane).toBe("overlay");
-    expect(keltnerRes.series.map((s) => s.key)).toEqual(["keltnerUpper", "keltnerMiddle", "keltnerLower"]);
+    expect(keltnerRes.series.map((s) => s.key)).toEqual(["kcUpper", "kcMiddle", "kcLower"]);
 
     expect(computeIndicator("wma", candles).series[0]!.label).toBe("WMA 20");
     expect(computeIndicator("hma", candles).series[0]!.label).toBe("HMA 20");

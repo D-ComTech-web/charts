@@ -9,8 +9,23 @@ import { DEFAULT_STRUCTURE_OPTIONS, type StructureOptions } from "@/lib/structur
 import { uid } from "@/lib/format";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
-export type ChartType = "candles" | "bars" | "line" | "area" | "baseline";
+export type ChartType = "candles" | "hollow" | "heikinAshi" | "bars" | "line" | "area" | "baseline" | "renko";
 export type LayoutCount = 1 | 2 | 3 | 4;
+export type CrosshairStyle = "solid" | "dashed" | "dotted";
+export type PricePrecision = "auto" | number;
+
+export const PRICE_PRECISION_OPTIONS: Array<{ value: PricePrecision; label: string }> = [
+  { value: "auto", label: "Auto" },
+  { value: 0, label: "0" },
+  { value: 1, label: "1" },
+  { value: 2, label: "2" },
+  { value: 3, label: "3" },
+  { value: 4, label: "4" },
+  { value: 5, label: "5" },
+  { value: 6, label: "6" },
+  { value: 7, label: "7" },
+  { value: 8, label: "8" },
+];
 
 export interface ChartSlot {
   provider: ProviderId;
