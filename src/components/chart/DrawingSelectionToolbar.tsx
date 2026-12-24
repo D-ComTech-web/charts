@@ -7,6 +7,7 @@ import type { ChartPalette } from "./palette";
 import { cls } from "@/lib/format";
 import { useChart, type Drawing } from "@/store/chart";
 import { isFibDrawingKind, resolveFibSettings, templateMatchesKind } from "@/lib/chart/drawing-settings";
+import { isPositionKind, resolvePositionSettings, type PositionSettings } from "@/lib/chart/position-settings";
 
 function useDismissMenu(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -53,7 +54,13 @@ export function DrawingSelectionToolbar({
   const defaultTemplateId = useChart((s) => s.defaultDrawingTemplateId);
   const store = useChart.getState;
   const fib = isFibDrawingKind(drawing.kind);
+  const isPosition = isPositionKind(drawing.kind);
+  const positionStyle = resolvePositionSettings(drawing);
   const matchingTemplates = templates.filter((t) => templateMatchesKind(t, drawing.kind));
+
+  function patchPosition(patch: Partial<PositionSettings>) {
+    store().updateDrawing(slotKey, drawing.id, { extra: { ...drawing.extra, position: { ...drawing.extra?.position, ...patch } } }, true);
+  }
 
   /** Fib keeps its own settings; the toolbar controls mirror its trend line so the two stay in sync. */
   function update(patch: Partial<Drawing>) {
@@ -178,7 +185,14 @@ export function DrawingSelectionToolbar({
       >
         <Settings2 size={14} />
       </button>
-      <ColorButton label="Line colour" value={drawing.color} fallback={pal.accent} onChange={(v) => update({ color: v ?? pal.accent })} />
+      {isPosition ? (
+        <>
+          <ColorButton label="Profit background colour" value={positionStyle.targetColor} fallback="#089981" onChange={(v) => patchPosition({ targetColor: v ?? "#089981" })} />
+          <ColorButton label="Stop background colour" value={positionStyle.stopColor} fallback="#f23645" onChange={(v) => patchPosition({ stopColor: v ?? "#f23645" })} />
+        </>
+      ) : (
+        <ColorButton label="Line colour" value={drawing.color} fallback={pal.accent} onChange={(v) => update({ color: v ?? pal.accent })} />
+      )}
       <label className="relative inline-flex shrink-0 items-center">
         <span className="sr-only">Line width</span>
         <select

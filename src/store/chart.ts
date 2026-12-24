@@ -14,8 +14,8 @@ import {
   templateMatchesKind,
   type DrawingTemplate,
   type FibSettings,
-  type PositionStyle,
 } from "@/lib/chart/drawing-settings";
+import type { PositionSettings } from "@/lib/chart/position-settings";
 import { mergeRemoteDrawings } from "@/lib/chart/drawing-sync";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
@@ -237,8 +237,8 @@ export interface DrawingExtra {
   rr?: number;
   /** Fib retracement / extension settings (levels, extend, reverse, labels). */
   fib?: Partial<FibSettings>;
-  /** Long / short position style overrides. */
-  position?: Partial<PositionStyle>;
+  /** Long / short position inputs + style overrides (see position-settings.ts). */
+  position?: Partial<PositionSettings>;
 }
 
 export interface Drawing {
@@ -322,8 +322,8 @@ export const DRAWING_TOOLS: DrawingToolMeta[] = [
   { kind: "elliottCorrection", label: "Elliott correction wave (A·B·C)", hint: "Click start, A, B then C.", points: 4, group: "Patterns" },
 
   // Forecasting and measurement tools
-  { kind: "long", label: "Long position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Forecasting and measurement tools" },
-  { kind: "short", label: "Short position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "long", label: "Long position", hint: "Click the entry, then the stop. The target mirrors the risk at 1:1 until you drag it.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "short", label: "Short position", hint: "Click the entry, then the stop. The target mirrors the risk at 1:1 until you drag it.", points: 2, group: "Forecasting and measurement tools" },
   { kind: "anchoredVwap", label: "Anchored VWAP", hint: "Click a bar to anchor a VWAP line from that bar forward.", points: 1, group: "Forecasting and measurement tools" },
   { kind: "fixedRangeVolumeProfile", label: "Fixed range volume profile", hint: "Click two corners to bound a fixed-range volume profile.", points: 2, group: "Forecasting and measurement tools" },
   { kind: "anchoredVolumeProfile", label: "Anchored volume profile", hint: "Click a bar to anchor a volume profile from that bar to the latest candle.", points: 1, group: "Forecasting and measurement tools" },

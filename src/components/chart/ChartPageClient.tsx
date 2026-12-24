@@ -4,9 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
-  ArrowDown,
   ArrowRight,
-  ArrowUp,
   ArrowUpDown,
   ArrowUpRight,
   BellRing,
@@ -109,6 +107,7 @@ import { useAuth } from "@/components/auth-provider";
 import { ChartPane } from "@/components/chart/ChartPane";
 import { AppearanceModal } from "@/components/chart/ChartSettingsModal";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
+import { slkToolIcon } from "@/components/chart/slk-tool-icons";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { ProviderSourceBar } from "@/components/chart/ProviderSourceBar";
 import { Button, Field, Input, Modal, Select, Toggle } from "@/components/ui";
@@ -137,7 +136,7 @@ import { useWatchlist } from "@/store/watchlist";
 // Static maps
 // ---------------------------------------------------------------------------
 
-const TOOL_ICONS: Record<DrawingTool, LucideIcon> = {
+const TOOL_ICONS: Record<DrawingTool, ComponentType<{ size?: number; className?: string }>> = {
   cursor: MousePointer2,
   eraser: Eraser,
   trend: TrendingUp,
@@ -168,8 +167,8 @@ const TOOL_ICONS: Record<DrawingTool, LucideIcon> = {
   threeDrives: Bolt,
   elliottImpulse: ChartSpline,
   elliottCorrection: ChartLine,
-  long: ArrowUp,
-  short: ArrowDown,
+  long: slkToolIcon("long"),
+  short: slkToolIcon("short"),
   anchoredVwap: Anchor,
   fixedRangeVolumeProfile: ChartColumn,
   anchoredVolumeProfile: ChartArea,

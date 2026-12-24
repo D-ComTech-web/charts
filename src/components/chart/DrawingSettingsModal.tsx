@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LayoutTemplate, Star, Trash2 } from "lucide-react";
+import { Check, ChevronDown, LayoutTemplate, Star, Trash2 } from "lucide-react";
 import { Button, Input, Modal, Select, Toggle } from "@/components/ui";
 import { ColorButton } from "./ChartSettingsModal";
 import { defaultDrawingColor, getChartPalette } from "./palette";
@@ -14,7 +14,6 @@ import {
   applyDrawingTemplate,
   isFibDrawingKind,
   resolveFibSettings,
-  resolvePositionStyle,
   templateMatchesKind,
   type FibLabelAcross,
   type FibLabelVertical,
@@ -22,8 +21,23 @@ import {
   type FibLevelsMode,
   type FibSettings,
 } from "@/lib/chart/drawing-settings";
+import {
+  POSITION_FONT_SIZES,
+  POSITION_LINE_WIDTHS,
+  POSITION_QTY_PRECISIONS,
+  POSITION_STAT_IDS,
+  POSITION_STAT_LABELS,
+  computePositionMetrics,
+  defaultPipSizeForPrice,
+  isPositionKind,
+  positionFootnote,
+  resolvePositionSettings,
+  targetPriceFor,
+  type PositionSettings,
+  type PositionStatId,
+} from "@/lib/chart/position-settings";
 
-type SettingsTab = "style" | "text" | "coordinates" | "visibility";
+type SettingsTab = "inputs" | "style" | "text" | "coordinates" | "visibility";
 
 const TEXT_KINDS = new Set<DrawingKind>(["text", "note", "callout", "horizontal", "horizontalRay", "crossLine", "rect", "priceNote", "priceLabel", "flagMark", "icon", "arrowUp", "arrowDown", "arrowMarker"]);
 const TEXT_FIELD_KINDS = new Set<DrawingKind>(["text", "note", "callout", "horizontal", "horizontalRay", "crossLine", "rect", "priceNote", "priceLabel", "flagMark", "icon"]);
@@ -79,14 +93,17 @@ export function DrawingSettingsModal({ slotKey, drawingId, onClose }: { slotKey:
   const [templateOpen, setTemplateOpen] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const templateRef = useOutsideDismiss(templateOpen, () => setTemplateOpen(false));
+  const [statsOpen, setStatsOpen] = useState(false);
+  const statsRef = useOutsideDismiss(statsOpen, () => setStatsOpen(false));
 
   useEffect(() => {
     if (!drawing) return;
     setDraft({ ...drawing, points: drawing.points.map((p) => ({ ...p })), extra: drawing.extra ? JSON.parse(JSON.stringify(drawing.extra)) : undefined });
-    setTab("style");
+    setTab(isPositionKind(drawing.kind) ? "inputs" : "style");
     setOrderDir(null);
     setTemplateOpen(false);
     setTemplateName("");
+    setStatsOpen(false);
     // Capture a draft only when the modal opens for a different drawing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawingId]);
@@ -94,16 +111,40 @@ export function DrawingSettingsModal({ slotKey, drawingId, onClose }: { slotKey:
   if (!drawing || !draft) return null;
   const meta = drawingToolMeta(drawing.kind);
   const showTextTab = TEXT_KINDS.has(draft.kind);
-  const isPosition = draft.kind === "long" || draft.kind === "short";
+  const isPosition = isPositionKind(draft.kind);
   const isFib = isFibDrawingKind(draft.kind);
   const patchDraft = (patch: Partial<Drawing>) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
   const patchExtra = (patch: Partial<NonNullable<Drawing["extra"]>>) =>
     setDraft((prev) => (prev ? { ...prev, extra: { ...prev.extra, ...patch } } : prev));
   const patchFib = (patch: Partial<FibSettings>) => patchExtra({ fib: { ...resolveFibSettings(draft), ...patch } });
+  const patchPosition = (patch: Partial<PositionSettings>) =>
+    setDraft((prev) => (prev ? { ...prev, extra: { ...prev.extra, position: { ...prev.extra?.position, ...patch } } } : prev));
   const fib = resolveFibSettings(draft);
-  const pos = resolvePositionStyle(draft);
+  const pos = resolvePositionSettings(draft);
   const matchingTemplates = templates.filter((t) => templateMatchesKind(t, draft.kind));
-  const tabs: SettingsTab[] = ["style", ...(showTextTab ? (["text"] as const) : []), "coordinates", "visibility"];
+  const tabs: SettingsTab[] = [...(isPosition ? (["inputs"] as const) : []), "style", ...(showTextTab ? (["text"] as const) : []), "coordinates", "visibility"];
+
+  const posEntry = draft.points[0]?.price ?? 0;
+  const posStop = draft.points[1]?.price ?? 0;
+  const posIsLong = draft.kind === "long";
+  const posRr = Math.max(0.1, draft.extra?.rr ?? 1);
+  const posTarget = targetPriceFor(posIsLong, posEntry, posStop, posRr);
+  const posPipSize = defaultPipSizeForPrice(posEntry);
+  const posMetrics = isPosition
+    ? computePositionMetrics({ isLong: posIsLong, entry: posEntry, stop: posStop, target: posTarget, settings: pos, pipSize: posPipSize })
+    : null;
+
+  function setPositionPointPrice(index: 0 | 1, value: number) {
+    if (!Number.isFinite(value)) return;
+    setDraft((prev) => (prev ? { ...prev, points: prev.points.map((p, i) => (i === index ? { ...p, price: value } : p)) } : prev));
+  }
+
+  function setPositionProfitPrice(value: number) {
+    const risk = Math.abs(posEntry - posStop);
+    if (!Number.isFinite(value) || risk <= 1e-12) return;
+    const rr = Math.min(50, Math.max(0.1, Math.abs(value - posEntry) / risk));
+    patchExtra({ rr: Number(rr.toFixed(3)) });
+  }
 
   function confirm() {
     if (!drawing || !draft) return;
@@ -293,7 +334,7 @@ export function DrawingSettingsModal({ slotKey, drawingId, onClose }: { slotKey:
       <div className="mb-3 flex items-center gap-5 overflow-x-auto border-b border-line" role="tablist" aria-label="Drawing settings sections">
         {tabs.map((id) => {
           const active = tab === id;
-          const label = id === "style" ? "Style" : id === "text" ? "Text" : id === "coordinates" ? "Coordinates" : "Visibility";
+          const label = id === "inputs" ? "Inputs" : id === "style" ? "Style" : id === "text" ? "Text" : id === "coordinates" ? "Coordinates" : "Visibility";
           return (
             <button
               key={id}
@@ -310,63 +351,285 @@ export function DrawingSettingsModal({ slotKey, drawingId, onClose }: { slotKey:
         })}
       </div>
 
+      {tab === "inputs" && isPosition && posMetrics ? (
+        <div className="space-y-2">
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Account size</span>
+            <Input
+              type="number"
+              min={0}
+              step={100}
+              value={pos.accountSize}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) patchPosition({ accountSize: Math.max(0, v) });
+              }}
+              className="h-8 w-[140px] text-right text-[12px]"
+              aria-label="Account size"
+            />
+          </div>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Lot size</span>
+            <Input
+              type="number"
+              min={0}
+              step={1000}
+              value={pos.lotSize}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) patchPosition({ lotSize: Math.max(0, v) });
+              }}
+              className="h-8 w-[140px] text-right text-[12px]"
+              aria-label="Lot size"
+            />
+          </div>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Risk</span>
+            <div className="flex items-center gap-1.5">
+              <Input
+                type="number"
+                min={0}
+                step={1}
+                value={pos.risk}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) patchPosition({ risk: Math.max(0, v) });
+                }}
+                className="h-8 w-[86px] text-right text-[12px]"
+                aria-label="Risk"
+              />
+              <div className="w-[96px]">
+                <Select aria-label="Risk in" title="Risk in: Percent of the account" value={pos.riskUnit} onChange={(e) => patchPosition({ riskUnit: e.target.value === "fixed" ? "fixed" : "percent" })} className="h-8 w-full rounded-[7px] px-2 text-[12px]">
+                  <option value="percent">%</option>
+                  <option value="fixed">Amount</option>
+                </Select>
+              </div>
+            </div>
+          </div>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Entry price</span>
+            <Input
+              type="number"
+              step="any"
+              value={Number(posEntry.toFixed(posMetrics.priceDigits))}
+              onChange={(e) => setPositionPointPrice(0, Number(e.target.value))}
+              className="h-8 w-[140px] text-right text-[12px]"
+              aria-label="Entry price"
+            />
+          </div>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Leverage</span>
+            <Input
+              type="number"
+              min={0}
+              step={100}
+              value={pos.leverage}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) patchPosition({ leverage: Math.max(0, v) });
+              }}
+              className="h-8 w-[140px] text-right text-[12px]"
+              aria-label="Leverage"
+            />
+          </div>
+          <p className="pt-1 text-[11.5px] font-medium text-muted">Profit level</p>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Pips</span>
+            <Input
+              type="number"
+              step={0.1}
+              value={Number(posMetrics.targetPips.toFixed(1))}
+              onChange={(e) => {
+                const pips = Number(e.target.value);
+                if (Number.isFinite(pips)) setPositionProfitPrice(posEntry + (posIsLong ? 1 : -1) * pips * posPipSize);
+              }}
+              className="h-8 w-[140px] text-right text-[12px]"
+              aria-label="Profit level pips"
+            />
+          </div>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Price</span>
+            <Input
+              type="number"
+              step="any"
+              value={Number(posTarget.toFixed(posMetrics.priceDigits))}
+              onChange={(e) => setPositionProfitPrice(Number(e.target.value))}
+              className="h-8 w-[140px] text-right text-[12px]"
+              aria-label="Profit level price"
+            />
+          </div>
+          <p className="pt-1 text-[11.5px] font-medium text-muted">Stop level</p>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Pips</span>
+            <Input
+              type="number"
+              step={0.1}
+              value={Number(posMetrics.stopPips.toFixed(1))}
+              onChange={(e) => {
+                const pips = Number(e.target.value);
+                if (Number.isFinite(pips)) setPositionPointPrice(1, posEntry - (posIsLong ? 1 : -1) * pips * posPipSize);
+              }}
+              className="h-8 w-[140px] text-right text-[12px]"
+              aria-label="Stop level pips"
+            />
+          </div>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Price</span>
+            <Input
+              type="number"
+              step="any"
+              value={Number(posStop.toFixed(posMetrics.priceDigits))}
+              onChange={(e) => setPositionPointPrice(1, Number(e.target.value))}
+              className="h-8 w-[140px] text-right text-[12px]"
+              aria-label="Stop level price"
+            />
+          </div>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="shrink-0 text-[13px] text-ink">Qty precision</span>
+            <div className="w-[140px]">
+              <Select
+                aria-label="Qty precision"
+                value={String(pos.qtyPrecision)}
+                onChange={(e) => patchPosition({ qtyPrecision: Number(e.target.value) })}
+                className="h-8 w-full rounded-[7px] px-2 text-[12px]"
+              >
+                {POSITION_QTY_PRECISIONS.map((n) => (
+                  <option key={n} value={String(n)}>
+                    {n} {n === 1 ? "decimal" : "decimals"}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <p className="pt-1 text-[10.5px] leading-relaxed text-faint">{positionFootnote(posPipSize)}</p>
+        </div>
+      ) : null}
+
       {tab === "style" ? (
         <div className="space-y-2">
           {isFib ? (
             <FibStyleEditor draft={draft} fib={fib} pal={pal} onPatchFib={patchFib} onPatchDraft={patchDraft} onLevel={updateLevel} />
-          ) : (
+          ) : isPosition ? (
             <>
               <div className="flex min-h-8 items-center justify-between gap-3">
-                <span className="shrink-0 text-[13px] text-ink">Line</span>
+                <span className="shrink-0 text-[13px] text-ink">Lines</span>
                 <div className="flex items-center gap-1.5">
-                  <ColorButton label="Line colour" value={draft.color} fallback={paletteFallbackColor(draft.kind, draft.color)} onChange={(v) => patchDraft({ color: v ?? pal.accent })} />
-                  <div className="w-[86px]">
-                    <Select aria-label="Line width" value={String(draft.width)} onChange={(e) => patchDraft({ width: Number(e.target.value) })} className="h-8 w-full rounded-[7px] px-2 text-[12px]">
-                      {widthOptions.map((w) => (
+                  <ColorButton label="Lines colour" value={pos.linesColor} fallback="#787b86" onChange={(v) => patchPosition({ linesColor: v ?? "#787b86" })} />
+                  <div className="w-[72px]">
+                    <Select aria-label="Line width" value={String(pos.lineWidth)} onChange={(e) => patchPosition({ lineWidth: Number(e.target.value) })} className="h-8 w-full rounded-[7px] px-2 text-[12px]">
+                      {POSITION_LINE_WIDTHS.map((w) => (
                         <option key={w} value={String(w)}>
                           {w}px
                         </option>
                       ))}
                     </Select>
                   </div>
-                  <div className="w-[104px]">
-                    <Select aria-label="Line style" value={draft.lineStyle ?? "solid"} onChange={(e) => patchDraft({ lineStyle: e.target.value as Drawing["lineStyle"] })} className="h-8 w-full rounded-[7px] px-2 text-[12px]">
-                      {lineStyleOptions}
+                  <div className="w-[94px]">
+                    <Select
+                      aria-label="Line style"
+                      value={pos.lineStyle}
+                      onChange={(e) => patchPosition({ lineStyle: e.target.value as PositionSettings["lineStyle"] })}
+                      className="h-8 w-full rounded-[7px] px-2 text-[12px]"
+                    >
+                      <option value="solid">Solid</option>
+                      <option value="dashed">Dashed</option>
+                      <option value="dotted">Dotted</option>
                     </Select>
                   </div>
                 </div>
               </div>
-              {isPosition ? (
-                <>
-                  <div className="flex min-h-8 items-center justify-between gap-3">
-                    <span className="shrink-0 text-[13px] text-ink">Stop</span>
-                    <ColorButton label="Stop colour" value={pos.stopColor} fallback="#f23645" onChange={(v) => patchExtra({ position: { ...draft.extra?.position, stopColor: v ?? "#f23645" } })} />
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <span className="shrink-0 text-[13px] text-ink">Stop</span>
+                <ColorButton label="Stop colour" value={pos.stopColor} fallback="#f23645" onChange={(v) => patchPosition({ stopColor: v ?? "#f23645" })} />
+              </div>
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <span className="shrink-0 text-[13px] text-ink">Target</span>
+                <ColorButton label="Target colour" value={pos.targetColor} fallback="#089981" onChange={(v) => patchPosition({ targetColor: v ?? "#089981" })} />
+              </div>
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <span className="shrink-0 text-[13px] text-ink">Text</span>
+                <div className="flex items-center gap-1.5">
+                  <ColorButton label="Text colour" value={pos.textColor} fallback="#ffffff" onChange={(v) => patchPosition({ textColor: v ?? "#ffffff" })} />
+                  <div className="w-[82px]">
+                    <Select aria-label="Font size" value={String(pos.fontSize)} onChange={(e) => patchPosition({ fontSize: Number(e.target.value) })} className="h-8 w-full rounded-[7px] px-2 text-[12px]">
+                      {POSITION_FONT_SIZES.map((s) => (
+                        <option key={s} value={String(s)}>
+                          {s}
+                        </option>
+                      ))}
+                    </Select>
                   </div>
-                  <div className="flex min-h-8 items-center justify-between gap-3">
-                    <span className="shrink-0 text-[13px] text-ink">Target</span>
-                    <ColorButton label="Target colour" value={pos.targetColor} fallback="#089981" onChange={(v) => patchExtra({ position: { ...draft.extra?.position, targetColor: v ?? "#089981" } })} />
-                  </div>
-                  <div className="flex min-h-8 items-center justify-between gap-3">
-                    <span className="shrink-0 text-[13px] text-ink">Risk : reward</span>
-                    <Input
-                      type="number"
-                      min={0.1}
-                      max={20}
-                      step={0.1}
-                      value={draft.extra?.rr ?? 2}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        if (Number.isFinite(v)) patchExtra({ rr: Math.min(20, Math.max(0.1, v)) });
-                      }}
-                      className="h-8 w-[100px] text-xs"
-                      aria-label="Risk to reward multiple"
-                    />
-                  </div>
-                  <Toggle checked={pos.showPriceLabels} onChange={(v) => patchExtra({ position: { ...draft.extra?.position, showPriceLabels: v } })} label="Price labels" />
-                  <Toggle checked={pos.showStats} onChange={(v) => patchExtra({ position: { ...draft.extra?.position, showStats: v } })} label="Stats" />
-                </>
-              ) : null}
+                </div>
+              </div>
+              <div className="flex min-h-8 items-start justify-between gap-3">
+                <span className="shrink-0 pt-1.5 text-[13px] text-ink">Stats</span>
+                <div ref={statsRef} className="relative min-w-0 flex-1">
+                  <button
+                    type="button"
+                    title="Stats"
+                    aria-haspopup="menu"
+                    aria-expanded={statsOpen}
+                    aria-label={`Stats: ${pos.stats.map((id) => POSITION_STAT_LABELS[id]).join(", ")}`}
+                    onClick={() => setStatsOpen((v) => !v)}
+                    className="focus-ring flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-[7px] border border-line bg-surface px-2 text-left text-[12px] text-ink"
+                  >
+                    <span className="truncate">{pos.stats.length > 0 ? pos.stats.map((id) => POSITION_STAT_LABELS[id]).join(", ") : "None"}</span>
+                    <ChevronDown size={12} className="shrink-0 text-muted" aria-hidden="true" />
+                  </button>
+                  {statsOpen ? (
+                    <div role="menu" aria-label="Stats" className="mt-1 max-h-[240px] overflow-y-auto rounded-[9px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up">
+                      {POSITION_STAT_IDS.map((id) => {
+                        const checked = pos.stats.includes(id);
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            role="menuitemcheckbox"
+                            aria-checked={checked}
+                            onClick={() =>
+                              patchPosition({
+                                stats: checked ? pos.stats.filter((s) => s !== id) : POSITION_STAT_IDS.filter((s) => s === id || pos.stats.includes(s)),
+                              })
+                            }
+                            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-[12.5px] text-ink transition-colors hover:bg-surface-2"
+                          >
+                            <span className={cls("flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border", checked ? "border-accent bg-accent text-white" : "border-line")}>
+                              {checked ? <Check size={10} strokeWidth={3} /> : null}
+                            </span>
+                            <span className="truncate">{POSITION_STAT_LABELS[id]}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+              <Toggle checked={pos.compactStats} onChange={(v) => patchPosition({ compactStats: v })} label="Compact stats mode" />
+              <Toggle checked={pos.alwaysShowStats} onChange={(v) => patchPosition({ alwaysShowStats: v })} label="Always show stats" />
+              <Toggle checked={pos.showTradeArrow} onChange={(v) => patchPosition({ showTradeArrow: v })} label="Trade arrow" />
+              <Toggle checked={pos.showPriceLabels} onChange={(v) => patchPosition({ showPriceLabels: v })} label="Price labels" />
             </>
+          ) : (
+            <div className="flex min-h-8 items-center justify-between gap-3">
+              <span className="shrink-0 text-[13px] text-ink">Line</span>
+              <div className="flex items-center gap-1.5">
+                <ColorButton label="Line colour" value={draft.color} fallback={paletteFallbackColor(draft.kind, draft.color)} onChange={(v) => patchDraft({ color: v ?? pal.accent })} />
+                <div className="w-[86px]">
+                  <Select aria-label="Line width" value={String(draft.width)} onChange={(e) => patchDraft({ width: Number(e.target.value) })} className="h-8 w-full rounded-[7px] px-2 text-[12px]">
+                    {widthOptions.map((w) => (
+                      <option key={w} value={String(w)}>
+                        {w}px
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="w-[104px]">
+                  <Select aria-label="Line style" value={draft.lineStyle ?? "solid"} onChange={(e) => patchDraft({ lineStyle: e.target.value as Drawing["lineStyle"] })} className="h-8 w-full rounded-[7px] px-2 text-[12px]">
+                    {lineStyleOptions}
+                  </Select>
+                </div>
+              </div>
+            </div>
           )}
           <div className="border-t border-line pt-2">
             <Toggle checked={!draft.hidden} onChange={(v) => patchDraft({ hidden: !v })} label="Show drawing" />

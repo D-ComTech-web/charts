@@ -29,8 +29,14 @@ import {
   fibLevelPrice,
   formatFibLabel,
   resolveFibSettings,
-  resolvePositionStyle,
 } from "@/lib/chart/drawing-settings";
+import {
+  buildPositionStatLines,
+  computePositionMetrics,
+  formatPositionPill,
+  resolvePositionSettings,
+  targetPriceFor,
+} from "@/lib/chart/position-settings";
 import type { Candle } from "@/lib/types";
 
 export interface PxPoint {
@@ -54,6 +60,10 @@ export interface ShapeCtx {
   allCandles?: Candle[];
   toX?: (time: number) => number | null;
   toY?: (price: number) => number | null;
+  /** Latest traded price, used by Long / Short position open PnL. */
+  currentPrice?: number | null;
+  /** Instrument pip size for position pips / stats (defaults to the price-magnitude rule). */
+  pipSize?: number;
 }
 
 const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -530,14 +540,20 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
       const p0 = pts[0]!;
       const p1 = pts[1]!;
       const isLong = d.kind === "long";
-      const rr = Math.max(0.1, ctx.rr);
+      const rr = Math.max(0.1, ctx.rr || 1);
+      const settings = resolvePositionSettings(d);
       const entry = p0.price;
       const stop = p1.price;
-      const risk = isLong ? entry - stop : stop - entry;
-      const wrongSide = risk <= 1e-12;
-      const yE = p0.y;
-      const yS = p1.y;
-      const yT = isLong ? yE - rr * (yS - yE) : yE + rr * (yE - yS);
+      const targetPrice = targetPriceFor(isLong, entry, stop, rr);
+      const metrics = computePositionMetrics({
+        isLong,
+        entry,
+        stop,
+        target: targetPrice,
+        settings,
+        currentPrice: ctx.currentPrice,
+        pipSize: ctx.pipSize,
+      });
       let xMin = Math.min(p0.x, p1.x);
       let xMax = Math.max(p0.x, p1.x);
       if (xMax - xMin < 34) {
@@ -547,36 +563,110 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
       xMin = Math.max(0, xMin);
       xMax = Math.min(W, xMax);
       if (xMax - xMin < 6) return null;
-      const pos = resolvePositionStyle(d);
-      const up = pos.targetColor;
-      const down = pos.stopColor;
-      const targetPrice = isLong ? entry + rr * Math.abs(entry - stop) : entry - rr * Math.abs(entry - stop);
-      const stopPct = entry !== 0 ? ((stop - entry) / entry) * 100 : 0;
-      const targetPct = entry !== 0 ? ((targetPrice - entry) / entry) * 100 : 0;
-      const labelX = xMin + 5;
-      const clampLabelY = (y: number) => Math.max(12, Math.min(H - 4, y));
-      const midStopY = (yE + yS) / 2;
-      const midTargetY = (yE + yT) / 2;
-      return (
-        <g key={d.id}>
-          {/* profit zone */}
-          <rect x={xMin} y={Math.min(yE, yT)} width={xMax - xMin} height={Math.abs(yT - yE)} fill={withAlpha(up, 0.13)} stroke={withAlpha(up, 0.55)} strokeWidth={0.9} strokeDasharray="4 3" style={{ pointerEvents: "none" }} />
-          {/* loss zone */}
-          <rect x={xMin} y={Math.min(yE, yS)} width={xMax - xMin} height={Math.abs(yS - yE)} fill={withAlpha(down, 0.15)} stroke={withAlpha(down, 0.6)} strokeWidth={0.9} strokeDasharray="4 3" style={{ pointerEvents: "none" }} />
-          <line x1={xMin} y1={yE} x2={xMax} y2={yE} stroke={pal.text} strokeWidth={1} strokeDasharray={dash} style={{ pointerEvents: "none" }} />
-          {pos.showPriceLabels ? (
-            <>
-              <Label x={labelX} y={clampLabelY(yE - 4)} text={`${isLong ? "LONG" : "SHORT"} · Entry ${fmtPrice(entry)}`} color={pal.text} bg={pal.bg} />
-              <Label x={labelX} y={clampLabelY(midStopY + 3)} text={`Stop ${fmtPrice(stop)} (${stopPct >= 0 ? "+" : ""}${stopPct.toFixed(2)}%)`} color={down} bg={pal.bg} />
-              <Label x={labelX} y={clampLabelY(midTargetY + 3)} text={`Target ${fmtPrice(targetPrice)} (${targetPct >= 0 ? "+" : ""}${targetPct.toFixed(2)}%)`} color={up} bg={pal.bg} />
-            </>
-          ) : null}
-          {pos.showStats ? (
-            <Label x={labelX} y={clampLabelY(Math.max(yE, yS, yT) + 13)} text={`R:R ${rr.toFixed(2)}${wrongSide ? " · ⚠ stop on wrong side" : ""}`} color={wrongSide ? pal.warn : selected ? pal.accent : pal.muted} bg={pal.bg} size={9.5} />
-          ) : null}
-          <rect x={xMin} y={Math.min(yE, yS, yT, H)} width={xMax - xMin} height={Math.max(8, Math.min(H, Math.max(yE, yS, yT)) - Math.min(yE, yS, yT))} {...allHit} />
-        </g>
+      const up = settings.targetColor;
+      const down = settings.stopColor;
+      const textCol = settings.textColor;
+      const yE = p0.y;
+      const yS = p1.y;
+      const yT = yE + ((targetPrice - entry) / (stop - entry || 1)) * (yS - yE);
+      const topY = Math.min(yE, yT, yS);
+      const bottomY = Math.max(yE, yT, yS);
+      const cx = (xMin + xMax) / 2;
+      const showLabels = selected || settings.alwaysShowStats;
+
+      // SLK draws solid tinted reward / risk rectangles, a lines-coloured entry line and an
+      // optional dashed trade arrow from the entry anchor towards the target corner.
+      const children: ReactNode[] = [
+        <rect key="tp" x={xMin} y={Math.min(yE, yT)} width={xMax - xMin} height={Math.abs(yT - yE)} fill={withAlpha(up, 0.2)} stroke={withAlpha(up, 0.5)} strokeWidth={1} style={{ pointerEvents: "none" }} />,
+        <rect key="sl" x={xMin} y={Math.min(yE, yS)} width={xMax - xMin} height={Math.abs(yS - yE)} fill={withAlpha(down, 0.2)} stroke={withAlpha(down, 0.5)} strokeWidth={1} style={{ pointerEvents: "none" }} />,
+      ];
+      if (settings.showTradeArrow && Math.abs(yT - yE) > 18) {
+        const ax = xMax;
+        const ay = yT;
+        const ang = Math.atan2(ay - yE, ax - p0.x);
+        const head = 8;
+        children.push(
+          <g key="arrow" style={{ pointerEvents: "none" }}>
+            <line x1={p0.x} y1={yE} x2={ax} y2={ay} stroke={withAlpha(up, 0.65)} strokeWidth={1} strokeDasharray="4 4" />
+            <path d={`M${ax} ${ay} L${ax - Math.cos(ang - 0.45) * head} ${ay - Math.sin(ang - 0.45) * head} M${ax} ${ay} L${ax - Math.cos(ang + 0.45) * head} ${ay - Math.sin(ang + 0.45) * head}`} fill="none" stroke={withAlpha(up, 0.8)} strokeWidth={1.2} strokeLinecap="round" />
+          </g>,
+        );
+      }
+      children.push(
+        <line key="entry" x1={xMin} y1={yE} x2={xMax} y2={yE} stroke={settings.linesColor} strokeWidth={settings.lineWidth} strokeDasharray={settings.lineStyle === "solid" ? undefined : settings.lineStyle === "dashed" ? "6 4" : "1.5 3"} style={{ pointerEvents: "none" }} />,
       );
+
+      if (settings.showPriceLabels) {
+        const tagH = 16;
+        const fmtTag = (price: number) => price.toFixed(metrics.priceDigits);
+        const tags: Array<{ y: number; text: string; bg: string }> = [
+          { y: yS, text: fmtTag(stop), bg: down },
+          { y: yT, text: fmtTag(targetPrice), bg: up },
+          { y: yE, text: fmtTag(entry), bg: settings.linesColor },
+        ];
+        for (const tag of tags) {
+          const w = tag.text.length * 6.4 + 10;
+          const fitsRight = xMax + 2 + w <= W - 2;
+          const x = fitsRight ? xMax + 2 : Math.max(2, xMin - w - 2);
+          const y = clampNum(tag.y - tagH / 2, 1, Math.max(1, H - tagH - 1));
+          children.push(
+            <g key={`tag-${tag.text}-${tag.bg}`} style={{ pointerEvents: "none" }}>
+              <rect x={x} y={y} width={w} height={tagH} rx={3} fill={tag.bg} />
+              <text x={x + w / 2} y={y + 11.5} textAnchor="middle" fill="#ffffff" fontSize={10.5} fontWeight={600} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ userSelect: "none" }}>
+                {tag.text}
+              </text>
+            </g>,
+          );
+        }
+      }
+
+      if (showLabels) {
+        const size = settings.fontSize;
+        const pillH = size + 9;
+        const pill = (key: string, text: string, bg: string, edgeY: number, place: "above" | "below") => {
+          if (!text) return null;
+          const w = Math.max(48, text.length * size * 0.5 + 16);
+          const x = clampNum(cx - w / 2, 2, Math.max(2, W - w - 2));
+          const rawY = place === "above" ? edgeY - pillH - 6 : edgeY + 6;
+          const y = clampNum(rawY, 2, Math.max(2, H - pillH - 2));
+          return (
+            <g key={key} style={{ pointerEvents: "none" }}>
+              <rect x={x} y={y} width={w} height={pillH} rx={3} fill={bg} />
+              <text x={x + w / 2} y={y + pillH / 2 + size * 0.36} textAnchor="middle" fill={textCol} fontSize={size} fontWeight={500} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ userSelect: "none" }}>
+                {text}
+              </text>
+            </g>
+          );
+        };
+        // Pills sit on the outer edge of the box, so a short's target label goes below the
+        // profit zone (and its stop label above the loss zone) instead of covering the entry.
+        children.push(pill("target-pill", formatPositionPill(metrics, settings, "target"), up, yT, yT < yE ? "above" : "below"));
+        children.push(pill("stop-pill", formatPositionPill(metrics, settings, "stop"), down, yS, yS > yE ? "below" : "above"));
+
+        const statLines = buildPositionStatLines(metrics, settings);
+        if (statLines.length > 0) {
+          const lineH = size + 3;
+          const boxH = statLines.length * lineH + 9;
+          const widest = Math.max(...statLines.map((line) => line.length));
+          const boxW = Math.max(80, widest * size * 0.53 + 20);
+          const bx = clampNum(cx - boxW / 2, 2, Math.max(2, W - boxW - 2));
+          const by = clampNum(yE + 6, 2, Math.max(2, H - boxH - 2));
+          const losing = metrics.openPnl !== null && metrics.openPnl < 0;
+          children.push(
+            <g key="stats" style={{ pointerEvents: "none" }}>
+              <rect x={bx} y={by} width={boxW} height={boxH} rx={4} fill={losing ? down : up} />
+              {statLines.map((line, i) => (
+                <text key={i} x={bx + boxW / 2} y={by + 4 + size + i * lineH} textAnchor="middle" fill={textCol} fontSize={size} fontWeight={500} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ userSelect: "none" }}>
+                  {line}
+                </text>
+              ))}
+            </g>,
+          );
+        }
+      }
+
+      children.push(<rect key="hit" x={xMin} y={clampNum(topY, 0, H)} width={xMax - xMin} height={Math.max(8, clampNum(bottomY, 0, H) - clampNum(topY, 0, H))} {...allHit} />);
+      return <g key={d.id}>{children}</g>;
     }
 
     case "measure": {

@@ -62,6 +62,7 @@ import { usePreferences } from "@/store/preferences";
 import { getChartPalette, defaultDrawingColor, indicatorColors, withAlpha, type ChartPalette } from "./palette";
 import { resolveCandleColors } from "@/lib/chart/candle-colors";
 import { renderDrawingShape, type PxPoint } from "./drawing-shapes";
+import { targetPriceFor } from "@/lib/chart/position-settings";
 
 // Lightweight Charts v5 series APIs are generic over series type; this component manages
 // heterogeneous series collections, so a permissive alias keeps the plumbing readable.
@@ -356,7 +357,7 @@ export function PriceChart({
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const [hoverPoint, setHoverPoint] = useState<DrawingPoint | null>(null);
-  const dragRef = useRef<{ id: string; mode: number | "body"; startPoint: DrawingPoint; origin: DrawingPoint[] } | null>(null);
+  const dragRef = useRef<{ id: string; mode: number | "body" | "target" | "stop" | "width"; startPoint: DrawingPoint; origin: DrawingPoint[] } | null>(null);
   const [dragTick, setDragTick] = useState(0);
   const freehandRef = useRef<{ lastX: number; lastY: number } | null>(null);
   const finishDraftRef = useRef<() => void>(() => {});
@@ -1170,7 +1171,7 @@ export function PriceChart({
       width,
       lineStyle,
       ...(defaultText !== undefined ? { text: defaultText } : {}),
-      ...(kind === "long" || kind === "short" ? { extra: { rr: 2 } } : {}),
+      ...(kind === "long" || kind === "short" ? { extra: { rr: 1 } } : {}),
     });
     setDraft(null);
     setHoverPoint(null);
@@ -1317,7 +1318,7 @@ export function PriceChart({
     setDragTick((v) => v + 1);
   }
 
-  function onHandlePointerDown(e: ReactPointerEvent<SVGCircleElement>, d: Drawing, index: number) {
+  function onHandlePointerDown(e: ReactPointerEvent<SVGElement>, d: Drawing, index: number | "target" | "stop" | "width") {
     if (toolRef.current !== "cursor") return;
     e.stopPropagation();
     onSelectDrawing(d.id);
@@ -1360,6 +1361,25 @@ export function PriceChart({
           }
           return { time, price };
         });
+        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
+      } else if (drag.mode === "target") {
+        const entry = d.points[0]?.price;
+        const stop = d.points[1]?.price;
+        if (entry !== undefined && stop !== undefined) {
+          const risk = Math.abs(entry - stop);
+          const dir = d.kind === "short" ? -1 : 1;
+          const reward = Math.abs((current.price - entry) * dir);
+          if (risk > 1e-12) {
+            const rr = Math.min(50, Math.max(0.1, reward / risk));
+            useChart.getState().updateDrawing(slotKeyRef.current, d.id, { extra: { ...d.extra, rr: Number(rr.toFixed(3)) } }, false);
+          }
+        }
+      } else if (drag.mode === "stop") {
+        // SLK's stop handle sits on the left edge: it moves the stop level only, not the box width.
+        const points = d.points.map((p, i) => (i === 1 ? { time: p.time, price: current.price } : p));
+        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
+      } else if (drag.mode === "width") {
+        const points = d.points.map((p, i) => (i === 1 ? { time: current.time, price: p.price } : p));
         useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
       } else {
         const idx = drag.mode;
@@ -1470,7 +1490,7 @@ export function PriceChart({
               : previewTool === "icon"
                 ? activeIconGlyph
                 : undefined,
-      extra: previewTool === "long" || previewTool === "short" ? { rr: 2 } : undefined,
+      extra: previewTool === "long" || previewTool === "short" ? { rr: 1 } : undefined,
       createdAt: "",
     };
     const px: PxPoint[] = [];
@@ -1491,11 +1511,12 @@ export function PriceChart({
         cursorMode: false,
         selected: false,
         palette: pal,
-        rr: 2,
+        rr: 1,
         barsBetween: (t0, t1) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
         onShapePointerDown: () => {},
         preview: true,
         allCandles: candles,
+        currentPrice: candles[candles.length - 1]?.close ?? null,
         toX: (t) => xOfTime(geom, t),
         toY: (p) => yOfPrice(geom, p),
       });
@@ -1772,10 +1793,11 @@ export function PriceChart({
                 cursorMode: (toolRef.current === "cursor" || toolRef.current === "eraser") && isActive,
                 selected: isSel,
                 palette: pal,
-                rr: d.extra?.rr ?? 2,
+                rr: d.extra?.rr ?? 1,
                 barsBetween: (t0, t1) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
                 onShapePointerDown,
                 allCandles: candles,
+                currentPrice: candles[candles.length - 1]?.close ?? null,
                 toX: (t) => xOfTime(geom, t),
                 toY: (p) => yOfPrice(geom, p),
               });
@@ -1792,7 +1814,7 @@ export function PriceChart({
                     setCtxMenu({ kind: "drawing", x: e.clientX, y: e.clientY, id: d.id });
                   }}
                 >
-                  {isSel ? <circle cx={px[0]!.x} cy={px[0]!.y} r={9} fill="none" stroke={withAlpha(d.color, 0.35)} strokeWidth={1} style={{ pointerEvents: "none" }} /> : null}
+                  {isSel && d.kind !== "long" && d.kind !== "short" ? <circle cx={px[0]!.x} cy={px[0]!.y} r={9} fill="none" stroke={withAlpha(d.color, 0.35)} strokeWidth={1} style={{ pointerEvents: "none" }} /> : null}
                   {node}
                 </g>
               );
@@ -1803,6 +1825,51 @@ export function PriceChart({
               ? (() => {
                   const px = pxByDrawing.get(selected.id);
                   if (!px || selected.kind === "brush" || selected.kind === "highlighter" || px.length > 8) return null;
+                  if (selected.kind === "long" || selected.kind === "short") {
+                    if (px.length < 2 || !geom) return null;
+                    // SLK Long / Short handles: target square and entry/stop circles on the left edge,
+                    // plus a square on the right edge that resizes the position box.
+                    const p0 = px[0]!;
+                    const p1 = px[1]!;
+                    const isLong = selected.kind === "long";
+                    const rr = Math.max(0.1, selected.extra?.rr ?? 1);
+                    const targetPrice = targetPriceFor(isLong, p0.price, p1.price, rr);
+                    const yT = yOfPrice(geom, targetPrice);
+                    const handleStroke = "#2962ff";
+                    const style = { pointerEvents: selected.locked ? ("none" as const) : ("all" as const), cursor: selected.locked ? "default" : "grab" };
+                    return (
+                      <g>
+                        {yT !== null ? (
+                          <rect
+                            x={p0.x - 4.5}
+                            y={yT - 4.5}
+                            width={9}
+                            height={9}
+                            rx={1.5}
+                            fill={pal.bg}
+                            stroke={handleStroke}
+                            strokeWidth={2}
+                            style={style}
+                            onPointerDown={(e) => onHandlePointerDown(e, selected, "target")}
+                          />
+                        ) : null}
+                        <circle cx={p0.x} cy={p0.y} r={4.5} fill={pal.bg} stroke={handleStroke} strokeWidth={2} style={style} onPointerDown={(e) => onHandlePointerDown(e, selected, 0)} />
+                        <circle cx={p0.x} cy={p1.y} r={4.5} fill={pal.bg} stroke={handleStroke} strokeWidth={2} style={style} onPointerDown={(e) => onHandlePointerDown(e, selected, "stop")} />
+                        <rect
+                          x={p1.x - 4.5}
+                          y={p0.y - 4.5}
+                          width={9}
+                          height={9}
+                          rx={1.5}
+                          fill={pal.bg}
+                          stroke={handleStroke}
+                          strokeWidth={2}
+                          style={style}
+                          onPointerDown={(e) => onHandlePointerDown(e, selected, "width")}
+                        />
+                      </g>
+                    );
+                  }
                   return px.map((p, i) => (
                     <circle
                       key={i}
