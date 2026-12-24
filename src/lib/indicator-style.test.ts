@@ -11,7 +11,7 @@ describe("indicator style", () => {
       plots: {},
       pane: "auto",
     });
-    expect(defaultIndicatorStyle([]).colors).toEqual(["#2962ff"]);
+    expect(defaultIndicatorStyle([]).colors).toEqual(["#0072f5"]);
   });
 
   it("normalizes partial or malformed styles and clamps ranges", () => {
@@ -50,6 +50,6 @@ describe("indicator style", () => {
     expect(plotColor({ colors: ["#111111", "#222222"] }, 0, ["#aaaaaa"])).toBe("#111111");
     expect(plotColor({ colors: ["#111111"] }, 1, ["#aaaaaa", "#bbbbbb"])).toBe("#bbbbbb");
     expect(plotColor({ colors: [] }, 5, ["#aaaaaa", "#bbbbbb"])).toBe("#bbbbbb");
-    expect(plotColor({ colors: [] }, 5, [])).toBe("#2962ff");
+    expect(plotColor({ colors: [] }, 5, [])).toBe("#0072f5");
   });
 });

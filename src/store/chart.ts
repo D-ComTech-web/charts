@@ -357,16 +357,16 @@ const DEFAULT_SLOTS: ChartSlot[] = [
 export const DEFAULT_APPEARANCE: Appearance = {
   chartType: "candles",
   showVolume: false,
-  upColor: "#089981",
-  downColor: "#f23645",
-  wickUpColor: "#089981",
-  wickDownColor: "#f23645",
+  upColor: "#45a557",
+  downColor: "#e5484d",
+  wickUpColor: "#45a557",
+  wickDownColor: "#e5484d",
   borderVisible: true,
-  borderUpColor: "#089981",
-  borderDownColor: "#f23645",
-  lineColor: "#2962ff",
-  areaTopColor: "rgba(41, 98, 255, 0.28)",
-  areaBottomColor: "rgba(41, 98, 255, 0.02)",
+  borderUpColor: "#45a557",
+  borderDownColor: "#e5484d",
+  lineColor: "#0072f5",
+  areaTopColor: "rgba(0, 114, 245, 0.28)",
+  areaBottomColor: "rgba(0, 114, 245, 0.02)",
   timeZone: "utc",
   timeFormat: "24",
   showLogo: true,
@@ -403,8 +403,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   priceLineWidth: 1,
   bidAskLines: true,
   bidAskLineLabels: true,
-  bidColor: "#089981",
-  askColor: "#f23645",
+  bidColor: "#45a557",
+  askColor: "#e5484d",
   bidAskLineWidth: 2,
   bidAskLineStyle: "solid",
   sessionBreaks: false,
@@ -625,7 +625,7 @@ export const useChart = create<ChartState>()(
         }),
       setActiveIcon: (glyph) => set({ activeIcon: glyph.slice(0, 4) || "◉" }),
       setToolStyle: (kind, patch) => {
-        const prev = get().toolStyles[kind] ?? { color: "#2962ff", width: 1.4, lineStyle: "solid" as LineStyleKind };
+        const prev = get().toolStyles[kind] ?? { color: "#0072f5", width: 1.4, lineStyle: "solid" as LineStyleKind };
         set({ toolStyles: { ...get().toolStyles, [kind]: { ...prev, ...patch } } });
       },
 

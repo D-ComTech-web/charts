@@ -20,17 +20,17 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
 ];
 
 const SWATCHES = [
-  "#089981",
-  "#f23645",
-  "#2962ff",
-  "#f59e0b",
-  "#a78bfa",
-  "#0ea5e9",
-  "#14b8a6",
-  "#ec4899",
-  "#64748b",
-  "#94a3b8",
-  "#e2e8f0",
+  "#45a557",
+  "#e5484d",
+  "#0072f5",
+  "#ffb224",
+  "#bf7af0",
+  "#0091ff",
+  "#12a594",
+  "#ea3e83",
+  "#8f8f8f",
+  "#c9c9c9",
+  "#ededed",
   "#ffffff",
 ];
 
@@ -47,7 +47,7 @@ function toHexColor(value: string): string {
   if (/^#[0-9a-f]{3}$/i.test(value)) {
     return `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`;
   }
-  return "#2962ff";
+  return "#0072f5";
 }
 
 function usePopoverDismiss(open: boolean, onClose: () => void) {
@@ -259,7 +259,7 @@ function SlkCheck({
       <span
         className={cls(
           "flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-accent/50",
-          checked ? "border-accent bg-accent text-white" : "border-line-strong bg-surface",
+          checked ? "border-accent bg-accent text-accent-ink" : "border-line-strong bg-surface",
         )}
       >
         {checked ? <Check size={12} strokeWidth={3} /> : null}

@@ -117,7 +117,7 @@ const FUNCTIONS: Record<string, FnSpec> = {
 };
 
 const FUNCTION_SET = new Set(Object.keys(FUNCTIONS));
-const DEFAULT_PLOT_COLORS = ["#2962ff", "#f59e0b", "#089981", "#ec4899", "#7c3aed", "#f97316"];
+const DEFAULT_PLOT_COLORS = ["#0072f5", "#ffb224", "#45a557", "#ea3e83", "#8e4ec6", "#12a594"];
 
 // ---------------------------------------------------------------------------
 // Tokenizer

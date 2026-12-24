@@ -21,44 +21,44 @@ export interface ChartPalette {
   watermark: string;
 }
 
-/** TradingView dark chart: #131722 canvas, #1e222d panels, #2a2e39 lines, #d1d4dc text, #089981 / #f23645 candles. */
+/** Geist dark chart: #0a0a0a canvas, #1a1a1a surfaces, #2e2e2e lines, #ededed ink, blue-900 #52a8ff accent, green-900 / red-900 candles. */
 const DARK: ChartPalette = {
-  bg: "#131722",
-  text: "#d1d4dc",
-  muted: "#8f96a3",
-  faint: "#5d606b",
-  line: "#2a2e39",
-  lineStrong: "#363a45",
-  grid: "rgba(209, 212, 220, 0.045)",
-  up: "#089981",
-  down: "#f23645",
-  accent: "#2962ff",
-  warn: "#ff9800",
-  info: "#2962ff",
-  purple: "#a78bfa",
-  surface: "#131722",
-  surface2: "#1e222d",
-  watermark: "rgba(209, 212, 220, 0.05)",
+  bg: "#0a0a0a",
+  text: "#ededed",
+  muted: "#a1a1a1",
+  faint: "#878787",
+  line: "#2e2e2e",
+  lineStrong: "#454545",
+  grid: "rgba(237, 237, 237, 0.055)",
+  up: "#62c073",
+  down: "#ff6166",
+  accent: "#52a8ff",
+  warn: "#f2a20d",
+  info: "#52a8ff",
+  purple: "#bf7af0",
+  surface: "#0a0a0a",
+  surface2: "#1a1a1a",
+  watermark: "rgba(237, 237, 237, 0.05)",
 };
 
-/** TradingView light chart: #ffffff canvas, #ebebeb lines, #131722 text, #2962ff accent, #089981 / #f23645 candles. */
+/** Geist light chart: #ffffff canvas, #ebebeb lines, #171717 ink, blue-700 #0072f5 accent, green-900 / red-900 candles. */
 const LIGHT: ChartPalette = {
   bg: "#ffffff",
-  text: "#131722",
-  muted: "#787b86",
-  faint: "#9598a1",
+  text: "#171717",
+  muted: "#4d4d4d",
+  faint: "#7d7d7d",
   line: "#ebebeb",
-  lineStrong: "#d1d4dc",
-  grid: "rgba(19, 23, 34, 0.045)",
-  up: "#089981",
-  down: "#f23645",
-  accent: "#2962ff",
-  warn: "#f59e0b",
-  info: "#2962ff",
-  purple: "#7c3aed",
+  lineStrong: "#c9c9c9",
+  grid: "rgba(23, 23, 23, 0.055)",
+  up: "#297a3a",
+  down: "#cb2a2f",
+  accent: "#0072f5",
+  warn: "#a35200",
+  info: "#0068d6",
+  purple: "#7820bc",
   surface: "#ffffff",
-  surface2: "#f0f3fa",
-  watermark: "rgba(19, 23, 34, 0.045)",
+  surface2: "#f2f2f2",
+  watermark: "rgba(23, 23, 23, 0.05)",
 };
 
 export function getChartPalette(theme: ThemeMode): ChartPalette {
@@ -78,31 +78,31 @@ export function withAlpha(hex: string, alpha: number): string {
 }
 
 const TYPE_PALETTES: Partial<Record<IndicatorType, string[]>> = {
-  sma: ["#2962ff", "#f59e0b", "#7c3aed", "#ec4899", "#089981", "#f97316"],
-  ema: ["#f59e0b", "#2962ff", "#ec4899", "#089981", "#7c3aed", "#f97316"],
-  rsi: ["#7c3aed"],
-  macd: ["#2962ff", "#f59e0b", "#089981"],
-  atr: ["#f23645"],
-  stochastic: ["#2962ff", "#f59e0b"],
-  volume: ["#089981", "#f23645"],
-  vwap: ["#7c3aed"],
-  supertrend: ["#089981", "#f23645"],
-  bollinger: ["#94a3b8", "#2962ff", "#94a3b8"],
-  ichimoku: ["#ec4899", "#2962ff", "#089981", "#f23645"],
-  fibonacci: ["#f59e0b"],
+  sma: ["#0072f5", "#ffb224", "#8e4ec6", "#ea3e83", "#45a557", "#12a594"],
+  ema: ["#ffb224", "#0072f5", "#ea3e83", "#45a557", "#8e4ec6", "#12a594"],
+  rsi: ["#bf7af0"],
+  macd: ["#0072f5", "#ffb224", "#45a557"],
+  atr: ["#e5484d"],
+  stochastic: ["#0072f5", "#ffb224"],
+  volume: ["#45a557", "#e5484d"],
+  vwap: ["#bf7af0"],
+  supertrend: ["#45a557", "#e5484d"],
+  bollinger: ["#8f8f8f", "#0091ff", "#8f8f8f"],
+  ichimoku: ["#ea3e83", "#0072f5", "#45a557", "#e5484d", "#8f8f8f"],
+  fibonacci: ["#ffb224"],
 };
 
 /** Resolve palette colours for an indicator series by index (clamped to its palette length). */
 export function indicatorColors(type: IndicatorType, seriesIndex: number, instanceIndex: number): string {
   const pal = TYPE_PALETTES[type];
-  if (!pal || pal.length === 0) return "#2962ff";
+  if (!pal || pal.length === 0) return "#0072f5";
   if (type === "sma" || type === "ema") {
     if (seriesIndex === 0) return pal[instanceIndex % pal.length]!;
     return pal[seriesIndex % pal.length]!;
   }
   if (type === "macd" && seriesIndex === 2) {
     // Histogram is coloured per bar by direction upstream; base colour fallback.
-    return "#089981";
+    return "#45a557";
   }
   return pal[seriesIndex % pal.length]!;
 }
@@ -123,7 +123,7 @@ export function defaultDrawingColor(kind: DrawingKind, palette: ChartPalette): s
     case "elliottImpulse":
     case "elliottCorrection":
     case "flatTopBottom":
-      return "#f59e0b";
+      return "#ffb224";
     case "ellipse":
     case "triangle":
     case "priceRange":
@@ -178,6 +178,6 @@ export function defaultDrawingColor(kind: DrawingKind, palette: ChartPalette): s
     case "rotatedRect":
       return palette.accent;
     default:
-      return "#2962ff";
+      return "#0072f5";
   }
 }

@@ -330,7 +330,7 @@ export function IndicatorManager() {
                       <input
                         type="color"
                         aria-label={`${def.label} colour`}
-                        value={/^#[0-9a-fA-F]{6}$/.test(ind.color ?? "") ? ind.color! : /^#[0-9a-fA-F]{6}$/.test(def.colors[0] ?? "") ? def.colors[0]! : "#2962ff"}
+                        value={/^#[0-9a-fA-F]{6}$/.test(ind.color ?? "") ? ind.color! : /^#[0-9a-fA-F]{6}$/.test(def.colors[0] ?? "") ? def.colors[0]! : "#0072f5"}
                         onChange={(e) => setIndicatorStyle(ind.id, { color: e.target.value })}
                         className="h-6 w-7 cursor-pointer rounded border border-line bg-surface p-0.5"
                       />
@@ -707,7 +707,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
               <Field label="Colour">
                 <input
                   type="color"
-                  value={/^#[0-9a-fA-F]{6}$/.test(selected.color) ? selected.color : "#2962ff"}
+                  value={/^#[0-9a-fA-F]{6}$/.test(selected.color) ? selected.color : "#0072f5"}
                   onChange={(e) => patchStyle({ color: e.target.value })}
                   className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
                   aria-label="Drawing colour"
@@ -1755,7 +1755,7 @@ function AiPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
               aria-label="Send question"
               disabled={!input.trim()}
               onClick={() => void send()}
-              className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-white transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Send size={14} />
             </button>

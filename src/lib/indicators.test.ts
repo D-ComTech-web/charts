@@ -333,9 +333,9 @@ describe("expanded indicator library", () => {
     for (const def of INDICATOR_DEFS) {
       expect(def.colors.length).toBeGreaterThan(0);
     }
-    expect(indicatorDefaultColors("sma", 0)).toEqual(["#2962ff"]);
-    expect(indicatorDefaultColors("sma", 1)).toEqual(["#f59e0b"]);
-    expect(indicatorDefaultColors("ema", 0)).toEqual(["#f59e0b"]);
+    expect(indicatorDefaultColors("sma", 0)).toEqual(["#0072f5"]);
+    expect(indicatorDefaultColors("sma", 1)).toEqual(["#ffb224"]);
+    expect(indicatorDefaultColors("ema", 0)).toEqual(["#ffb224"]);
   });
 
   it("computes WMA with linear weights and null warmup", () => {

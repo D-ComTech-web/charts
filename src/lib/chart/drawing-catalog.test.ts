@@ -116,12 +116,12 @@ describe("drawing catalog", () => {
   });
 
   it("resolves per-tool default styles with clamping", () => {
-    const base = resolveToolStyle("trend", "#2962ff");
-    expect(base.color).toBe("#2962ff");
+    const base = resolveToolStyle("trend", "#0072f5");
+    expect(base.color).toBe("#0072f5");
     expect(base.width).toBe(defaultLineWidth("trend"));
     expect(base.lineStyle).toBe("solid");
     expect(base.fillOpacity).toBe(0.14);
-    const custom = resolveToolStyle("rect", "#2962ff", { color: "#f00", width: 3.5, lineStyle: "dashed", fillOpacity: 2, fontSize: 99, textColor: "#0f0" });
+    const custom = resolveToolStyle("rect", "#0072f5", { color: "#f00", width: 3.5, lineStyle: "dashed", fillOpacity: 2, fontSize: 99, textColor: "#0f0" });
     expect(custom).toMatchObject({ color: "#f00", width: 3.5, lineStyle: "dashed", fillOpacity: 1, fontSize: 40, textColor: "#0f0" });
   });
 

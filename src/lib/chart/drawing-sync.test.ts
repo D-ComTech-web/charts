@@ -7,7 +7,7 @@ function drawing(id: string, price = 100): Drawing {
     id,
     kind: "horizontal",
     points: [{ time: 1_700_000_000, price }],
-    color: "#2962ff",
+    color: "#0072f5",
     width: 1.4,
     createdAt: "2026-01-01T00:00:00.000Z",
   };
