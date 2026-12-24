@@ -1,6 +1,7 @@
 "use client";
 
 import { useCandles } from "@/lib/client/queries";
+import { useMarketStream } from "@/lib/client/market-stream";
 import { cls } from "@/lib/format";
 import type { ChartSlot } from "@/store/chart";
 import { usePreferences } from "@/store/preferences";
@@ -37,6 +38,9 @@ export function ChartPane({
 }: ChartPaneProps) {
   const quotesPollMs = usePreferences((s) => s.quotesPollMs);
   const query = useCandles(slot, quotesPollMs);
+  // Opens the resolved provider's live subscription (Binance WS directly, Deriv/OANDA relayed over
+  // the same-origin SSE proxy) and merges tick/candle updates into this pane's candle cache.
+  useMarketStream(slot, query);
   const all = query.data?.candles ?? [];
   const replaying = replayIndex > 0;
   const candles = replaying ? all.slice(0, Math.max(1, Math.min(replayIndex, all.length))) : all;

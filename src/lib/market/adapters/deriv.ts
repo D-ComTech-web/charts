@@ -2,16 +2,18 @@ import type { Candle, Instrument, Quote, Tick, Timeframe } from "../../types";
 import { aggregateCalendar } from "../aggregate";
 import { cached } from "../cache";
 import { PROVIDER_CAPABILITIES, providerSupportsTimeframe } from "../capabilities";
-import { isProviderConfigured, missingEnvForProvider, notConfiguredMessage, readEnv } from "../config";
+import { readEnv } from "../config";
 import { MarketStreamConnection } from "../connection";
 import { toNumber as num } from "../fetch";
 import { instrumentsForProvider, normalizeInstrumentSymbol } from "../instruments";
 import { MarketDataError, type MarketProvider, type ProviderStreamHandlers, type ProviderSubscription, type WebSocketFactory } from "../provider-types";
 import { ProviderRateLimitError, ProviderRateLimiter } from "../rate-limit";
-import { parseDerivCandlesResponse, parseDerivMessage, parseDerivTickHistoryResponse } from "../stream-parse";
+import { annotateCandle } from "../normalize";
+import { parseDerivCandlesResponse, parseDerivMessage, parseDerivTickHistoryResponse, type ParsedStreamMessage } from "../stream-parse";
 import { createSocketTransport, socketFactoryOrDefault } from "../ws";
 
-const DEFAULT_DERIV_WS = "wss://ws.derivws.com/websockets/v3";
+/** Official unauthenticated public market-data WebSocket (no app_id, OTP or query parameters). */
+const DEFAULT_DERIV_WS = "wss://api.derivws.com/trading/v1/options/ws/public";
 
 export const DERIV_GRANULARITY: Partial<Record<Timeframe, number>> = {
   "1m": 60,
@@ -24,20 +26,15 @@ export const DERIV_GRANULARITY: Partial<Record<Timeframe, number>> = {
   "1d": 86400,
 };
 
+/** DERIV_APP_ID is optional: only appended when DERIV_WS_URL overrides the base with a legacy endpoint. */
 function appId(): string | undefined {
   return readEnv(undefined, "DERIV_APP_ID");
 }
 
-export function derivWsUrl(id: string): string {
+export function derivWsUrl(id?: string): string {
   const base = readEnv(undefined, "DERIV_WS_URL") ?? DEFAULT_DERIV_WS;
+  if (!id) return base;
   return `${base}${base.includes("?") ? "&" : "?"}app_id=${encodeURIComponent(id)}`;
-}
-
-function assertAppId(): string {
-  const id = appId();
-  if (id) return id;
-  const missing = missingEnvForProvider("deriv", { DERIV_APP_ID: undefined });
-  throw new MarketDataError("deriv", notConfiguredMessage("deriv", "Deriv", missing), { code: "not_configured", missingEnv: missing });
 }
 
 let limiter: ProviderRateLimiter | null = null;
@@ -53,8 +50,7 @@ export interface DerivRequestOptions {
 
 /** One request/response exchange over the Deriv WebSocket API (connection closed after the reply). */
 export function derivRequest<T = Record<string, unknown>>(payload: Record<string, unknown>, options: DerivRequestOptions = {}): Promise<T> {
-  const id = assertAppId();
-  const url = derivWsUrl(id);
+  const url = derivWsUrl(appId());
   const factory = socketFactoryOrDefault(options.socketFactory);
   const timeoutMs = options.timeoutMs ?? 10_000;
   return limiterFor().run(
@@ -123,7 +119,7 @@ export function derivRequest<T = Record<string, unknown>>(payload: Record<string
             );
             return;
           }
-          if (rec.tick || rec.candles || rec.history || rec.active_symbols) finish(null, rec as T);
+          if (rec.tick || rec.candles || rec.history || rec.active_symbols || rec.ohlc) finish(null, rec as T);
         };
       }),
   ).catch((e) => {
@@ -140,17 +136,9 @@ function clampLimit(limit: number | undefined, fallback = 500): number {
   return Math.min(5000, Math.max(20, Number.isFinite(n) ? n : fallback));
 }
 
-function parseTickMessage(raw: unknown): { price: number; time: number } | null {
-  if (!raw || typeof raw !== "object") return null;
-  const tick = (raw as { tick?: Record<string, unknown> }).tick;
-  if (!tick || typeof tick !== "object") return null;
-  const quote = num(tick.quote);
-  const bid = num(tick.bid);
-  const ask = num(tick.ask);
-  const price = Number.isFinite(quote) ? quote : Number.isFinite(bid) && Number.isFinite(ask) ? (bid + ask) / 2 : NaN;
-  const epoch = num(tick.epoch);
-  if (!Number.isFinite(price) || price <= 0) return null;
-  return { price, time: Number.isFinite(epoch) ? Math.floor(epoch) : Math.floor(Date.now() / 1000) };
+function parseTickMessage(raw: unknown): Extract<ParsedStreamMessage, { kind: "tick" }> | null {
+  const parsed = parseDerivMessage(raw);
+  return parsed?.kind === "tick" ? parsed : null;
 }
 
 async function derivCandlesRaw(symbol: string, timeframe: Timeframe, limit: number, granularity: number): Promise<Candle[]> {
@@ -165,7 +153,8 @@ async function derivCandlesRaw(symbol: string, timeframe: Timeframe, limit: numb
   });
   const candles = parseDerivCandlesResponse(raw);
   if (candles.length === 0) throw new MarketDataError("deriv", `No candles returned for ${symbol}.`, { code: "no_data" });
-  return candles;
+  const receivedAt = Date.now();
+  return candles.map((c) => annotateCandle(c, { provider: "deriv", symbol, timeframe, basis: "mid", receivedAt }));
 }
 
 async function derivQuoteRaw(symbol: string): Promise<Quote> {
@@ -192,17 +181,33 @@ async function derivQuoteRaw(symbol: string): Promise<Quote> {
     low: lastDaily ? Math.min(lastDaily.low, tick.price) : undefined,
     time: tick.time,
     status: "live",
+    mid: tick.price,
+    ...(tick.bid !== undefined ? { bid: tick.bid } : {}),
+    ...(tick.ask !== undefined ? { ask: tick.ask } : {}),
+    ...(tick.spread !== undefined ? { spread: tick.spread } : {}),
+    ...(tick.precision !== undefined ? { precision: tick.precision } : {}),
+    basis: "mid",
   };
 }
 
+/**
+ * The public market-data endpoint returns brief symbols as `underlying_symbol` /
+ * `underlying_symbol_name`; the legacy endpoint used `symbol` / `display_name`. Support both.
+ */
 function mapDerivSymbol(rec: Record<string, unknown>): Instrument | null {
-  const symbol = typeof rec.symbol === "string" ? rec.symbol : "";
+  const symbol =
+    (typeof rec.underlying_symbol === "string" && rec.underlying_symbol) ||
+    (typeof rec.symbol === "string" && rec.symbol) ||
+    "";
   if (!symbol) return null;
-  const display = typeof rec.display_name === "string" && rec.display_name ? rec.display_name : symbol;
+  const name =
+    (typeof rec.underlying_symbol_name === "string" && rec.underlying_symbol_name) ||
+    (typeof rec.display_name === "string" && rec.display_name) ||
+    symbol;
   return {
     symbol,
-    display,
-    name: typeof rec.display_name === "string" && rec.display_name ? rec.display_name : symbol,
+    display: name,
+    name,
     provider: "deriv",
     assetClass: "synthetic",
     status: "live",
@@ -215,13 +220,12 @@ export const derivProvider: MarketProvider = {
   label: "Deriv",
   dataStatus: "live",
   capabilities: PROVIDER_CAPABILITIES.deriv,
-  isConfigured: (env) => isProviderConfigured("deriv", env),
-  missingEnv: (env) => missingEnvForProvider("deriv", env),
+  isConfigured: () => true,
+  missingEnv: () => [],
   normalizeSymbol: (symbol) => normalizeInstrumentSymbol("deriv", symbol),
 
   async getCandles(symbol, timeframe, limit) {
     const sym = normalizeInstrumentSymbol("deriv", symbol);
-    assertAppId();
     if (!providerSupportsTimeframe("deriv", timeframe)) {
       throw new MarketDataError("deriv", `Deriv does not support ${timeframe}.`, { code: "unsupported_timeframe" });
     }
@@ -232,7 +236,8 @@ export const derivProvider: MarketProvider = {
         const daily = await derivCandlesRaw(sym, timeframe, lim, 86400);
         const aggregated = aggregateCalendar(daily, timeframe === "1w" ? "week" : "month", "UTC").slice(-lim);
         if (aggregated.length === 0) throw new MarketDataError("deriv", `No candles returned for ${sym}.`, { code: "no_data" });
-        return aggregated;
+        const receivedAt = Date.now();
+        return aggregated.map((c) => annotateCandle(c, { provider: "deriv", symbol: sym, timeframe, basis: "mid", receivedAt }));
       }
       const granularity = DERIV_GRANULARITY[timeframe]!;
       return derivCandlesRaw(sym, timeframe, lim, granularity);
@@ -241,7 +246,6 @@ export const derivProvider: MarketProvider = {
 
   async getQuote(symbol) {
     const sym = normalizeInstrumentSymbol("deriv", symbol);
-    assertAppId();
     return cached(`deriv:quote:${sym}`, 5000, () => derivQuoteRaw(sym));
   },
 
@@ -259,7 +263,6 @@ export const derivProvider: MarketProvider = {
 
   async getTickHistory(symbol, count) {
     const sym = normalizeInstrumentSymbol("deriv", symbol);
-    assertAppId();
     const lim = Math.min(5000, Math.max(1, Math.round(count || 100)));
     return cached(`deriv:ticks:${sym}:${lim}`, 10_000, async (): Promise<Tick[]> => {
       const raw = await derivRequest({ ticks_history: sym, style: "ticks", count: lim, end: "latest" });
@@ -271,46 +274,52 @@ export const derivProvider: MarketProvider = {
 
   async searchSymbols(query, limit = 20) {
     const q = query.trim().toLowerCase();
-    if (!isProviderConfigured("deriv")) {
-      const catalog = instrumentsForProvider("deriv");
+    const catalog = instrumentsForProvider("deriv");
+    const fromCatalog = () => {
       if (!q) return catalog.slice(0, limit);
       return catalog.filter((i) => i.symbol.toLowerCase().includes(q) || i.name.toLowerCase().includes(q) || i.display.toLowerCase().includes(q)).slice(0, limit);
+    };
+    try {
+      return await cached(`deriv:active_symbols:v2:${limit}:${q}`, 600_000, async () => {
+        // The public market-data endpoint rejects product_type; only active_symbols is sent.
+        const raw = await derivRequest<{ active_symbols?: unknown[] }>({ active_symbols: "brief" });
+        const rows = Array.isArray(raw.active_symbols) ? raw.active_symbols : [];
+        const out: Instrument[] = [];
+        for (const row of rows) {
+          if (!row || typeof row !== "object") continue;
+          const rec = row as Record<string, unknown>;
+          const market = typeof rec.market === "string" ? rec.market.toLowerCase() : "";
+          const submarket = typeof rec.submarket === "string" ? rec.submarket.toLowerCase() : "";
+          if (market !== "synthetic_index" && !submarket.includes("synthetic") && !submarket.includes("random") && !submarket.includes("crash") && !submarket.includes("jump") && !submarket.includes("step")) continue;
+          const inst = mapDerivSymbol(rec);
+          if (!inst) continue;
+          if (q && !inst.symbol.toLowerCase().includes(q) && !inst.name.toLowerCase().includes(q)) continue;
+          out.push(inst);
+          if (out.length >= limit) break;
+        }
+        return out.length > 0 ? out : fromCatalog();
+      });
+    } catch (e) {
+      if (e instanceof MarketDataError && e.code === "rate_limited") throw e;
+      return fromCatalog();
     }
-    return cached(`deriv:active_symbols:${limit}:${q}`, 600_000, async () => {
-      const raw = await derivRequest<{ active_symbols?: unknown[] }>({ active_symbols: "brief", product_type: "basic" });
-      const rows = Array.isArray(raw.active_symbols) ? raw.active_symbols : [];
-      const out: Instrument[] = [];
-      for (const row of rows) {
-        if (!row || typeof row !== "object") continue;
-        const rec = row as Record<string, unknown>;
-        const market = typeof rec.market === "string" ? rec.market.toLowerCase() : "";
-        const submarket = typeof rec.submarket === "string" ? rec.submarket.toLowerCase() : "";
-        if (market !== "synthetic_index" && !submarket.includes("synthetic") && !submarket.includes("random")) continue;
-        const inst = mapDerivSymbol(rec);
-        if (!inst) continue;
-        if (q && !inst.symbol.toLowerCase().includes(q) && !inst.name.toLowerCase().includes(q)) continue;
-        out.push(inst);
-        if (out.length >= limit) break;
-      }
-      return out;
-    });
   },
 
   subscribe(symbol, timeframe, handlers: ProviderStreamHandlers): ProviderSubscription {
-    const id = assertAppId();
     const sym = normalizeInstrumentSymbol("deriv", symbol);
     const granularity = DERIV_GRANULARITY[timeframe];
     if (!granularity) {
       throw new MarketDataError("deriv", `Deriv live streaming does not support ${timeframe}.`, { code: "unsupported_timeframe" });
     }
     const factory = socketFactoryOrDefault(handlers.socketFactory);
-    const url = derivWsUrl(id);
+    const url = derivWsUrl(appId());
     let transport: { send(data: string): void; close(): void } | null = null;
     const connection = new MarketStreamConnection({
       connect: (h) => {
         let created: { send(data: string): void; close(): void } | null = null;
         created = createSocketTransport(url, factory, {
           onOpen: () => {
+            // Candle subscription drives the chart bar; the tick subscription adds live bid/ask.
             created?.send(
               JSON.stringify({
                 ticks_history: sym,
@@ -321,6 +330,7 @@ export const derivProvider: MarketProvider = {
                 subscribe: 1,
               }),
             );
+            created?.send(JSON.stringify({ ticks: sym, subscribe: 1 }));
             h.onOpen();
           },
           onMessage: h.onMessage,
@@ -333,8 +343,22 @@ export const derivProvider: MarketProvider = {
       onMessage: (data) => {
         const parsed = parseDerivMessage(data);
         if (parsed?.kind === "candle") handlers.onCandle?.(parsed.candle, { closed: parsed.closed });
-        else if (parsed?.kind === "tick") handlers.onTick?.({ price: parsed.price, time: parsed.time });
-        else if (parsed?.kind === "error") {
+        else if (parsed?.kind === "tick") {
+          handlers.onTick?.({
+            time: parsed.time,
+            price: parsed.price,
+            provider: "deriv",
+            symbol: sym,
+            ...(parsed.bid !== undefined ? { bid: parsed.bid } : {}),
+            ...(parsed.ask !== undefined ? { ask: parsed.ask } : {}),
+            mid: parsed.price,
+            ...(parsed.spread !== undefined ? { spread: parsed.spread } : {}),
+            ...(parsed.precision !== undefined ? { precision: parsed.precision } : {}),
+            basis: "mid",
+            providerTimestampMs: parsed.time * 1000,
+            receivedAt: Date.now(),
+          });
+        } else if (parsed?.kind === "error") {
           const snap = connection.getSnapshot();
           handlers.onStateChange?.({ ...snap, state: "offline", lastError: parsed.message });
           connection.stop();

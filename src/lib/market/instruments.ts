@@ -36,6 +36,45 @@ const BINANCE_SEED: Seed[] = [
   { symbol: "XLMUSDT", name: "Stellar / TetherUS", routeKey: "CRYPTO:XLMUSDT" },
 ];
 
+/**
+ * OANDA v20 candidate catalog. OANDA's own /v3/accounts/{id}/instruments response is the source
+ * of truth at runtime; these seeds cover the requested pairs/metals and share canonical routeKeys
+ * with the other providers so provider selection and comparison line up.
+ */
+const OANDA_SEED: Seed[] = [
+  { symbol: "EUR_USD", display: "EUR/USD", name: "Euro / US Dollar", assetClass: "forex", routeKey: "FX:EURUSD" },
+  { symbol: "GBP_USD", display: "GBP/USD", name: "British Pound / US Dollar", assetClass: "forex", routeKey: "FX:GBPUSD" },
+  { symbol: "USD_JPY", display: "USD/JPY", name: "US Dollar / Japanese Yen", assetClass: "forex", routeKey: "FX:USDJPY" },
+  { symbol: "USD_CHF", display: "USD/CHF", name: "US Dollar / Swiss Franc", assetClass: "forex", routeKey: "FX:USDCHF" },
+  { symbol: "AUD_USD", display: "AUD/USD", name: "Australian Dollar / US Dollar", assetClass: "forex", routeKey: "FX:AUDUSD" },
+  { symbol: "NZD_USD", display: "NZD/USD", name: "New Zealand Dollar / US Dollar", assetClass: "forex", routeKey: "FX:NZDUSD" },
+  { symbol: "USD_CAD", display: "USD/CAD", name: "US Dollar / Canadian Dollar", assetClass: "forex", routeKey: "FX:USDCAD" },
+  { symbol: "EUR_GBP", display: "EUR/GBP", name: "Euro / British Pound", assetClass: "forex", routeKey: "FX:EURGBP" },
+  { symbol: "EUR_JPY", display: "EUR/JPY", name: "Euro / Japanese Yen", assetClass: "forex", routeKey: "FX:EURJPY" },
+  { symbol: "GBP_JPY", display: "GBP/JPY", name: "British Pound / Japanese Yen", assetClass: "forex", routeKey: "FX:GBPJPY" },
+  { symbol: "AUD_JPY", display: "AUD/JPY", name: "Australian Dollar / Japanese Yen", assetClass: "forex", routeKey: "FX:AUDJPY" },
+  { symbol: "XAU_USD", display: "XAU/USD", name: "Gold / US Dollar", assetClass: "commodities", routeKey: "METAL:XAUUSD" },
+  { symbol: "XAG_USD", display: "XAG/USD", name: "Silver / US Dollar", assetClass: "commodities", routeKey: "METAL:XAGUSD" },
+];
+
+/**
+ * FXCM public candle archive covers FX pairs only (verified: XAUUSD/XAGUSD/US30/SPX500 return 404
+ * from candledata.fxcorporate.com). Metals come from OANDA instead.
+ */
+const FXCM_SEED: Seed[] = [
+  { symbol: "EURUSD", display: "EUR/USD", name: "Euro / US Dollar", assetClass: "forex", routeKey: "FX:EURUSD" },
+  { symbol: "GBPUSD", display: "GBP/USD", name: "British Pound / US Dollar", assetClass: "forex", routeKey: "FX:GBPUSD" },
+  { symbol: "USDJPY", display: "USD/JPY", name: "US Dollar / Japanese Yen", assetClass: "forex", routeKey: "FX:USDJPY" },
+  { symbol: "USDCHF", display: "USD/CHF", name: "US Dollar / Swiss Franc", assetClass: "forex", routeKey: "FX:USDCHF" },
+  { symbol: "AUDUSD", display: "AUD/USD", name: "Australian Dollar / US Dollar", assetClass: "forex", routeKey: "FX:AUDUSD" },
+  { symbol: "NZDUSD", display: "NZD/USD", name: "New Zealand Dollar / US Dollar", assetClass: "forex", routeKey: "FX:NZDUSD" },
+  { symbol: "USDCAD", display: "USD/CAD", name: "US Dollar / Canadian Dollar", assetClass: "forex", routeKey: "FX:USDCAD" },
+  { symbol: "EURGBP", display: "EUR/GBP", name: "Euro / British Pound", assetClass: "forex", routeKey: "FX:EURGBP" },
+  { symbol: "EURJPY", display: "EUR/JPY", name: "Euro / Japanese Yen", assetClass: "forex", routeKey: "FX:EURJPY" },
+  { symbol: "GBPJPY", display: "GBP/JPY", name: "British Pound / Japanese Yen", assetClass: "forex", routeKey: "FX:GBPJPY" },
+  { symbol: "AUDJPY", display: "AUD/JPY", name: "Australian Dollar / Japanese Yen", assetClass: "forex", routeKey: "FX:AUDJPY" },
+];
+
 const YAHOO_SEED: Seed[] = [
   { symbol: "EURUSD=X", display: "EURUSD", name: "Euro / US Dollar", assetClass: "forex", routeKey: "FX:EURUSD" },
   { symbol: "GBPUSD=X", display: "GBPUSD", name: "British Pound / US Dollar", assetClass: "forex", routeKey: "FX:GBPUSD" },
@@ -136,9 +175,11 @@ function build(provider: ProviderId, seed: Seed[], status: Instrument["status"],
 
 export const INSTRUMENTS: Instrument[] = [
   ...build("binance", BINANCE_SEED, "live", "Binance Spot"),
-  ...build("yahoo", YAHOO_SEED, "delayed", "Yahoo Finance"),
-  ...build("twelvedata", TWELVEDATA_SEED, "live", "Twelve Data"),
+  ...build("oanda", OANDA_SEED, "live", "OANDA v20"),
+  ...build("fxcm", FXCM_SEED, "delayed", "FXCM"),
   ...build("deriv", DERIV_SEED, "live", "Deriv Synthetic"),
+  ...build("twelvedata", TWELVEDATA_SEED, "live", "Twelve Data"),
+  ...build("yahoo", YAHOO_SEED, "delayed", "Yahoo Finance"),
   ...build("demo", DEMO_SEED, "sample", "Local DEMO generator"),
 ];
 
@@ -175,10 +216,30 @@ export function searchInstruments(provider: ProviderId | "all", query: string, l
     .slice(0, limit);
 }
 
+/** Provider-native symbol aliases (e.g. "EUR/USD" → OANDA "EUR_USD", FXCM "EURUSD"). */
+function symbolAliases(provider: ProviderId, raw: string): string[] {
+  const s = raw.trim().toUpperCase().replace(/\s+/g, "");
+  if (s.includes("/")) {
+    const [base, quote] = s.split("/");
+    if (!base || !quote) return [];
+    if (provider === "oanda") return [`${base}_${quote}`];
+    if (provider === "fxcm") return [`${base}${quote}`];
+    return [`${base}/${quote}`];
+  }
+  if (provider === "oanda" && /^[A-Z]{3}_?[A-Z]{3}$/.test(s)) return [s.includes("_") ? s.replace("_", "") : `${s.slice(0, 3)}_${s.slice(3)}`];
+  if (provider === "fxcm") return [s.replace("_", "")];
+  return [];
+}
+
 export function normalizeInstrumentSymbol(provider: ProviderId, raw: string): string {
   const s = raw.trim();
-  const found = findInstrument(provider, s) ?? findInstrument(provider, s.toUpperCase());
-  return found?.symbol ?? s;
+  const direct = findInstrument(provider, s) ?? findInstrument(provider, s.toUpperCase());
+  if (direct) return direct.symbol;
+  for (const alias of symbolAliases(provider, s)) {
+    const found = findInstrument(provider, alias);
+    if (found) return found.symbol;
+  }
+  return s;
 }
 
 export const ASSET_CLASS_LABEL: Record<AssetClass, string> = {

@@ -3,6 +3,8 @@ import { PROVIDER_IDS, providerInfo } from "../types";
 import { binanceProvider } from "./adapters/binance";
 import { demoProvider } from "./adapters/demo";
 import { derivProvider } from "./adapters/deriv";
+import { fxcmProvider } from "./adapters/fxcm";
+import { oandaProvider } from "./adapters/oanda";
 import { twelveDataProvider } from "./adapters/twelvedata";
 import { yahooProvider } from "./adapters/yahoo";
 import { PROVIDER_CAPABILITIES } from "./capabilities";
@@ -14,6 +16,8 @@ export type { ProviderCapabilities } from "./capabilities";
 
 const providers: Record<ProviderId, MarketProvider> = {
   binance: binanceProvider,
+  oanda: oandaProvider,
+  fxcm: fxcmProvider,
   twelvedata: twelveDataProvider,
   deriv: derivProvider,
   yahoo: yahooProvider,

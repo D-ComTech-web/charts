@@ -11,6 +11,11 @@ export interface ParsedTickEvent {
   price: number;
   time: number;
   symbol?: string;
+  bid?: number;
+  ask?: number;
+  spread?: number;
+  precision?: number;
+  basis?: "bid" | "ask" | "mid";
 }
 
 export interface ParsedTickerEvent {
@@ -146,7 +151,12 @@ export function parseTwelveDataMessage(raw: unknown): ParsedStreamMessage | null
 // Deriv
 // ---------------------------------------------------------------------------
 
-/** Parse a Deriv WebSocket frame for streaming candles/ticks or errors. */
+/**
+ * Parse a Deriv WebSocket frame for streaming candles/ticks or errors.
+ * Works with both the public market-data endpoint (`wss://api.derivws.com/trading/v1/options/ws/public`,
+ * where OHLC numbers may be sent as strings and ticks include bid/ask/quote/pip_size) and the legacy
+ * app_id endpoint. Bid, ask and mid are kept distinct; nothing is synthesized when absent.
+ */
 export function parseDerivMessage(raw: unknown): ParsedStreamMessage | null {
   if (!isRecord(raw)) return null;
   if (isRecord(raw.error)) {
@@ -166,6 +176,7 @@ export function parseDerivMessage(raw: unknown): ParsedStreamMessage | null {
     const start = num(o.open_time ?? o.epoch);
     if (![open, high, low, close, start].every(Number.isFinite)) return null;
     const isClosed = o.closed === 1 || o.closed === true;
+    const pipSize = num(o.pip_size);
     return {
       kind: "candle",
       closed: isClosed,
@@ -179,20 +190,35 @@ export function parseDerivMessage(raw: unknown): ParsedStreamMessage | null {
         volumeAvailable: false,
         closed: isClosed,
         source: "deriv",
+        basis: "mid",
+        ...(Number.isFinite(pipSize) ? { precision: Math.max(0, Math.round(pipSize)) } : {}),
       },
     };
   }
   if (isRecord(raw.tick)) {
     const tick = raw.tick;
-    const price = num(tick.quote);
     const epoch = num(tick.epoch);
+    const quote = num(tick.quote);
+    const bid = num(tick.bid);
+    const ask = num(tick.ask);
+    const pipSize = num(tick.pip_size);
+    const validQuote = Number.isFinite(quote) && quote > 0;
+    const twoSided = Number.isFinite(bid) && bid > 0 && Number.isFinite(ask) && ask > 0;
+    const price = validQuote ? quote : twoSided ? (bid + ask) / 2 : NaN;
     if (!Number.isFinite(price) || price <= 0) return null;
     const symbol = str(tick.symbol) || undefined;
+    const precision = Number.isFinite(pipSize) ? Math.max(0, Math.round(pipSize)) : undefined;
+    const rawSpread = twoSided ? ask - bid : NaN;
+    const spread = Number.isFinite(rawSpread) && rawSpread >= 0 ? (precision !== undefined ? Number(rawSpread.toFixed(precision)) : rawSpread) : NaN;
     return {
       kind: "tick",
       price,
       time: normalizeEpochSeconds(epoch),
       ...(symbol ? { symbol } : {}),
+      ...(twoSided ? { bid, ask } : {}),
+      ...(Number.isFinite(spread) && spread >= 0 ? { spread } : {}),
+      ...(precision !== undefined ? { precision } : {}),
+      basis: "mid",
     };
   }
   return null;

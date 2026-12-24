@@ -4,7 +4,9 @@ import { PROVIDER_CAPABILITIES, providerSupportsStreaming, providerSupportsTimef
 import { isProviderConfigured, missingEnvForProvider, notConfiguredMessage } from "./config";
 import { marketStatusFor, type MarketStatus } from "./market-hours";
 import { getProvider, MarketDataError } from "./providers";
-import { findInstrument, instrumentsByRouteKey } from "./instruments";
+import { findInstrument, INSTRUMENTS } from "./instruments";
+import { recordProviderFailure, recordProviderSuccess } from "./health";
+import { isManualOnlyFor, providerPriorityFor, routingCandidatesFor } from "./routing-priority";
 import { validateCandleSequence, type DataQualityReport } from "./quality";
 
 type EnvLike = Record<string, string | undefined>;
@@ -41,7 +43,37 @@ export interface RouteOptions {
 }
 
 export const ROUTING_POLICY =
-  "Explicit provider is honored when configured and the timeframe is supported. If it is unconfigured or does not support the timeframe, the router falls back only to another provider serving the same canonical instrument (same routeKey) that is configured. DEMO is never used as a fallback, and a failed real-data request returns an error instead of synthesized data.";
+  "Central provider router. Default routing: synthetic indices → Deriv; forex → OANDA primary, FXCM secondary; gold/silver → the provider that actually lists the instrument (OANDA); crypto → Binance. An explicit provider selection is honored when configured and the timeframe is supported. Fallback only happens between providers serving the same canonical instrument (same routeKey), in the asset class's priority order, and never to DEMO or to manual-only legacy forex providers (Twelve Data, Yahoo). A response always reports the provider that actually served it, and a chart's history and live stream always come from that single provider.";
+
+/**
+ * Resolve a provider + native instrument for symbol-only requests ("auto" routing).
+ * Used when the API caller does not pass a provider, so EUR/USD lands on OANDA (or FXCM when
+ * OANDA is unconfigured) and R_100 lands on Deriv.
+ */
+export function resolveAutoInstrument(symbol: string, options: RouteOptions = {}): Instrument {
+  const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const target = norm(symbol);
+  if (!target) throw new MarketDataError("binance", "Missing symbol.", { code: "unknown_symbol" });
+  const matches = INSTRUMENTS.filter((i) => norm(i.symbol) === target);
+  if (matches.length === 0) throw new MarketDataError("binance", `Unknown symbol "${symbol}".`, { code: "unknown_symbol" });
+
+  const rank = (i: Instrument) => {
+    const order = providerPriorityFor(i.assetClass);
+    const idx = order.indexOf(i.provider);
+    return idx === -1 ? order.length + (isManualOnlyFor(i.assetClass, i.provider) ? 10 : 0) : idx;
+  };
+  const ordered = matches.slice().sort((a, b) => rank(a) - rank(b));
+  for (const inst of ordered) {
+    if (inst.provider === "demo") continue;
+    if (isManualOnlyFor(inst.assetClass, inst.provider)) continue;
+    if (!isProviderConfigured(inst.provider, options.env)) continue;
+    if (options.timeframe && !providerSupportsTimeframe(inst.provider, options.timeframe)) continue;
+    return inst;
+  }
+  // No configured preferred provider: return the highest-priority listing so the normal
+  // not_configured / unsupported_timeframe error path explains the problem honestly.
+  return ordered.find((i) => i.provider !== "demo") ?? ordered[0]!;
+}
 
 function skipReason(provider: ProviderId, timeframe?: Timeframe, env?: EnvLike): RouteSkip | null {
   if (!isProviderConfigured(provider, env)) {
@@ -85,7 +117,7 @@ export function resolveInstrumentRoute(requestedProvider: ProviderId, symbol: st
 
   const skips: RouteSkip[] = [requestedSkip];
   if (allowFallback && requestedInstrument.routeKey) {
-    const candidates = instrumentsByRouteKey(requestedInstrument.routeKey).filter((i) => i.provider !== requestedProvider && i.provider !== "demo");
+    const candidates = routingCandidatesFor(requestedInstrument.routeKey, requestedInstrument.assetClass).filter((i) => i.provider !== requestedProvider);
     for (const candidate of candidates) {
       const skip = skipReason(candidate.provider, timeframe, env);
       if (skip) {
@@ -138,7 +170,7 @@ function fallbackCandidates(decision: RouteDecision, tried: Set<ProviderId>, res
   if (options.allowFallback === false) return null;
   const routeKey = decision.requestedInstrument.routeKey;
   if (!routeKey) return null;
-  for (const candidate of instrumentsByRouteKey(routeKey)) {
+  for (const candidate of routingCandidatesFor(routeKey, decision.requestedInstrument.assetClass)) {
     if (candidate.provider === "demo" || tried.has(candidate.provider)) continue;
     const skip = skipReason(candidate.provider, options.timeframe, options.env);
     if (skip) continue;
@@ -183,12 +215,22 @@ export interface RoutedCandlesResult {
 }
 
 export async function fetchCandlesRouted(
-  requestedProvider: ProviderId,
-  symbol: string,
+  requestedProviderInput: ProviderId | "auto",
+  symbolInput: string,
   timeframe: Timeframe,
   limit: number,
   options: RouteOptions = {},
 ): Promise<RoutedCandlesResult> {
+  let requestedProvider: ProviderId;
+  let symbol: string;
+  if ((requestedProviderInput as string) === "auto") {
+    const auto = resolveAutoInstrument(symbolInput, { timeframe, env: options.env });
+    requestedProvider = auto.provider;
+    symbol = auto.symbol;
+  } else {
+    requestedProvider = requestedProviderInput as ProviderId;
+    symbol = symbolInput;
+  }
   let decision = resolveInstrumentRoute(requestedProvider, symbol, { ...options, timeframe });
   const skips: RouteSkip[] = [...decision.skips];
   const tried = new Set<ProviderId>();
@@ -198,6 +240,7 @@ export async function fetchCandlesRouted(
     if (tried.has(decision.provider)) break;
     tried.add(decision.provider);
     const provider = getProvider(decision.provider);
+    const startedAt = Date.now();
     try {
       const caps = provider.capabilities;
       const raw = await provider.getCandles(decision.instrument.symbol, timeframe, limit);
@@ -216,6 +259,7 @@ export async function fetchCandlesRouted(
         });
       }
       const last = candles[candles.length - 1]!;
+      recordProviderSuccess(decision.provider, { latencyMs: Date.now() - startedAt, tickAtMs: last.time * 1000 });
       return {
         provider: decision.provider,
         requestedProvider,
@@ -250,6 +294,7 @@ export async function fetchCandlesRouted(
           ? e
           : new MarketDataError(decision.provider, e instanceof Error ? e.message : "Market data request failed.", { cause: e });
       lastError = err;
+      recordProviderFailure(decision.provider, { code: err.code, message: err.message });
       if (err.code === "not_configured" || err.code === "unsupported_timeframe" || err.code === "unknown_symbol") {
         // Try a fallback (e.g. upstream says symbol unsupported) before giving up.
       }
@@ -279,8 +324,10 @@ async function quoteAttempt(requestedProvider: ProviderId, symbol: string, optio
     if (tried.has(decision.provider)) break;
     tried.add(decision.provider);
     const provider = getProvider(decision.provider);
+    const startedAt = Date.now();
     try {
       const raw = await provider.getQuote(decision.instrument.symbol);
+      recordProviderSuccess(decision.provider, { latencyMs: Date.now() - startedAt, tickAtMs: raw.time * 1000 });
       const caps = provider.capabilities;
       const delayed = caps.dataStatus === "delayed";
       const synthetic = caps.dataStatus === "sample";
@@ -298,6 +345,7 @@ async function quoteAttempt(requestedProvider: ProviderId, symbol: string, optio
       return { quote, provider: decision.provider, requestedProvider, providerSymbol: decision.instrument.symbol, delayed, synthetic };
     } catch (e) {
       const err = e instanceof MarketDataError ? e : new MarketDataError(decision.provider, e instanceof Error ? e.message : "Quote request failed.", { cause: e });
+      recordProviderFailure(decision.provider, { code: err.code, message: err.message });
       skips.push({ provider: decision.provider, reason: `request failed: ${err.message}`, code: err.code });
       const next = fallbackCandidates(decision, tried, skips, options);
       if (!next) throw err;
@@ -387,10 +435,13 @@ export async function fetchQuotesRouted(requestedProvider: ProviderId, symbols: 
     const nativeSymbols = items.map((i) => i.decision.instrument.symbol);
     let batch: Quote[] = [];
     let batchError: MarketDataError | null = null;
+    const batchStartedAt = Date.now();
     try {
       batch = await provider.getQuotes(nativeSymbols);
+      recordProviderSuccess(providerId, { latencyMs: Date.now() - batchStartedAt });
     } catch (e) {
       batchError = e instanceof MarketDataError ? e : new MarketDataError(providerId, e instanceof Error ? e.message : "Batch quote request failed.", { cause: e });
+      recordProviderFailure(providerId, { code: batchError.code, message: batchError.message });
     }
     const byNative = new Map<string, Quote>();
     for (const q of batch) byNative.set(q.symbol, q);
@@ -462,7 +513,17 @@ export async function fetchTicksRouted(requestedProvider: ProviderId, symbol: st
   if (!provider.getTickHistory) {
     throw new MarketDataError(decision.provider, `${provider.label} does not provide historical ticks.`, { code: "unsupported_operation" });
   }
-  const ticks = await provider.getTickHistory(decision.instrument.symbol, count);
+  const startedAt = Date.now();
+  let ticks: Tick[];
+  try {
+    ticks = await provider.getTickHistory(decision.instrument.symbol, count);
+    const lastTick = ticks[ticks.length - 1];
+    recordProviderSuccess(decision.provider, { latencyMs: Date.now() - startedAt, tickAtMs: lastTick ? lastTick.time * 1000 : undefined });
+  } catch (e) {
+    const err = e instanceof MarketDataError ? e : new MarketDataError(decision.provider, e instanceof Error ? e.message : "Tick request failed.", { cause: e });
+    recordProviderFailure(decision.provider, { code: err.code, message: err.message });
+    throw err;
+  }
   return {
     provider: decision.provider,
     symbol: decision.instrument.symbol,
@@ -489,6 +550,8 @@ export function httpStatusForMarketError(error: MarketDataError): number {
     case "provider_error":
     case "network_error":
     case "provider_unavailable":
+    case "authentication_error":
+    case "subscription_error":
     default:
       return 502;
   }

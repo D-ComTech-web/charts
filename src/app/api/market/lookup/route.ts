@@ -36,7 +36,7 @@ export async function GET(req: Request) {
   }
 
   if (!isProvider(providerParam)) {
-    return jsonError("Unknown provider. Use binance, twelvedata, deriv, yahoo, demo or all.", 400);
+    return jsonError("Unknown provider. Use oanda, fxcm, binance, deriv, twelvedata, yahoo, demo or all.", 400);
   }
 
   try {

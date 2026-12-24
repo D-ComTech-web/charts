@@ -468,12 +468,14 @@ function WatchlistPanel({
   }, [menuOpen]);
 
   const symbolsByProvider = useMemo(() => {
-    const groups: Record<ProviderId, string[]> = { binance: [], twelvedata: [], deriv: [], yahoo: [], demo: [] };
+    const groups: Record<ProviderId, string[]> = { binance: [], oanda: [], fxcm: [], twelvedata: [], deriv: [], yahoo: [], demo: [] };
     for (const it of items) groups[it.provider].push(it.symbol);
     return groups;
   }, [items]);
 
   const binanceQ = useQuotes("binance", symbolsByProvider.binance, quotesPollMs);
+  const oandaQ = useQuotes("oanda", symbolsByProvider.oanda, quotesPollMs);
+  const fxcmQ = useQuotes("fxcm", symbolsByProvider.fxcm, quotesPollMs);
   const twelvedataQ = useQuotes("twelvedata", symbolsByProvider.twelvedata, quotesPollMs);
   const derivQ = useQuotes("deriv", symbolsByProvider.deriv, quotesPollMs);
   const yahooQ = useQuotes("yahoo", symbolsByProvider.yahoo, quotesPollMs);
@@ -483,6 +485,8 @@ function WatchlistPanel({
     const map = new Map<string, { price: number; changePercent: number; status: string }>();
     for (const [provider, q] of [
       ["binance", binanceQ.data],
+      ["oanda", oandaQ.data],
+      ["fxcm", fxcmQ.data],
       ["twelvedata", twelvedataQ.data],
       ["deriv", derivQ.data],
       ["yahoo", yahooQ.data],
@@ -491,7 +495,7 @@ function WatchlistPanel({
       for (const quote of q?.quotes ?? []) map.set(`${provider}:${quote.symbol}`, quote);
     }
     return map;
-  }, [binanceQ.data, yahooQ.data, demoQ.data]);
+  }, [binanceQ.data, oandaQ.data, fxcmQ.data, yahooQ.data, demoQ.data]);
 
   const anyLoading = binanceQ.isFetching || yahooQ.isFetching || demoQ.isFetching;
   const allError = items.length > 0 && binanceQ.isError && yahooQ.isError && demoQ.isError;

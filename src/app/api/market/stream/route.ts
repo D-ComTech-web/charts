@@ -10,8 +10,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /**
- * Server-Sent Events proxy for providers whose WebSocket credentials must stay server-side
- * (Twelve Data, Deriv). Binance uses a direct public WebSocket from the browser instead.
+ * Server-Sent Events proxy for providers whose credentials or transport must stay server-side
+ * (OANDA v20 pricing stream, Deriv public WebSocket, legacy Twelve Data, optional FXCM relay).
+ * Binance uses a direct public WebSocket from the browser instead.
  *
  * On serverless platforms the SSE response lives for the platform's function duration; the
  * client reconnects with exponential backoff and the hub tears down the upstream socket when
@@ -54,9 +55,25 @@ export async function GET(req: Request) {
 
   const listener = {
     onEvent: (event: StreamEvent) => {
-      if (event.type === "candle") queueWrite("candle", { candle: event.candle, closed: Boolean(event.closed) });
-      else if (event.type === "tick") queueWrite("tick", { price: event.tick.price, time: event.tick.time });
-      else if (event.type === "quote") queueWrite("quote", event.quote);
+      if (event.type === "candle") {
+        queueWrite("candle", { candle: event.candle, closed: Boolean(event.closed) });
+      } else if (event.type === "tick") {
+        const t = event.tick;
+        // Forward every normalized book field so the client can show live bid/ask/spread/precision/basis.
+        queueWrite("tick", {
+          price: t.price,
+          time: t.time,
+          ...(t.provider ? { provider: t.provider } : {}),
+          ...(t.symbol ? { symbol: t.symbol } : {}),
+          ...(t.bid !== undefined ? { bid: t.bid } : {}),
+          ...(t.ask !== undefined ? { ask: t.ask } : {}),
+          ...(t.mid !== undefined ? { mid: t.mid } : {}),
+          ...(t.last !== undefined ? { last: t.last } : {}),
+          ...(t.spread !== undefined ? { spread: t.spread } : {}),
+          ...(t.precision !== undefined ? { precision: t.precision } : {}),
+          ...(t.basis ? { basis: t.basis } : {}),
+        });
+      } else if (event.type === "quote") queueWrite("quote", event.quote);
     },
     onState: (snapshot: { state: string; attempts: number; lastError: string | null; lastMessageAt: number | null; openedAt: number | null; pollingOk: boolean }) => {
       queueWrite("status", snapshot);

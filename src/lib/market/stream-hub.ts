@@ -4,6 +4,7 @@ import { providerSupportsStreaming } from "./capabilities";
 import { missingEnvForProvider, notConfiguredMessage } from "./config";
 import { initialConnectionState, type ConnectionSnapshot } from "./connection";
 import { normalizeInstrumentSymbol } from "./instruments";
+import { recordProviderFailure, recordProviderStreamState, recordProviderSubscription, recordProviderTick } from "./health";
 import { getProvider, MarketDataError } from "./providers";
 import type { MarketProvider, ProviderSubscription } from "./provider-types";
 
@@ -106,10 +107,20 @@ export class StreamHub {
         state: { ...base, state: "connecting" },
       };
       const subscription = provider.subscribe(symbol, timeframe, {
-        onCandle: (candle, meta) => this.broadcast(created, { type: "candle", candle, closed: meta?.closed }),
-        onTick: (tick) => this.broadcast(created, { type: "tick", tick }),
-        onQuote: (quote) => this.broadcast(created, { type: "quote", quote }),
+        onCandle: (candle, meta) => {
+          recordProviderTick(providerId, { tickAtMs: candle.time * 1000 });
+          this.broadcast(created, { type: "candle", candle, closed: meta?.closed });
+        },
+        onTick: (tick) => {
+          recordProviderTick(providerId, { tickAtMs: (tick.providerTimestampMs ?? tick.time * 1000) || undefined });
+          this.broadcast(created, { type: "tick", tick });
+        },
+        onQuote: (quote) => {
+          recordProviderTick(providerId, { tickAtMs: quote.time * 1000 });
+          this.broadcast(created, { type: "quote", quote });
+        },
         onStateChange: (snapshot) => {
+          recordProviderStreamState(providerId, snapshot.state, { error: snapshot.lastError });
           created.state = normalizeSnapshot(snapshot, created.state);
           for (const l of created.listeners) {
             try {
@@ -120,6 +131,7 @@ export class StreamHub {
           }
         },
       });
+      recordProviderSubscription(providerId, 1);
       created.subscription = subscription;
       this.channels.set(key, created);
       channel = created;
@@ -142,6 +154,7 @@ export class StreamHub {
         current.listeners.delete(listener);
         if (current.listeners.size === 0) {
           this.channels.delete(key);
+          recordProviderSubscription(current.providerId, -1);
           try {
             current.subscription?.close();
           } catch {
@@ -170,6 +183,7 @@ export class StreamHub {
       } catch {
         /* ignore */
       }
+      recordProviderSubscription(channel.providerId, -1);
       this.channels.delete(key);
     }
   }

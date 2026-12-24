@@ -12,7 +12,9 @@ export type MarketErrorCode =
   | "rate_limited"
   | "no_data"
   | "network_error"
-  | "provider_unavailable";
+  | "provider_unavailable"
+  | "authentication_error"
+  | "subscription_error";
 
 export interface MarketDataErrorOptions {
   code?: MarketErrorCode;

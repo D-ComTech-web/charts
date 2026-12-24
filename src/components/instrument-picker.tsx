@@ -29,7 +29,7 @@ export function InstrumentPickerModal({
   current,
   onSelect,
   title = "Choose an instrument",
-  subtitle = "Crypto pairs stream live from Binance. Yahoo Finance covers forex, stocks, indices and commodities with delayed data. Sample series are synthetic development data.",
+  subtitle = "Crypto streams live from Binance. Forex defaults to OANDA (primary) with FXCM as the delayed archive fallback; synthetic indices use Deriv. Twelve Data and Yahoo remain available as manual legacy sources. Sample series are synthetic development data.",
   allowedProviders,
 }: InstrumentPickerModalProps) {
   const [query, setQuery] = useState("");
@@ -43,6 +43,10 @@ export function InstrumentPickerModal({
   const allFilters: Array<{ id: ProviderId | "all"; label: string }> = [
     { id: "all", label: "All" },
     { id: "binance", label: "Binance · live" },
+    { id: "oanda", label: "OANDA · live" },
+    { id: "fxcm", label: "FXCM · delayed" },
+    { id: "deriv", label: "Deriv · synthetic" },
+    { id: "twelvedata", label: "Twelve Data · legacy" },
     { id: "yahoo", label: "Yahoo · delayed" },
     { id: "demo", label: "Sample" },
   ];

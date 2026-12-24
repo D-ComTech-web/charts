@@ -31,6 +31,7 @@ import { registerChartSnapshot } from "@/lib/client/chart-registry";
 import { toast } from "@/lib/client/toast";
 import { useLiveMarket } from "@/lib/client/use-live-market";
 import { mergeLiveTick } from "@/lib/live";
+import { useMarketStatusEntry } from "@/store/market-status";
 import { BarCloseTimer, BookQuote, UtcClock } from "./LiveStatus";
 import { DrawingSelectionToolbar } from "./DrawingSelectionToolbar";
 import { DrawingSettingsModal } from "./ObjectTreeDock";
@@ -313,6 +314,7 @@ export function PriceChart({
 
   const pal = getChartPalette(theme);
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
+  const statusEntry = useMarketStatusEntry(slotKey);
   const drawings = allDrawings[slotKey] ?? EMPTY_DRAWINGS;
   const clipId = `vt-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const sourceId = `chart-${paneIndex}`;
@@ -1608,7 +1610,24 @@ export function PriceChart({
                 ))}
               </span>
             ) : null}
-            {!replay && appearance.showBidAsk ? <BookQuote provider={slot.provider} live={live} pal={pal} showSpread={appearance.showSpread} /> : null}
+            {!replay && appearance.showBidAsk ? (
+              <BookQuote
+                provider={slot.provider}
+                live={live}
+                pal={pal}
+                showSpread={appearance.showSpread}
+                book={
+                  slot.provider === "binance"
+                    ? undefined
+                    : {
+                        bid: statusEntry?.bid ?? null,
+                        ask: statusEntry?.ask ?? null,
+                        precision: statusEntry?.precision ?? null,
+                        basis: statusEntry?.priceBasis ?? null,
+                      }
+                }
+              />
+            ) : null}
             {!replay && appearance.showBarTimer && lastBar ? <BarCloseTimer timeframe={slot.timeframe} barOpenTime={lastBar.time} pal={pal} onExpire={onRetry} /> : null}
           </div>
         ) : null}
