@@ -60,17 +60,50 @@ export function buildAnalysisContext(input: AnalysisContextInput): Record<string
   const lastVolume = last?.volume ?? null;
 
   const activeFvgs = result.fvgs
-    .filter((z) => !z.mitigated)
+    .filter((z) => z.state === "active" || z.state === "partially_mitigated")
     .slice(-8)
-    .map((z) => ({ kind: z.kind, direction: z.direction, top: R(z.top), bottom: R(z.bottom), formedAt: new Date(z.time * 1000).toISOString() }));
+    .map((z) => ({
+      kind: z.kind,
+      direction: z.direction,
+      state: z.state,
+      top: R(z.top),
+      bottom: R(z.bottom),
+      midpoint: R(z.midpoint),
+      filledPct: R(z.filledPct, 1),
+      isLiquidityVoid: z.isVoid,
+      formedAt: new Date(z.time * 1000).toISOString(),
+    }));
   const activeObs = result.orderBlocks
-    .filter((o) => !o.mitigated)
+    .filter((o) => o.state === "active" || o.state === "partially_mitigated")
     .slice(-6)
-    .map((o) => ({ kind: o.kind, direction: o.direction, top: R(o.top), bottom: R(o.bottom), formedAt: new Date(o.time * 1000).toISOString() }));
+    .map((o) => ({
+      kind: o.kind,
+      direction: o.direction,
+      state: o.state,
+      top: R(o.top),
+      bottom: R(o.bottom),
+      mitigationBlock: o.mitigationBlock,
+      breakerRetests: o.kind === "Breaker" ? o.retests : null,
+      formedAt: new Date(o.time * 1000).toISOString(),
+    }));
   const recentSweeps = result.liquidity
     .filter((l) => l.swept)
     .slice(-6)
-    .map((l) => ({ kind: l.kind, price: R(l.price), sweptBy: l.sweptBy, sweptAt: l.sweptTime ? new Date(l.sweptTime * 1000).toISOString() : null }));
+    .map((l) => ({
+      kind: l.kind,
+      side: l.side,
+      price: R(l.price),
+      sweptBy: l.sweptBy,
+      state: l.state,
+      sweptAt: l.sweptTime ? new Date(l.sweptTime * 1000).toISOString() : null,
+    }));
+  const roundLevel = (lv: { high: number; low: number; midpoint: number } | null) =>
+    lv ? { high: R(lv.high), low: R(lv.low), midpoint: R(lv.midpoint) } : null;
+  const activeSupplyDemand = result.supplyDemand
+    .filter((z) => z.state === "active" || z.state === "partially_mitigated")
+    .slice(-6)
+    .map((z) => ({ kind: z.kind, direction: z.direction, state: z.state, top: R(z.top), bottom: R(z.bottom), displacementIndex: z.displacementIndex }));
+  const latestOpeningRange = result.openingRanges[result.openingRanges.length - 1] ?? null;
 
   return {
     generatedAt: new Date().toISOString(),
@@ -156,6 +189,47 @@ export function buildAnalysisContext(input: AnalysisContextInput): Record<string
       activeFairValueGaps: activeFvgs,
       activeOrderBlocks: activeObs,
       recentLiquiditySweeps: recentSweeps,
+      oteZone: result.oteZone
+        ? { direction: result.oteZone.direction, top: R(result.oteZone.top), bottom: R(result.oteZone.bottom), fromPct: result.oteZone.fromPct, toPct: result.oteZone.toPct }
+        : null,
+      previousPeriodLevels: {
+        day: roundLevel(result.previousLevels.day),
+        week: roundLevel(result.previousLevels.week),
+        month: roundLevel(result.previousLevels.month),
+      },
+      previousSessionLevels: result.sessionLevels.map((s) => ({ session: s.label, date: s.dateKey, high: R(s.high), low: R(s.low) })),
+      latestOpeningRange: latestOpeningRange
+        ? { date: latestOpeningRange.dateKey, high: R(latestOpeningRange.high), low: R(latestOpeningRange.low), complete: latestOpeningRange.complete }
+        : null,
+      activeSupplyDemand,
+      recentDisplacements: result.displacements.slice(-5).map((d) => ({
+        direction: d.direction,
+        ratioToAtr: R(d.ratio, 2),
+        time: new Date(d.time * 1000).toISOString(),
+      })),
+      inducements: result.inducements.slice(-4).map((i) => ({
+        direction: i.direction,
+        price: R(i.price),
+        sweptAt: new Date(i.sweepTime * 1000).toISOString(),
+      })),
+      lifecycleEventLog: result.eventLog.slice(-10).map((e) => ({
+        entity: e.entity,
+        phase: e.phase,
+        direction: e.direction,
+        price: R(e.price),
+        time: new Date(e.time * 1000).toISOString(),
+        label: e.label,
+      })),
+      filteredByTimeframe: result.filtered,
+      engineOptions: {
+        externalSwingLength: result.options.swingLength,
+        internalSwingLength: result.options.internalSwingLength,
+        equalTolerancePct: result.options.equalTolerancePct,
+        rangeLookback: result.options.rangeLookback,
+        displacementAtr: result.options.displacementAtr,
+        voidAtrMultiple: result.options.voidAtrMultiple,
+        sessionTimezone: result.options.sessionTimezone,
+      },
       recentEvents: result.events.slice(-8).map((e) => ({
         kind: e.kind,
         direction: e.direction,
@@ -193,7 +267,7 @@ export function buildAnalysisContext(input: AnalysisContextInput): Record<string
     extras: input.extras ?? {},
     methodology: {
       structureEngine:
-        "Causal swing pivots (confirmed N bars later), close-based BOS/CHoCH, 3-candle FVG/iFVG, last opposite candle before break as order block, equal-high/low + swing liquidity sweeps, 100-bar dealing range.",
+        "Causal external/internal swing pivots (confirmed N bars later), close-based BOS/CHoCH, 3-candle FVG/iFVG with explicit formed→active→partially mitigated→mitigated/invalidated lifecycle, FVG midpoint (CE), liquidity voids, order blocks/breakers with retest counts, mitigation blocks, supply/demand from displacement, buy/sell-side liquidity pools with wick/close sweeps, inducement, dealing range premium/discount + OTE, kill zones/opening ranges/previous day-week-month levels in the configured session timezone. Definitions are documented in docs/phase-4-smc-ict.md.",
       indicators: "Standard SMA/EMA, Wilder RSI/ATR, MACD(12,26,9), Bollinger(20,2).",
       limitation: "Only the data above is available. No news, order book, fundamentals or live ticks unless included in extras.",
     },

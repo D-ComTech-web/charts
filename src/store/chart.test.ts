@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   CHART_TIMEZONES,
   DEFAULT_APPEARANCE,
+  DEFAULT_SMC,
+  DEFAULT_SMC_OPTIONS,
   normalizeAppearance,
+  normalizeSmcSettings,
+  structureOptionsFromSmc,
   useChart,
 } from "./chart";
 
@@ -276,6 +280,109 @@ describe("chart store — Phase 2 drawing management", () => {
   });
 });
 
+describe("chart store — Phase 4 SMC settings migration", () => {
+  it("keeps legacy seven-toggle settings and fills new controls with defaults", () => {
+    const legacy = { swings: true, labels: true, events: true, fvg: true, orderBlocks: false, liquidity: true, dealingRange: false };
+    const normalized = normalizeSmcSettings(legacy);
+    expect(normalized.swings).toBe(true);
+    expect(normalized.labels).toBe(true);
+    expect(normalized.events).toBe(true);
+    expect(normalized.fvg).toBe(true);
+    expect(normalized.orderBlocks).toBe(false);
+    expect(normalized.liquidity).toBe(true);
+    expect(normalized.dealingRange).toBe(false);
+    expect(normalized.internalStructure).toBe(false);
+    expect(normalized.fvgMidpoint).toBe(false);
+    expect(normalized.options).toEqual(DEFAULT_SMC_OPTIONS);
+    expect(normalized.colors).toEqual(DEFAULT_SMC.colors);
+    expect(normalized.timeframes).toEqual([]);
+  });
+
+  it("clamps malformed options, timezones, colours and timeframes", () => {
+    const normalized = normalizeSmcSettings({
+      swings: "yes",
+      killZones: true,
+      colors: { bullish: " #abcdef ", bearish: 5 },
+      options: {
+        swingLength: 999,
+        internalSwingLength: 0,
+        equalTolerancePct: -3,
+        rangeLookback: 2,
+        displacementAtr: "oops",
+        voidAtrMultiple: 100,
+        openingRangeMinutes: 500,
+        historicalDepth: -10,
+        sessionTimezone: "Bad/Zone",
+      },
+      timeframes: ["1h", "nope", "4h"],
+    });
+    expect(normalized.swings).toBe(false);
+    expect(normalized.killZones).toBe(true);
+    expect(normalized.colors.bullish).toBe("#abcdef");
+    expect(normalized.colors.bearish).toBe("");
+    expect(normalized.options.swingLength).toBe(50);
+    expect(normalized.options.internalSwingLength).toBe(1);
+    expect(normalized.options.equalTolerancePct).toBe(0);
+    expect(normalized.options.rangeLookback).toBe(5);
+    expect(normalized.options.displacementAtr).toBe(DEFAULT_SMC_OPTIONS.displacementAtr);
+    expect(normalized.options.voidAtrMultiple).toBe(20);
+    expect(normalized.options.openingRangeMinutes).toBe(240);
+    expect(normalized.options.historicalDepth).toBe(0);
+    expect(normalized.options.sessionTimezone).toBe("America/New_York");
+    expect(normalized.timeframes).toEqual(["1h", "4h"]);
+    expect(normalizeSmcSettings(null)).toEqual(DEFAULT_SMC);
+  });
+
+  it("updates nested SMC options without dropping sibling fields and resets cleanly", () => {
+    useChart.getState().updateSmc({ fvg: true, options: { ...DEFAULT_SMC_OPTIONS, swingLength: 5 } });
+    useChart.getState().updateSmc({ colors: { bullish: "#00ff00", bearish: "", zone: "", neutral: "" } });
+    const smc = useChart.getState().smc;
+    expect(smc.fvg).toBe(true);
+    expect(smc.options.swingLength).toBe(5);
+    expect(smc.options.rangeLookback).toBe(DEFAULT_SMC_OPTIONS.rangeLookback);
+    expect(smc.colors.bullish).toBe("#00ff00");
+    const opts = structureOptionsFromSmc(smc, "1h");
+    expect(opts.swingLength).toBe(5);
+    expect(opts.timeframe).toBe("1h");
+    expect(opts.timeframes).toEqual([]);
+    useChart.getState().resetSmc();
+    expect(useChart.getState().smc).toEqual(DEFAULT_SMC);
+  });
+
+  it("migrates v5 persisted state and saved layouts to the v6 SMC shape", () => {
+    const migrate = useChart.persist.getOptions().migrate;
+    expect(migrate).toBeTruthy();
+    const legacySmc = { swings: true, labels: false, events: true, fvg: true, orderBlocks: true, liquidity: false, dealingRange: true };
+    const legacy = {
+      activeTool: "pointer",
+      appearance: DEFAULT_APPEARANCE,
+      smc: legacySmc,
+      savedLayouts: [
+        {
+          id: "lay-1",
+          name: "Legacy",
+          savedAt: "2025-01-01T00:00:00.000Z",
+          config: {
+            layout: 1,
+            slots: [{ provider: "binance", symbol: "BTCUSDT", timeframe: "1h" }],
+            activeSlot: 0,
+            indicators: [],
+            appearance: DEFAULT_APPEARANCE,
+            smc: legacySmc,
+          },
+        },
+      ],
+    };
+    const migrated = migrate!(legacy, 5) as Partial<ReturnType<typeof useChart.getState>>;
+    expect(migrated.smc?.swings).toBe(true);
+    expect(migrated.smc?.dealingRange).toBe(true);
+    expect(migrated.smc?.options).toEqual(DEFAULT_SMC_OPTIONS);
+    expect(migrated.smc?.timeframes).toEqual([]);
+    expect(migrated.savedLayouts?.[0]?.config.smc.swings).toBe(true);
+    expect(migrated.savedLayouts?.[0]?.config.smc.options).toEqual(DEFAULT_SMC_OPTIONS);
+  });
+});
+
 describe("chart store — saved layouts and persistence", () => {
   it("saves, restores and deletes layouts with the new appearance fields", () => {
     const s = useChart.getState();
@@ -300,14 +407,14 @@ describe("chart store — saved layouts and persistence", () => {
     expect(useChart.getState().savedLayouts).toHaveLength(0);
   });
 
-  it("persists v5 state without undo history", () => {
+  it("persists v6 state without undo history", () => {
     useChart.getState().setAutoScale(false);
     useChart.getState().setPaneStretch("p", [1, 0.5]);
     useChart.getState().toggleFavoriteTool("fibTimeZones");
     const raw = localStorage.getItem("vantick.chart.v1");
     expect(raw).toBeTruthy();
     const parsed = JSON.parse(raw!) as { version: number; state: Record<string, unknown> };
-    expect(parsed.version).toBe(5);
+    expect(parsed.version).toBe(6);
     expect(parsed.state.autoScale).toBe(false);
     expect(parsed.state.paneStretch).toEqual({ p: [1, 0.5] });
     expect(parsed.state.favoriteTools).toContain("fibTimeZones");

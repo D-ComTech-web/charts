@@ -55,6 +55,7 @@ import {
   supportsFill,
   supportsLineStyle,
   supportsText,
+  structureOptionsFromSmc,
   useChart,
   type ChartSlot,
   type Drawing,
@@ -786,7 +787,8 @@ function ObjectsPanel({ slotKey, selectedIds, onSelectDrawings }: { slotKey: str
 // ---------------------------------------------------------------------------
 
 function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
-  const structure = useMemo(() => analyzeStructure(candles, { swingLength: 3 }), [candles]);
+  const smc = useChart((s) => s.smc);
+  const structure = useMemo(() => analyzeStructure(candles, structureOptionsFromSmc(smc, slot.timeframe)), [candles, smc, slot.timeframe]);
   const snapshot = useMemo(() => {
     if (candles.length === 0) return null;
     return {
@@ -800,9 +802,26 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
     return <EmptyState icon={<Layers size={18} />} title="Waiting for candles" description="Structure appears once this chart's data has loaded." />;
   }
 
+  if (structure.filtered) {
+    return (
+      <EmptyState
+        icon={<Layers size={18} />}
+        title="Structure filtered on this timeframe"
+        description={`Overlays are limited to ${smc.timeframes.join(", ")}. Enable ${timeframeLabel(slot.timeframe)} under Structure overlays → Timeframe filter to analyse this chart.`}
+      />
+    );
+  }
+
   const last = candles[candles.length - 1]!;
   const activeFvgs = structure.fvgs.filter((z) => !z.mitigated);
+  const partialFvgs = structure.fvgs.filter((z) => z.state === "partially_mitigated");
   const activeObs = structure.orderBlocks.filter((o) => !o.mitigated);
+  const partialObs = structure.orderBlocks.filter((o) => o.state === "partially_mitigated");
+  const mitigationBlocks = structure.orderBlocks.filter((o) => o.mitigationBlock);
+  const activeSd = structure.supplyDemand.filter((z) => z.state === "active" || z.state === "partially_mitigated");
+  const voids = structure.fvgs.filter((z) => z.isVoid && z.state !== "invalidated");
+  const prev = structure.previousLevels;
+  const latestOr = structure.openingRanges[structure.openingRanges.length - 1] ?? null;
   const dr = structure.dealingRange;
   const trendTone = structure.trend === "bullish" ? "up" : structure.trend === "bearish" ? "down" : "neutral";
   const trendLabel = structure.trend === "bullish" ? "Bullish" : structure.trend === "bearish" ? "Bearish" : "Ranging";
@@ -827,6 +846,10 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
             ? ` Latest ${structure.lastEvent.kind} broke ${fmtPrice(structure.lastEvent.level)} on a close of ${fmtPrice(structure.lastEvent.price)}.`
             : " No close-based break of a confirmed swing has occurred in this window."}
         </p>
+        <p className="mt-1 text-[10px] text-faint">
+          Engine: external swing {smc.options.swingLength} · internal {smc.options.internalSwingLength} · EQ tolerance {smc.options.equalTolerancePct}% · range {smc.options.rangeLookback} bars
+          {smc.options.historicalDepth > 0 ? ` · depth ${smc.options.historicalDepth} bars` : ""} · {smc.options.sessionTimezone}
+        </p>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -841,6 +864,27 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
             <p className="tabular mt-0.5 text-[13px] font-semibold text-ink">{x.value}</p>
           </div>
         ))}
+      </div>
+
+      <div>
+        <p className="mb-1.5 flex items-center justify-between text-xs font-semibold text-ink">
+          Zone lifecycle <span className="font-normal text-faint">{structure.totals.fvgs + structure.totals.inverseFvgs} FVG · {structure.totals.orderBlocks + structure.totals.breakers} OB/breaker</span>
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { label: "FVG active / partial", value: `${activeFvgs.length} / ${partialFvgs.length}` },
+            { label: "OB active / partial", value: `${activeObs.length} / ${partialObs.length}` },
+            { label: "Mitigation blocks", value: String(mitigationBlocks.length) },
+            { label: "Supply / demand live", value: String(activeSd.length) },
+            { label: "Liquidity voids", value: String(voids.length) },
+            { label: "Displacement / inducement", value: `${structure.displacements.length} / ${structure.inducements.length}` },
+          ].map((x) => (
+            <div key={x.label} className="rounded-lg border border-line bg-surface-2/60 px-2.5 py-2">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-faint">{x.label}</p>
+              <p className="tabular mt-0.5 text-[13px] font-semibold text-ink">{x.value}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="rounded-[10px] border border-line bg-surface p-3">
@@ -877,7 +921,7 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
                   <Badge tone={z.direction === "bullish" ? "up" : "down"}>{z.kind} {z.direction === "bullish" ? "▲" : "▼"}</Badge>
                   <span className="tabular text-muted">{fmtPrice(z.bottom)} – {fmtPrice(z.top)}</span>
                 </span>
-                <span className="hidden text-[10px] text-faint sm:inline">{fmtDateTime(candles[z.index]?.time ?? z.time)}</span>
+                <span className="hidden text-[10px] text-faint sm:inline">{fmtDateTime((candles[z.index]?.time ?? z.time) * 1000)}</span>
               </li>
             ))}
           </ul>
@@ -898,11 +942,64 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
                   <Badge tone={o.direction === "bullish" ? "up" : "down"}>{o.kind} {o.direction === "bullish" ? "▲" : "▼"}</Badge>
                   <span className="tabular text-muted">{fmtPrice(o.bottom)} – {fmtPrice(o.top)}</span>
                 </span>
-                <span className="text-[10px] text-faint">{fmtDateTime(candles[o.index]?.time ?? o.time)}</span>
+                <span className="text-[10px] text-faint">{fmtDateTime((candles[o.index]?.time ?? o.time) * 1000)}</span>
               </li>
             ))}
           </ul>
         )}
+      </div>
+
+      <div className="rounded-[10px] border border-line bg-surface p-3">
+        <p className="text-xs font-semibold text-ink">Previous period levels</p>
+        <div className="mt-2 space-y-1.5 text-[11px]">
+          {(
+            [
+              { key: "day", label: "Previous day", lv: prev.day },
+              { key: "week", label: "Previous week", lv: prev.week },
+              { key: "month", label: "Previous month", lv: prev.month },
+            ] as const
+          ).map(({ key, label, lv }) => (
+            <div key={key} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-faint">{label}</span>
+              {lv ? (
+                <span className="tabular text-muted">
+                  H {fmtPrice(lv.high)} · L {fmtPrice(lv.low)} · EQ {fmtPrice(lv.midpoint)}
+                </span>
+              ) : (
+                <span className="text-faint">needs a completed prior period</span>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-[10px] border border-line bg-surface p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-ink">Sessions & ICT levels</p>
+          {structure.oteZone ? (
+            <Badge tone={structure.oteZone.direction === "bullish" ? "up" : "down"}>
+              OTE {fmtPrice(structure.oteZone.bottom)} – {fmtPrice(structure.oteZone.top)}
+            </Badge>
+          ) : null}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {structure.sessionLevels.length === 0 ? (
+            <span className="text-[11px] text-faint">No completed kill-zone session yet.</span>
+          ) : (
+            structure.sessionLevels.map((s) => (
+              <span key={s.zone} className="tabular rounded-md border border-line bg-surface-2/60 px-2 py-1 text-[10.5px] text-muted">
+                <span className="font-semibold text-ink">{s.label}</span> H {fmtPrice(s.high)} · L {fmtPrice(s.low)}
+              </span>
+            ))
+          )}
+        </div>
+        <div className="mt-2 flex items-center justify-between text-[11px] text-muted">
+          <span>Opening range{latestOr ? ` (${latestOr.dateKey}${latestOr.complete ? "" : ", forming"})` : ""}</span>
+          <span className="tabular">{latestOr ? `${fmtPrice(latestOr.low)} – ${fmtPrice(latestOr.high)}` : "—"}</span>
+        </div>
+        <p className="mt-1.5 text-[10px] leading-relaxed text-faint">
+          Kill zones, sessions and previous periods use {smc.options.sessionTimezone}. Definitions are documented in docs/phase-4-smc-ict.md.
+        </p>
       </div>
 
       <div>
@@ -915,7 +1012,25 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
               <li key={`${e.index}-${e.kind}-${i}`} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px]">
                 <Badge tone={e.direction === "bullish" ? "up" : "down"}>{e.kind} {e.direction === "bullish" ? "▲" : "▼"}</Badge>
                 <span className="tabular text-muted">level {fmtPrice(e.level)} · close {fmtPrice(e.price)}</span>
-                <span className="text-[10px] text-faint">{fmtDateTime(e.time)}</span>
+                <span className="text-[10px] text-faint">{fmtDateTime(e.time * 1000)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div>
+        <p className="mb-1.5 flex items-center justify-between text-xs font-semibold text-ink">
+          Lifecycle event log <span className="font-normal text-faint">showing {Math.min(6, structure.eventLog.length)} of {structure.eventLog.length}</span>
+        </p>
+        {structure.eventLog.length === 0 ? (
+          <p className="text-[11px] text-muted">No lifecycle transitions in the loaded window.</p>
+        ) : (
+          <ul className="space-y-1">
+            {structure.eventLog.slice(-6).reverse().map((entry) => (
+              <li key={entry.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px]">
+                <span className="min-w-0 truncate capitalize text-muted">{entry.label}</span>
+                <span className="tabular shrink-0 text-[10px] text-faint">{fmtDateTime(entry.time * 1000)}</span>
               </li>
             ))}
           </ul>
@@ -1163,7 +1278,8 @@ function AiPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
     null;
   const messages = conv?.messages ?? [];
 
-  const structure = useMemo(() => analyzeStructure(candles, { swingLength: 3 }), [candles]);
+  const smcOptions = useChart((s) => s.smc);
+  const structure = useMemo(() => analyzeStructure(candles, structureOptionsFromSmc(smcOptions, slot.timeframe)), [candles, smcOptions, slot.timeframe]);
   const drawingCount = useChart((s) => (s.drawings[drawingContextKey(slot)] ?? []).filter((d) => !d.hidden).length);
 
   useEffect(() => {

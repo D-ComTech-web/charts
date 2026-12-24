@@ -70,6 +70,7 @@ import { useAlerts } from "@/store/alerts";
 import {
   CHART_TIMEZONES,
   PRICE_PRECISION_OPTIONS,
+  SMC_TIMEZONES,
   useChart,
   type ChartSlot,
   type ChartType,
@@ -1515,36 +1516,229 @@ function MoonIcon() {
 // SMC overlay settings
 // ---------------------------------------------------------------------------
 
+type SmcToggleKey =
+  | "swings"
+  | "labels"
+  | "events"
+  | "internalStructure"
+  | "fvg"
+  | "fvgMidpoint"
+  | "orderBlocks"
+  | "mitigationBlocks"
+  | "supplyDemand"
+  | "liquidityVoids"
+  | "liquidity"
+  | "displacement"
+  | "inducement"
+  | "dealingRange"
+  | "ote"
+  | "killZones"
+  | "openingRanges"
+  | "previousLevels"
+  | "sessionLevels";
+
+const SMC_TOGGLE_GROUPS: Array<{ title: string; items: Array<{ key: SmcToggleKey; label: string; description: string }> }> = [
+  {
+    title: "Structure",
+    items: [
+      { key: "swings", label: "External swing points", description: "Causal confirmed pivots (swing length setting), drawn as HH / HL / LH / LL markers." },
+      { key: "labels", label: "Labels", description: "Text labels and tags across the overlay (swing labels, zone names, level prices)." },
+      { key: "events", label: "BOS & CHoCH", description: "Close-based Break of Structure and Change of Character against confirmed external swings." },
+      { key: "internalStructure", label: "Internal structure", description: "Minor swings and internal BOS / CHoCH from the internal swing length setting." },
+    ],
+  },
+  {
+    title: "Zones & imbalances",
+    items: [
+      { key: "fvg", label: "Fair value gaps", description: "Active and partially mitigated three-candle imbalances, including inverse FVGs after a close-through." },
+      { key: "fvgMidpoint", label: "FVG midpoint (consequent encroachment)", description: "50% level of each drawn gap — the level price often reacts to on rebalance." },
+      { key: "orderBlocks", label: "Order blocks & breakers", description: "Last opposing candle before a break plus failed blocks that flip into breakers (with retest counts)." },
+      { key: "mitigationBlocks", label: "Mitigation block tags", description: "Tag mitigated order blocks that subsequently produced a break in their own direction." },
+      { key: "supplyDemand", label: "Supply & demand zones", description: "Opposing candle before a displacement candle, independent of a structural break." },
+      { key: "liquidityVoids", label: "Liquidity voids", description: "Gaps whose height is at least the void ATR multiple — large displacement imbalances." },
+      { key: "liquidity", label: "Liquidity pools & sweeps", description: "Buy-side / sell-side swing liquidity, equal-high/low clusters and recent wick sweeps." },
+    ],
+  },
+  {
+    title: "ICT concepts",
+    items: [
+      { key: "displacement", label: "Displacement candles", description: "Candles whose body is at least the displacement ATR multiple of the prior ATR(14)." },
+      { key: "inducement", label: "Inducement", description: "Minor internal liquidity swept before price reaches an order block." },
+      { key: "dealingRange", label: "Dealing range (premium / discount)", description: "Shaded premium and discount zones around equilibrium for the lookback dealing range." },
+      { key: "ote", label: "OTE zone", description: "62–79% optimal trade entry band of the dealing range in the direction of the last external break." },
+    ],
+  },
+  {
+    title: "Sessions & previous periods",
+    items: [
+      { key: "killZones", label: "Kill zones", description: "Asia, London, NY AM and NY PM session bands with session highs and lows." },
+      { key: "openingRanges", label: "Opening ranges", description: "High/low of the first bars of each session day (window configured below)." },
+      { key: "previousLevels", label: "Previous day / week / month levels", description: "PDH/PDL, PWH/PWL and PMH/PML projected across the current period." },
+      { key: "sessionLevels", label: "Previous session highs / lows", description: "Last completed kill-zone session high and low for each session." },
+    ],
+  },
+];
+
 function SmcModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const smc = useChart((s) => s.smc);
   const update = useChart((s) => s.updateSmc);
-  const items: Array<{ key: keyof typeof smc; label: string; description: string }> = [
-    { key: "swings", label: "Swing points", description: "Causal confirmed pivots (fractal swing length 3), drawn as HH / HL / LH / LL markers." },
-    { key: "labels", label: "Swing labels", description: "Text labels next to swing markers, including EQH / EQL for equal highs and lows." },
-    { key: "events", label: "BOS & CHoCH", description: "Close-based Break of Structure and Change of Character against confirmed swing levels." },
-    { key: "fvg", label: "Fair value gaps", description: "Unmitigated three-candle imbalances, including inverse FVGs after a close-through." },
-    { key: "orderBlocks", label: "Order blocks & breakers", description: "Last opposing candle before a displacement break, plus failed blocks that become breakers." },
-    { key: "liquidity", label: "Liquidity pools & sweeps", description: "Unswept swing/EQH/EQL liquidity and recent wick sweeps marked on the chart." },
-    { key: "dealingRange", label: "Dealing range (premium / discount)", description: "Shaded premium and discount zones around equilibrium for the active dealing range." },
-  ];
+  const reset = useChart((s) => s.resetSmc);
+  const theme = usePreferences((s) => s.theme);
+  const pal = getChartPalette(theme);
+
+  const setOption = (key: keyof typeof smc.options, value: number | string) => update({ options: { ...smc.options, [key]: value } });
+  const toggleTimeframe = (tf: Timeframe) => {
+    const next = smc.timeframes.includes(tf) ? smc.timeframes.filter((t) => t !== tf) : [...smc.timeframes, tf];
+    update({ timeframes: next });
+  };
+
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="Smart-money structure overlays"
-      subtitle="Deterministic, causal calculations from the loaded candles — no AI involved. Toggles apply to every chart slot and persist in this browser."
+      subtitle="Deterministic, causal calculations from the loaded candles — no AI involved. Settings apply to every chart slot and persist in this browser."
       size="lg"
     >
-      <div className="space-y-3.5">
-        {items.map((item) => (
-          <Toggle key={item.key} checked={Boolean(smc[item.key])} onChange={(v) => update({ [item.key]: v })} label={item.label} description={item.description} />
+      <div className="space-y-5">
+        {SMC_TOGGLE_GROUPS.map((group) => (
+          <section key={group.title} className="space-y-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">{group.title}</p>
+            {group.items.map((item) => (
+              <Toggle key={item.key} checked={Boolean(smc[item.key])} onChange={(v) => update({ [item.key]: v })} label={item.label} description={item.description} />
+            ))}
+          </section>
         ))}
-        <div className="rounded-[10px] border border-line bg-surface-2/60 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
-          Structure is computed independently for each chart slot. The same engine feeds the Scanner, Intelligence page and AI context. Swing detection needs at least
-          swingLength bars after a pivot, and events only count on candle closes — historical zones can still be revisited, so treat overlays as context rather than signals.
+
+        <section className="space-y-3 border-t border-line pt-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Detection options</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <SmcNumberField label="External swing length" hint="Bars on each side of a confirmed external pivot." value={smc.options.swingLength} min={1} max={50} step={1} onCommit={(v) => setOption("swingLength", v)} />
+            <SmcNumberField label="Internal swing length" hint="Shorter pivot length for internal structure." value={smc.options.internalSwingLength} min={1} max={25} step={1} onCommit={(v) => setOption("internalSwingLength", v)} />
+            <SmcNumberField label="Equal high/low tolerance (%)" hint="Relative price difference that still counts as equal." value={smc.options.equalTolerancePct} min={0} max={5} step={0.05} onCommit={(v) => setOption("equalTolerancePct", v)} />
+            <SmcNumberField label="Dealing range lookback (bars)" hint="Window used for premium / discount and OTE." value={smc.options.rangeLookback} min={5} max={1000} step={10} onCommit={(v) => setOption("rangeLookback", v)} />
+            <SmcNumberField label="Displacement (× ATR 14)" hint="Minimum candle body relative to the prior ATR(14)." value={smc.options.displacementAtr} min={0.2} max={10} step={0.1} onCommit={(v) => setOption("displacementAtr", v)} />
+            <SmcNumberField label="Liquidity void (× ATR 14)" hint="Minimum gap height relative to the prior ATR(14)." value={smc.options.voidAtrMultiple} min={0.5} max={20} step={0.25} onCommit={(v) => setOption("voidAtrMultiple", v)} />
+            <SmcNumberField label="Opening range (minutes)" hint="Window from the session day open; bars longer than the window are skipped." value={smc.options.openingRangeMinutes} min={5} max={240} step={5} onCommit={(v) => setOption("openingRangeMinutes", v)} />
+            <SmcNumberField label="Historical depth (bars)" hint="Only draw entities formed within the last N bars. 0 = all loaded bars." value={smc.options.historicalDepth} min={0} max={5000} step={25} onCommit={(v) => setOption("historicalDepth", v)} />
+          </div>
+          <Field label="Session timezone" hint="Used for kill zones, sessions, opening ranges and previous-period boundaries.">
+            <Select value={smc.options.sessionTimezone} onChange={(e) => setOption("sessionTimezone", e.target.value)}>
+              {SMC_TIMEZONES.map((z) => (
+                <option key={z.value} value={z.value}>{z.label}</option>
+              ))}
+            </Select>
+          </Field>
+        </section>
+
+        <section className="space-y-3 border-t border-line pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Timeframe filter</p>
+            <button
+              type="button"
+              onClick={() => update({ timeframes: [] })}
+              disabled={smc.timeframes.length === 0}
+              className="focus-ring rounded-md border border-line px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-default disabled:opacity-50"
+            >
+              All timeframes
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Timeframes where structure overlays are shown">
+            {TIMEFRAMES.map((tf) => {
+              const active = smc.timeframes.length === 0 || smc.timeframes.includes(tf.id);
+              return (
+                <button
+                  key={tf.id}
+                  type="button"
+                  aria-pressed={smc.timeframes.includes(tf.id)}
+                  onClick={() => toggleTimeframe(tf.id)}
+                  className={cls(
+                    "focus-ring rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                    active ? "border-accent/50 bg-accent/10 text-ink" : "border-line bg-surface text-faint hover:text-ink",
+                  )}
+                >
+                  {tf.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] leading-relaxed text-muted">
+            {smc.timeframes.length === 0
+              ? "Overlays show on every timeframe. Selecting one or more timeframes limits overlays and the structure dock panel to those charts."
+              : `Overlays are limited to: ${smc.timeframes.join(", ")}. Charts on other timeframes hide the overlay and the structure dock shows a filter notice.`}
+          </p>
+        </section>
+
+        <section className="space-y-3 border-t border-line pt-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Colours</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <ThemeColorField label="Bullish zones & structure" value={smc.colors.bullish} fallback={pal.up} onChange={(v) => update({ colors: { ...smc.colors, bullish: v } })} />
+            <ThemeColorField label="Bearish zones & structure" value={smc.colors.bearish} fallback={pal.down} onChange={(v) => update({ colors: { ...smc.colors, bearish: v } })} />
+            <ThemeColorField label="Liquidity & warn accents" value={smc.colors.zone} fallback={pal.warn} onChange={(v) => update({ colors: { ...smc.colors, zone: v } })} />
+            <ThemeColorField label="Neutral levels" value={smc.colors.neutral} fallback={pal.muted} onChange={(v) => update({ colors: { ...smc.colors, neutral: v } })} />
+          </div>
+        </section>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-line bg-surface-2/60 px-3 py-2.5">
+          <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted">
+            Structure is computed independently for each chart slot by the same engine that feeds the Scanner, Intelligence page, alerts and AI context. Pivots confirm
+            swingLength bars later and breaks only count on candle closes — treat overlays as context, not signals.
+          </p>
+          <Button variant="secondary" size="sm" onClick={reset}>Reset structure settings</Button>
         </div>
       </div>
     </Modal>
+  );
+}
+
+function SmcNumberField({
+  label,
+  hint,
+  value,
+  min,
+  max,
+  step,
+  onCommit,
+}: {
+  label: string;
+  hint?: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  function commit() {
+    const n = Number(draft);
+    if (draft.trim() === "" || !Number.isFinite(n)) {
+      setDraft(String(value));
+      return;
+    }
+    const clamped = Math.min(max, Math.max(min, n));
+    setDraft(String(clamped));
+    if (clamped !== value) onCommit(clamped);
+  }
+  return (
+    <Field label={label} hint={hint}>
+      <Input
+        type="number"
+        inputMode="decimal"
+        min={min}
+        max={max}
+        step={step}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+        }}
+      />
+    </Field>
   );
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_APPEARANCE, DEFAULT_SMC, useChart, type Appearance, type ChartIndicator, type ChartSlot, type DrawingMap, type LayoutCount, type SavedLayout, type SmcSettings } from "@/store/chart";
+import { DEFAULT_APPEARANCE, normalizeSmcSettings, useChart, type Appearance, type ChartIndicator, type ChartSlot, type DrawingMap, type LayoutCount, type SavedLayout, type SmcSettings } from "@/store/chart";
 import { usePreferences, type ThemeMode } from "@/store/preferences";
 import { useWatchlist, type Watchlist } from "@/store/watchlist";
 import { useJournal } from "@/store/journal";
@@ -160,9 +160,11 @@ export function validateBackup(raw: unknown): { ok: true; backup: VantickBackup 
     activeSlot: Math.min(layout - 1, Math.max(0, Number(chartRaw.activeSlot) || 0)),
     indicators: indicators.length > 0 ? indicators : [],
     appearance: { ...DEFAULT_APPEARANCE, ...(isObj(chartRaw.appearance) ? (chartRaw.appearance as Partial<Appearance>) : {}) },
-    smc: { ...DEFAULT_SMC, ...(isObj(chartRaw.smc) ? (chartRaw.smc as Partial<SmcSettings>) : {}) },
+    smc: normalizeSmcSettings(isObj(chartRaw.smc) ? (chartRaw.smc as Partial<SmcSettings>) : {}),
     drawings,
-    savedLayouts: arr<SavedLayout>(chartRaw.savedLayouts).filter((l) => isObj(l) && typeof l.id === "string" && isObj(l.config)),
+    savedLayouts: arr<SavedLayout>(chartRaw.savedLayouts)
+      .filter((l) => isObj(l) && typeof l.id === "string" && isObj(l.config))
+      .map((l) => ({ ...l, config: { ...l.config, smc: normalizeSmcSettings(l.config.smc) } })),
   };
 
   const backup: VantickBackup = {
@@ -226,7 +228,7 @@ export function applyBackup(backup: VantickBackup): void {
     activeSlot: c.activeSlot,
     indicators: c.indicators,
     appearance: { ...DEFAULT_APPEARANCE, ...c.appearance },
-    smc: { ...DEFAULT_SMC, ...c.smc },
+    smc: normalizeSmcSettings(c.smc),
     drawings: c.drawings,
     drawingUpdatedAt,
     savedLayouts: c.savedLayouts,

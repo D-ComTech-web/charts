@@ -12,7 +12,8 @@ import {
   type IndicatorPreset,
 } from "@/lib/chart/indicator-model";
 import { clamp, uid } from "@/lib/format";
-import type { ProviderId, Timeframe } from "@/lib/types";
+import { DEFAULT_STRUCTURE_OPTIONS, isValidSessionTimezone, type StructureOptions } from "@/lib/structure";
+import { isTimeframe, type ProviderId, type Timeframe } from "@/lib/types";
 import {
   CURSOR_TOOLS,
   DEFAULT_FAVORITE_TOOLS,
@@ -129,7 +130,28 @@ export interface Appearance {
   scaleBottom: number;
 }
 
+export interface SmcEngineOptions {
+  swingLength: number;
+  internalSwingLength: number;
+  equalTolerancePct: number;
+  rangeLookback: number;
+  displacementAtr: number;
+  voidAtrMultiple: number;
+  openingRangeMinutes: number;
+  sessionTimezone: string;
+  historicalDepth: number;
+}
+
+export interface SmcColors {
+  /** Empty string follows the active theme colour. */
+  bullish: string;
+  bearish: string;
+  zone: string;
+  neutral: string;
+}
+
 export interface SmcSettings {
+  /** Visibility toggles (existing seven plus Phase 4 additions). */
   swings: boolean;
   labels: boolean;
   events: boolean;
@@ -137,6 +159,22 @@ export interface SmcSettings {
   orderBlocks: boolean;
   liquidity: boolean;
   dealingRange: boolean;
+  internalStructure: boolean;
+  fvgMidpoint: boolean;
+  liquidityVoids: boolean;
+  supplyDemand: boolean;
+  mitigationBlocks: boolean;
+  inducement: boolean;
+  displacement: boolean;
+  killZones: boolean;
+  openingRanges: boolean;
+  previousLevels: boolean;
+  sessionLevels: boolean;
+  ote: boolean;
+  colors: SmcColors;
+  options: SmcEngineOptions;
+  /** Timeframes where structure overlays draw (empty = every timeframe). */
+  timeframes: Timeframe[];
 }
 
 export interface ChartConfig {
@@ -210,6 +248,15 @@ export function normalizeAppearance(input: Partial<Appearance> | undefined): App
   return merged;
 }
 
+export const DEFAULT_SMC_COLORS: SmcColors = {
+  bullish: "",
+  bearish: "",
+  zone: "",
+  neutral: "",
+};
+
+export const DEFAULT_SMC_OPTIONS: SmcEngineOptions = { ...DEFAULT_STRUCTURE_OPTIONS };
+
 export const DEFAULT_SMC: SmcSettings = {
   swings: false,
   labels: false,
@@ -218,7 +265,107 @@ export const DEFAULT_SMC: SmcSettings = {
   orderBlocks: false,
   liquidity: false,
   dealingRange: false,
+  internalStructure: false,
+  fvgMidpoint: false,
+  liquidityVoids: false,
+  supplyDemand: false,
+  mitigationBlocks: false,
+  inducement: false,
+  displacement: false,
+  killZones: false,
+  openingRanges: false,
+  previousLevels: false,
+  sessionLevels: false,
+  ote: false,
+  colors: { ...DEFAULT_SMC_COLORS },
+  options: { ...DEFAULT_SMC_OPTIONS },
+  timeframes: [],
 };
+
+/**
+ * Merge persisted or imported SMC settings with defaults so the legacy seven-toggle
+ * shape (Phase 3 and earlier) keeps its values while new controls receive defaults.
+ */
+export function normalizeSmcSettings(input: unknown): SmcSettings {
+  const raw = input && typeof input === "object" ? (input as Partial<SmcSettings> & Record<string, unknown>) : {};
+  const rawColors = raw.colors && typeof raw.colors === "object" ? (raw.colors as Partial<SmcColors>) : {};
+  const rawOptions = raw.options && typeof raw.options === "object" ? (raw.options as Partial<SmcEngineOptions>) : {};
+  const bool = (key: keyof SmcSettings): boolean => (typeof raw[key] === "boolean" ? (raw[key] as boolean) : Boolean(DEFAULT_SMC[key]));
+  const color = (key: keyof SmcColors): string => (typeof rawColors[key] === "string" ? (rawColors[key] as string).trim() : DEFAULT_SMC_COLORS[key]);
+  const num = (key: keyof SmcEngineOptions, min: number, max: number, round = false): number => {
+    const value = rawOptions[key];
+    const n = typeof value === "number" ? value : Number(value);
+    if (!Number.isFinite(n)) return DEFAULT_SMC_OPTIONS[key] as number;
+    const clamped = Math.min(max, Math.max(min, n));
+    return round ? Math.round(clamped) : clamped;
+  };
+  const tz = rawOptions.sessionTimezone;
+  return {
+    swings: bool("swings"),
+    labels: bool("labels"),
+    events: bool("events"),
+    fvg: bool("fvg"),
+    orderBlocks: bool("orderBlocks"),
+    liquidity: bool("liquidity"),
+    dealingRange: bool("dealingRange"),
+    internalStructure: bool("internalStructure"),
+    fvgMidpoint: bool("fvgMidpoint"),
+    liquidityVoids: bool("liquidityVoids"),
+    supplyDemand: bool("supplyDemand"),
+    mitigationBlocks: bool("mitigationBlocks"),
+    inducement: bool("inducement"),
+    displacement: bool("displacement"),
+    killZones: bool("killZones"),
+    openingRanges: bool("openingRanges"),
+    previousLevels: bool("previousLevels"),
+    sessionLevels: bool("sessionLevels"),
+    ote: bool("ote"),
+    colors: {
+      bullish: color("bullish"),
+      bearish: color("bearish"),
+      zone: color("zone"),
+      neutral: color("neutral"),
+    },
+    options: {
+      swingLength: num("swingLength", 1, 50, true),
+      internalSwingLength: num("internalSwingLength", 1, 25, true),
+      equalTolerancePct: num("equalTolerancePct", 0, 5),
+      rangeLookback: num("rangeLookback", 5, 1000, true),
+      displacementAtr: num("displacementAtr", 0.2, 10),
+      voidAtrMultiple: num("voidAtrMultiple", 0.5, 20),
+      openingRangeMinutes: num("openingRangeMinutes", 5, 240, true),
+      sessionTimezone: isValidSessionTimezone(tz) ? tz : DEFAULT_SMC_OPTIONS.sessionTimezone,
+      historicalDepth: num("historicalDepth", 0, 5000, true),
+    },
+    timeframes: Array.isArray(raw.timeframes) ? raw.timeframes.filter((t): t is Timeframe => isTimeframe(t)) : [],
+  };
+}
+
+export function cloneSmcSettings(smc: SmcSettings): SmcSettings {
+  return {
+    ...smc,
+    colors: { ...smc.colors },
+    options: { ...smc.options },
+    timeframes: [...smc.timeframes],
+  };
+}
+
+/** Translate persisted SMC settings into structure-engine options for one timeframe. */
+export function structureOptionsFromSmc(smc: SmcSettings, timeframe?: Timeframe): StructureOptions {
+  const opts: StructureOptions = { ...smc.options, timeframes: smc.timeframes };
+  if (timeframe) opts.timeframe = timeframe;
+  return opts;
+}
+
+export const SMC_TIMEZONES: { value: string; label: string }[] = [
+  { value: "America/New_York", label: "New York (ICT default)" },
+  { value: "UTC", label: "UTC" },
+  { value: "Europe/London", label: "London" },
+  { value: "Europe/Berlin", label: "Frankfurt" },
+  { value: "Asia/Tokyo", label: "Tokyo" },
+  { value: "Asia/Singapore", label: "Singapore" },
+  { value: "Australia/Sydney", label: "Sydney" },
+];
 
 /** Charts start clean like the SLK reference: no indicators, no volume pane. */
 export const DEFAULT_INDICATORS: ChartIndicator[] = [];
@@ -277,6 +424,7 @@ export interface ChartState {
   updateAppearance: (patch: Partial<Appearance>) => void;
   resetAppearance: () => void;
   updateSmc: (patch: Partial<SmcSettings>) => void;
+  resetSmc: () => void;
   setAutoScale: (on: boolean) => void;
   setPriceScaleLocked: (on: boolean) => void;
   setPaneStretch: (key: string, factors: number[]) => void;
@@ -320,7 +468,7 @@ function snapshotConfig(state: Pick<ChartState, "layout" | "slots" | "activeSlot
     activeSlot: state.activeSlot,
     indicators: state.indicators.map((i) => cloneChartIndicator(i)),
     appearance: { ...state.appearance },
-    smc: { ...state.smc },
+    smc: cloneSmcSettings(state.smc),
   };
 }
 
@@ -353,7 +501,7 @@ export const useChart = create<ChartState>()(
       indicatorPresets: [],
       customScripts: [],
       appearance: { ...DEFAULT_APPEARANCE },
-      smc: { ...DEFAULT_SMC },
+      smc: normalizeSmcSettings(DEFAULT_SMC),
       activeTool: "pointer",
       magnet: false,
       keepDrawing: false,
@@ -507,7 +655,8 @@ export const useChart = create<ChartState>()(
         }),
       updateAppearance: (patch) => set({ appearance: normalizeAppearance({ ...get().appearance, ...patch }) }),
       resetAppearance: () => set({ appearance: { ...DEFAULT_APPEARANCE } }),
-      updateSmc: (patch) => set({ smc: { ...get().smc, ...patch } }),
+      updateSmc: (patch) => set({ smc: normalizeSmcSettings({ ...get().smc, ...patch }) }),
+      resetSmc: () => set({ smc: normalizeSmcSettings(DEFAULT_SMC) }),
       setAutoScale: (on) => set({ autoScale: on }),
       setPriceScaleLocked: (on) => set({ priceScaleLocked: on }),
       setPaneStretch: (key, factors) =>
@@ -730,7 +879,7 @@ export const useChart = create<ChartState>()(
           activeSlot: clampActive(cfg.layout, cfg.activeSlot),
           indicators: normalizeChartIndicators(cfg.indicators).filter((i) => scriptExistsFor(i)),
           appearance: normalizeAppearance(cfg.appearance),
-          smc: { ...DEFAULT_SMC, ...cfg.smc },
+          smc: normalizeSmcSettings(cfg.smc),
         });
       },
       deleteLayout: (id) => set({ savedLayouts: get().savedLayouts.filter((l) => l.id !== id) }),
@@ -749,7 +898,7 @@ export const useChart = create<ChartState>()(
     },
     {
       name: "vantick.chart.v1",
-      version: 5,
+      version: 6,
       migrate: (persisted, version) => {
         let state = (persisted ?? {}) as Partial<ChartState>;
         if (version < 2) {
@@ -812,6 +961,21 @@ export const useChart = create<ChartState>()(
             indicators: normalizeChartIndicators(state.indicators),
             indicatorPresets: presets,
             customScripts: scripts,
+          };
+        }
+        if (version < 6) {
+          // v6: explicit SMC lifecycle engine — expanded overlay toggles, colours,
+          // detection options and timeframe filter. Legacy seven-toggle objects keep
+          // their values; saved layouts are normalised the same way.
+          const layouts = Array.isArray(state.savedLayouts)
+            ? (state.savedLayouts as SavedLayout[]).map((l) =>
+                l && l.config ? { ...l, config: { ...l.config, smc: normalizeSmcSettings(l.config.smc) } } : l,
+              )
+            : [];
+          state = {
+            ...state,
+            smc: normalizeSmcSettings(state.smc),
+            savedLayouts: layouts,
           };
         }
         return state as ChartState;

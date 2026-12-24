@@ -56,6 +56,7 @@ import { analyzeStructure, type StructureResult } from "@/lib/structure";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { providerInfo, timeframeLabel, type Candle } from "@/lib/types";
 import {
+  structureOptionsFromSmc,
   useChart,
   type ChartSlot,
   type ChartType,
@@ -78,6 +79,7 @@ import {
 import { getChartPalette, defaultDrawingColor, withAlpha, type ChartPalette } from "./palette";
 import { renderDrawingShape, type PxPoint } from "./drawing-shapes";
 import { VolumeProfileOverlay } from "./volume-profile-overlay";
+import { SmcOverlay } from "./smc-overlay";
 import { applyChartOptions, applyMainSeriesOptions, buildChartOptions, mainSeriesOptions } from "./chart-options";
 
 // Lightweight Charts v5 series APIs are generic over series type; this component manages
@@ -247,7 +249,10 @@ export function PriceChart({
     editorInputRef.current?.select();
   }, [editorOpenId]);
 
-  const structure = useMemo<StructureResult>(() => analyzeStructure(candles, { swingLength: 3 }), [candles]);
+  const structure = useMemo<StructureResult>(
+    () => analyzeStructure(candles, structureOptionsFromSmc(smc, slot.timeframe)),
+    [candles, smc, slot.timeframe],
+  );
   const structureRef = useRef(structure);
   structureRef.current = structure;
 
@@ -1595,7 +1600,6 @@ export function PriceChart({
               settings={smc}
               xOfTime={(t) => xOfTime(geom, t)}
               yOfPrice={(p) => yOfPrice(geom, p)}
-              nearest={(t) => nearestIndex(candles, t)}
             />
 
             {volumeProfileOverlays}
@@ -1845,212 +1849,4 @@ export function PriceChart({
       ) : null}
     </div>
   );
-}
-
-// ---------------------------------------------------------------------------
-// Deterministic SMC overlay
-// ---------------------------------------------------------------------------
-
-function SmcOverlay({
-  structure,
-  candles,
-  geom,
-  palette: pal,
-  settings,
-  xOfTime,
-  yOfPrice,
-  nearest,
-}: {
-  structure: StructureResult;
-  candles: Candle[];
-  geom: { W: number; H: number };
-  palette: ChartPalette;
-  settings: { swings: boolean; labels: boolean; events: boolean; fvg: boolean; orderBlocks: boolean; liquidity: boolean; dealingRange: boolean };
-  xOfTime: (time: number) => number | null;
-  yOfPrice: (price: number) => number | null;
-  nearest: (time: number) => number;
-}) {
-  const { W, H } = geom;
-  const nodes: ReactNode[] = [];
-
-  // Dealing range (premium / equilibrium / discount)
-  if (settings.dealingRange && Number.isFinite(structure.dealingRange.high) && Number.isFinite(structure.dealingRange.low)) {
-    const yH = yOfPrice(structure.dealingRange.high);
-    const yL = yOfPrice(structure.dealingRange.low);
-    const yE = yOfPrice(structure.dealingRange.equilibrium);
-    if (yH !== null && yL !== null && Math.abs(yL - yH) > 4) {
-      const top = Math.min(yH, yL);
-      const bot = Math.max(yH, yL);
-      const eq = yE ?? (top + bot) / 2;
-      nodes.push(
-        <g key="dr" style={{ pointerEvents: "none" }}>
-          <rect x={0} y={top} width={W} height={Math.max(0, eq - top)} fill={withAlpha(pal.down, 0.045)} />
-          <rect x={0} y={eq} width={W} height={Math.max(0, bot - eq)} fill={withAlpha(pal.up, 0.045)} />
-          <line x1={0} y1={top} x2={W} y2={top} stroke={withAlpha(pal.down, 0.5)} strokeWidth={1} strokeDasharray="6 4" />
-          <line x1={0} y1={bot} x2={W} y2={bot} stroke={withAlpha(pal.up, 0.5)} strokeWidth={1} strokeDasharray="6 4" />
-          <line x1={0} y1={eq} x2={W} y2={eq} stroke={withAlpha(pal.muted, 0.45)} strokeWidth={1} strokeDasharray="2 4" />
-          <text x={W - 6} y={top + 11} textAnchor="end" fontSize={9} fontWeight={700} fill={withAlpha(pal.down, 0.9)} style={{ pointerEvents: "none" }}>PREMIUM</text>
-          <text x={W - 6} y={bot - 4} textAnchor="end" fontSize={9} fontWeight={700} fill={withAlpha(pal.up, 0.9)} style={{ pointerEvents: "none" }}>DISCOUNT</text>
-          <text x={W - 6} y={eq - 3} textAnchor="end" fontSize={8.5} fontWeight={600} fill={withAlpha(pal.muted, 0.9)} style={{ pointerEvents: "none" }}>EQ {fmtPrice(structure.dealingRange.equilibrium)}</text>
-        </g>,
-      );
-    }
-  }
-
-  // Fair value gaps (active only, most recent last)
-  if (settings.fvg) {
-    const active = structure.fvgs.filter((z) => !z.mitigated).slice(-6);
-    active.forEach((z, i) => {
-      const x0 = xOfTime(candles[z.index]?.time ?? z.time);
-      const yT = yOfPrice(z.top);
-      const yB = yOfPrice(z.bottom);
-      if (x0 === null || yT === null || yB === null) return;
-      const x = Math.max(-2, x0);
-      const w = W - x;
-      if (w < 6) return;
-      const bull = z.direction === "bullish";
-      const col = bull ? pal.up : pal.down;
-      const top = Math.min(yT, yB);
-      const h = Math.abs(yB - yT);
-      if (Math.max(top, top + h) < 0 || Math.min(top, top + h) > H) return;
-      nodes.push(
-        <g key={`fvg-${i}`} style={{ pointerEvents: "none" }}>
-          <rect x={x} y={top} width={w} height={h} fill={withAlpha(col, 0.085)} stroke={withAlpha(col, 0.34)} strokeWidth={0.8} strokeDasharray={z.kind === "iFVG" ? "3 3" : undefined} />
-          {w > 74 ? (
-            <text x={x + 4} y={top + 10} fontSize={8.5} fontWeight={700} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-              {z.kind === "iFVG" ? "iFVG" : "FVG"} {bull ? "▲" : "▼"}
-            </text>
-          ) : null}
-        </g>,
-      );
-    });
-  }
-
-  // Order blocks / breakers (active)
-  if (settings.orderBlocks) {
-    const active = structure.orderBlocks.filter((o) => !o.mitigated).slice(-5);
-    active.forEach((o, i) => {
-      const x0 = xOfTime(candles[o.index]?.time ?? o.time);
-      const yT = yOfPrice(o.top);
-      const yB = yOfPrice(o.bottom);
-      if (x0 === null || yT === null || yB === null) return;
-      const x = Math.max(-2, x0);
-      const w = W - x;
-      if (w < 6) return;
-      const bull = o.direction === "bullish";
-      const col = o.kind === "Breaker" ? pal.warn : bull ? pal.up : pal.down;
-      const top = Math.min(yT, yB);
-      const h = Math.abs(yB - yT);
-      if (Math.max(top, top + h) < 0 || Math.min(top, top + h) > H) return;
-      nodes.push(
-        <g key={`ob-${i}`} style={{ pointerEvents: "none" }}>
-          <rect x={x} y={top} width={w} height={h} fill={withAlpha(col, 0.06)} stroke={withAlpha(col, 0.42)} strokeWidth={0.9} />
-          {w > 86 ? (
-            <text x={x + 4} y={top + h - 4} fontSize={8.5} fontWeight={700} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-              {o.kind === "Breaker" ? "BREAKER" : "OB"} {bull ? "▲" : "▼"}
-            </text>
-          ) : null}
-        </g>,
-      );
-    });
-  }
-
-  // Liquidity pools (unswept) + recent wick sweeps
-  if (settings.liquidity) {
-    const pools = structure.liquidity.slice(-10);
-    pools.forEach((p, i) => {
-      const y = yOfPrice(p.price);
-      const x0 = xOfTime(candles[p.time]?.time ?? p.time);
-      if (y === null || x0 === null || y < -4 || y > H + 4) return;
-      const isHigh = p.kind === "equal_highs" || p.kind === "swing_high";
-      const col = p.kind === "equal_highs" || p.kind === "equal_lows" ? pal.warn : isHigh ? pal.muted : pal.muted;
-      if (!p.swept) {
-        const x = Math.max(-2, x0);
-        const short = p.kind === "equal_highs" ? "EQH" : p.kind === "equal_lows" ? "EQL" : isHigh ? "Liq H" : "Liq L";
-        nodes.push(
-          <g key={`liq-${i}`} style={{ pointerEvents: "none" }}>
-            <line x1={x} y1={y} x2={W} y2={y} stroke={withAlpha(col, 0.55)} strokeWidth={0.9} strokeDasharray="2 3" />
-            {W - x > 50 ? (
-              <text x={x + 4} y={isHigh ? y - 3 : y + 10} fontSize={8.5} fontWeight={600} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-                {short} {fmtPrice(p.price)}
-              </text>
-            ) : null}
-          </g>,
-        );
-      } else if (p.sweptTime !== null && p.sweptIndex !== null && p.sweptBy === "wick" && p.sweptIndex >= Math.max(0, candles.length - 12)) {
-        const xs = xOfTime(candles[p.sweptIndex]?.time ?? p.sweptTime);
-        if (xs === null) return;
-        nodes.push(
-          <g key={`sweep-${i}`} style={{ pointerEvents: "none" }}>
-            <circle cx={xs} cy={y} r={4} fill="none" stroke={withAlpha(pal.warn, 0.9)} strokeWidth={1.2} />
-            <line x1={xs - 3} y1={y - 3} x2={xs + 3} y2={y + 3} stroke={withAlpha(pal.warn, 0.9)} strokeWidth={1.1} />
-            <line x1={xs + 3} y1={y - 3} x2={xs - 3} y2={y + 3} stroke={withAlpha(pal.warn, 0.9)} strokeWidth={1.1} />
-          </g>,
-        );
-      }
-    });
-  }
-
-  // Structure events (BOS / CHoCH)
-  if (settings.events) {
-    const events = structure.events.slice(-6);
-    events.forEach((e, i) => {
-      const y = yOfPrice(e.level);
-      const x1 = xOfTime(candles[Math.max(0, e.index - 14)]?.time ?? e.time);
-      const x2 = xOfTime(e.time);
-      if (y === null || x1 === null || x2 === null || y < -2 || y > H + 2) return;
-      const bull = e.direction === "bullish";
-      const col = e.kind === "CHoCH" ? (bull ? pal.purple : pal.warn) : bull ? pal.up : pal.down;
-      const xa = Math.max(0, Math.min(x1, x2));
-      const xb = Math.min(W, Math.max(x1, x2));
-      nodes.push(
-        <g key={`ev-${i}`} style={{ pointerEvents: "none" }}>
-          <line x1={xa} y1={y} x2={xb} y2={y} stroke={withAlpha(col, 0.9)} strokeWidth={1.2} strokeDasharray={e.kind === "CHoCH" ? "4 3" : undefined} />
-          <circle cx={xb} cy={y} r={2.6} fill={col} />
-          {xb - xa > 18 ? (
-            <text x={Math.min(xb - 6, W - 8)} y={y - 4} textAnchor="end" fontSize={8.8} fontWeight={700} fill={col} style={{ pointerEvents: "none" }}>
-              {e.kind === "CHoCH" ? "CHoCH" : "BOS"} {bull ? "▲" : "▼"}
-            </text>
-          ) : null}
-        </g>,
-      );
-    });
-  }
-
-  // Swing markers + labels (HH / HL / LH / LL / EQH / EQL)
-  if (settings.swings) {
-    const swings = structure.swings.slice(-20);
-    swings.forEach((s, i) => {
-      const x = xOfTime(s.time);
-      const y = yOfPrice(s.price);
-      if (x === null || y === null || x < -8 || x > W + 8 || y < -8 || y > H + 8) return;
-      const isLow = s.kind === "low";
-      const isEq = s.label === "EQH" || s.label === "EQL";
-      const bullLabel = s.label === "HH" || s.label === "HL";
-      const col = isEq ? pal.warn : bullLabel ? pal.up : pal.down;
-      nodes.push(
-        <g key={`sw-${i}`} style={{ pointerEvents: "none" }}>
-          <circle cx={x} cy={y} r={2.6} fill={withAlpha(col, 0.95)} />
-          {settings.labels ? (
-            <text
-              x={x}
-              y={isLow ? y + 13 : y - 7}
-              textAnchor="middle"
-              fontSize={8.8}
-              fontWeight={700}
-              fill={col}
-              stroke={pal.bg}
-              strokeWidth={2.6}
-              paintOrder="stroke"
-              style={{ pointerEvents: "none" }}
-            >
-              {s.label}
-            </text>
-          ) : null}
-        </g>,
-      );
-    });
-  }
-
-  return <g data-smc-layer="true">{nodes}</g>;
 }

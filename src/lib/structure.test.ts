@@ -37,7 +37,29 @@ describe("analyzeStructure", () => {
     expect(empty.trend).toBe("ranging");
     expect(empty.lastEvent).toBeNull();
     expect(empty.dealingRange).toEqual({ high: 0, low: 0, equilibrium: 0, positionPct: 50, zone: "equilibrium" });
-    expect(empty.totals).toEqual({ swings: 0, events: 0, fvgs: 0, inverseFvgs: 0, orderBlocks: 0, breakers: 0, liquidityPools: 0, sweeps: 0 });
+    expect(empty.totals).toEqual({
+      swings: 0,
+      events: 0,
+      fvgs: 0,
+      inverseFvgs: 0,
+      orderBlocks: 0,
+      breakers: 0,
+      liquidityPools: 0,
+      sweeps: 0,
+      internalSwings: 0,
+      internalEvents: 0,
+      mitigationBlocks: 0,
+      supplyDemand: 0,
+      liquidityVoids: 0,
+      displacements: 0,
+      inducements: 0,
+    });
+    expect(empty.internalSwings).toEqual([]);
+    expect(empty.supplyDemand).toEqual([]);
+    expect(empty.eventLog).toEqual([]);
+    expect(empty.oteZone).toBeNull();
+    expect(empty.filtered).toBe(false);
+    expect(empty.previousLevels).toEqual({ day: null, week: null, month: null });
 
     const tiny = analyzeStructure(mk([10, 10.5]));
     expect(tiny.swings).toEqual([]);
