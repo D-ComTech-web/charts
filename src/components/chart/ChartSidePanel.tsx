@@ -812,7 +812,8 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
 // ---------------------------------------------------------------------------
 
 function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
-  const structure = useMemo(() => analyzeStructure(candles, { swingLength: 3 }), [candles]);
+  const smcOptions = useChart((s) => s.smcOptions);
+  const structure = useMemo(() => analyzeStructure(candles, smcOptions), [candles, smcOptions]);
   const snapshot = useMemo(() => {
     if (candles.length === 0) return null;
     return {
@@ -827,8 +828,9 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
   }
 
   const last = candles[candles.length - 1]!;
-  const activeFvgs = structure.fvgs.filter((z) => !z.mitigated);
-  const activeObs = structure.orderBlocks.filter((o) => !o.mitigated);
+  const openFvgs = structure.fvgs.filter((z) => z.state !== "filled");
+  const activeObs = structure.orderBlocks.filter((o) => o.state === "active");
+  const lc = structure.totals;
   const dr = structure.dealingRange;
   const trendTone = structure.trend === "bullish" ? "up" : structure.trend === "bearish" ? "down" : "neutral";
   const trendLabel = structure.trend === "bullish" ? "Bullish" : structure.trend === "bearish" ? "Bearish" : "Ranging";
@@ -889,21 +891,61 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
         </div>
       </div>
 
+      <div className="rounded-[10px] border border-line bg-surface">
+        <div className="flex items-center justify-between border-b border-line px-3 py-2">
+          <p className="text-xs font-semibold text-ink">Lifecycle</p>
+          <span className="text-[10px] text-faint">as of the latest bar</span>
+        </div>
+        <dl className="divide-y divide-line/70 text-[11px]">
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <dt className="font-medium text-muted">Fair value gaps</dt>
+            <dd className="flex flex-wrap items-center justify-end gap-1 text-[10px]">
+              <span className="rounded bg-accent/10 px-1.5 py-0.5 font-semibold text-accent">Fresh {lc.freshFvgs}</span>
+              <span className="rounded bg-warn/10 px-1.5 py-0.5 font-semibold text-warn">Partial {lc.partialFvgs}</span>
+              <span className="rounded bg-surface-2 px-1.5 py-0.5 font-semibold text-muted">Filled {lc.filledFvgs}</span>
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <dt className="font-medium text-muted">Order blocks</dt>
+            <dd className="flex flex-wrap items-center justify-end gap-1 text-[10px]">
+              <span className="rounded bg-accent/10 px-1.5 py-0.5 font-semibold text-accent">Active {lc.activeOrderBlocks}</span>
+              <span className="rounded bg-warn/10 px-1.5 py-0.5 font-semibold text-warn">Tested {lc.mitigatedOrderBlocks}</span>
+              <span className="rounded bg-surface-2 px-1.5 py-0.5 font-semibold text-muted">Invalid {lc.invalidatedOrderBlocks}</span>
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <dt className="font-medium text-muted">Liquidity</dt>
+            <dd className="flex flex-wrap items-center justify-end gap-1 text-[10px]">
+              <span className="rounded bg-accent/10 px-1.5 py-0.5 font-semibold text-accent">Resting {lc.restingLiquidity}</span>
+              <span className="rounded bg-warn/10 px-1.5 py-0.5 font-semibold text-warn">Swept {lc.sweptLiquidity}</span>
+              <span className="rounded bg-surface-2 px-1.5 py-0.5 font-semibold text-muted">Broken {lc.brokenLiquidity}</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+
       <div>
         <p className="mb-1.5 flex items-center justify-between text-xs font-semibold text-ink">
-          Active fair value gaps <span className="font-normal text-faint">{activeFvgs.length}</span>
+          Open fair value gaps <span className="font-normal text-faint">{openFvgs.length}</span>
         </p>
-        {activeFvgs.length === 0 ? (
-          <p className="text-[11px] text-muted">No unmitigated FVG / inverse FVG in the loaded window.</p>
+        {openFvgs.length === 0 ? (
+          <p className="text-[11px] text-muted">No fresh or partially filled FVG / inverse FVG in the loaded window.</p>
         ) : (
           <ul className="space-y-1">
-            {activeFvgs.slice(-4).reverse().map((z) => (
+            {openFvgs.slice(-4).reverse().map((z) => (
               <li key={z.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px]">
-                <span className="flex items-center gap-1.5">
+                <span className="flex min-w-0 items-center gap-1.5">
                   <Badge tone={z.direction === "bullish" ? "up" : "down"}>{z.kind} {z.direction === "bullish" ? "▲" : "▼"}</Badge>
-                  <span className="tabular text-muted">{fmtPrice(z.bottom)} – {fmtPrice(z.top)}</span>
+                  <span className="tabular truncate text-muted">{fmtPrice(z.bottom)} – {fmtPrice(z.top)}</span>
                 </span>
-                <span className="hidden text-[10px] text-faint sm:inline">{fmtDateTime(candles[z.index]?.time ?? z.time)}</span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {z.state === "partially_filled" ? (
+                    <span className="rounded bg-warn/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-warn">{z.fillPct.toFixed(0)}% filled</span>
+                  ) : (
+                    <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-accent">Fresh</span>
+                  )}
+                  <span className="hidden text-[10px] text-faint sm:inline">{fmtDateTime((candles[z.index]?.time ?? z.time) * 1000)}</span>
+                </span>
               </li>
             ))}
           </ul>
@@ -915,16 +957,16 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
           Active order blocks / breakers <span className="font-normal text-faint">{activeObs.length}</span>
         </p>
         {activeObs.length === 0 ? (
-          <p className="text-[11px] text-muted">No unmitigated order blocks in the loaded window.</p>
+          <p className="text-[11px] text-muted">No untested order blocks or breakers in the loaded window.</p>
         ) : (
           <ul className="space-y-1">
             {activeObs.slice(-3).reverse().map((o) => (
               <li key={o.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px]">
-                <span className="flex items-center gap-1.5">
-                  <Badge tone={o.direction === "bullish" ? "up" : "down"}>{o.kind} {o.direction === "bullish" ? "▲" : "▼"}</Badge>
-                  <span className="tabular text-muted">{fmtPrice(o.bottom)} – {fmtPrice(o.top)}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Badge tone={o.kind === "Breaker" ? "warn" : o.direction === "bullish" ? "up" : "down"}>{o.kind} {o.direction === "bullish" ? "▲" : "▼"}</Badge>
+                  <span className="tabular truncate text-muted">{fmtPrice(o.bottom)} – {fmtPrice(o.top)}</span>
                 </span>
-                <span className="text-[10px] text-faint">{fmtDateTime(candles[o.index]?.time ?? o.time)}</span>
+                <span className="hidden shrink-0 text-[10px] text-faint sm:inline">{fmtDateTime((candles[o.index]?.time ?? o.time) * 1000)}</span>
               </li>
             ))}
           </ul>
@@ -940,10 +982,37 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
             {structure.events.slice(-4).reverse().map((e, i) => (
               <li key={`${e.index}-${e.kind}-${i}`} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px]">
                 <Badge tone={e.direction === "bullish" ? "up" : "down"}>{e.kind} {e.direction === "bullish" ? "▲" : "▼"}</Badge>
-                <span className="tabular text-muted">level {fmtPrice(e.level)} · close {fmtPrice(e.price)}</span>
-                <span className="text-[10px] text-faint">{fmtDateTime(e.time)}</span>
+                <span className="tabular truncate text-muted">level {fmtPrice(e.level)} · close {fmtPrice(e.price)}</span>
+                <span className="hidden shrink-0 text-[10px] text-faint sm:inline">{fmtDateTime(e.time * 1000)}</span>
               </li>
             ))}
+          </ul>
+        )}
+      </div>
+
+      <div>
+        <p className="mb-1.5 flex items-center justify-between text-xs font-semibold text-ink">
+          Lifecycle feed <span className="font-normal text-faint">last {Math.min(5, structure.lifecycle.length)}</span>
+        </p>
+        {structure.lifecycle.length === 0 ? (
+          <p className="text-[11px] text-muted">No zone or liquidity transitions in the loaded window.</p>
+        ) : (
+          <ul className="space-y-1">
+            {structure.lifecycle.slice(-5).reverse().map((ev, i) => {
+              const formed = ev.type.endsWith("FORMED");
+              const filled = ev.type === "FVG_FILLED" || ev.type === "LIQUIDITY_BROKEN";
+              const dotClass = filled ? "bg-muted" : formed ? "bg-accent" : "bg-warn";
+              const textClass = filled ? "text-muted" : formed ? "text-accent" : "text-warn";
+              return (
+                <li key={`${ev.type}-${ev.id}-${ev.index}-${i}`} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px]">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className={cls("h-1.5 w-1.5 shrink-0 rounded-full", dotClass)} aria-hidden="true" />
+                    <span className={cls("truncate font-medium", textClass)}>{ev.label}</span>
+                  </span>
+                  <span className="shrink-0 text-[10px] text-faint">{fmtDateTime(ev.time * 1000)}</span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
@@ -966,7 +1035,10 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
           </Link>
         </div>
       </div>
-      <p className="text-[10.5px] leading-relaxed text-faint">Deterministic technical readings from OHLCV. Educational only — not financial advice.</p>
+      <p className="text-[10.5px] leading-relaxed text-faint">
+        Deterministic technical readings from OHLCV · pivot length {smcOptions.swingLength}, EQ tolerance {smcOptions.equalTolerancePct}%, range {smcOptions.rangeLookback} bars.
+        Educational only — not financial advice.
+      </p>
     </div>
   );
 }
@@ -1450,6 +1522,11 @@ export function ChartSidePanel({
   className?: string;
 }) {
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const activeTab = tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    activeTab?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [tab]);
   const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "ai";
   let body: ReactNode;
   if (tab === "watchlist") body = <WatchlistPanel slot={slot} onSelectInstrument={onSelectInstrument} />;
@@ -1468,7 +1545,7 @@ export function ChartSidePanel({
         </button>
       </div>
       {/* Compact panel switcher for overlay mode (below lg, where the right icon rail is hidden) */}
-      <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5 py-1 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Chart panels">
+      <div ref={tabsRef} className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5 py-1 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Chart panels">
         {(Object.keys(TAB_TITLES) as PanelTab[]).map((t) => {
           const Icon = TAB_ICONS[t];
           const active = t === tab;

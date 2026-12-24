@@ -5,6 +5,7 @@ import { persist } from "zustand/middleware";
 import { defaultIndicatorParams, type IndicatorType } from "@/lib/indicators";
 import type { LineStyleKind } from "@/lib/drawing-geometry";
 import { DEFAULT_VOLUME_PROFILE, type VolumeProfileSettings } from "@/lib/volume-profile";
+import { DEFAULT_STRUCTURE_OPTIONS, type StructureOptions } from "@/lib/structure";
 import { uid } from "@/lib/format";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
@@ -224,6 +225,7 @@ export interface ChartState {
   volumeProfile: VolumeProfileSettings;
   appearance: Appearance;
   smc: SmcSettings;
+  smcOptions: Required<StructureOptions>;
   activeTool: DrawingTool;
   magnet: boolean;
   keepDrawing: boolean;
@@ -253,6 +255,7 @@ export interface ChartState {
   updateAppearance: (patch: Partial<Appearance>) => void;
   resetAppearance: () => void;
   updateSmc: (patch: Partial<SmcSettings>) => void;
+  updateSmcOptions: (patch: Partial<StructureOptions>) => void;
 
   setActiveTool: (tool: DrawingTool) => void;
   setMagnet: (on: boolean) => void;
@@ -299,6 +302,7 @@ export const useChart = create<ChartState>()(
       volumeProfile: { ...DEFAULT_VOLUME_PROFILE },
       appearance: { ...DEFAULT_APPEARANCE },
       smc: { ...DEFAULT_SMC },
+      smcOptions: { ...DEFAULT_STRUCTURE_OPTIONS },
       activeTool: "cursor",
       magnet: false,
       keepDrawing: false,
@@ -377,6 +381,13 @@ export const useChart = create<ChartState>()(
       updateAppearance: (patch) => set({ appearance: { ...get().appearance, ...patch } }),
       resetAppearance: () => set({ appearance: { ...DEFAULT_APPEARANCE } }),
       updateSmc: (patch) => set({ smc: { ...get().smc, ...patch } }),
+      updateSmcOptions: (patch) => {
+        const next = { ...get().smcOptions, ...patch };
+        next.swingLength = Math.min(20, Math.max(1, Math.round(next.swingLength)));
+        next.equalTolerancePct = Math.min(2, Math.max(0, Math.round(next.equalTolerancePct * 100) / 100));
+        next.rangeLookback = Math.min(500, Math.max(10, Math.round(next.rangeLookback)));
+        set({ smcOptions: next });
+      },
 
       setActiveTool: (tool) => set({ activeTool: tool }),
       setMagnet: (on) => set({ magnet: on }),
@@ -493,6 +504,7 @@ export const useChart = create<ChartState>()(
         volumeProfile: s.volumeProfile,
         appearance: s.appearance,
         smc: s.smc,
+        smcOptions: s.smcOptions,
         activeTool: s.activeTool,
         magnet: s.magnet,
         keepDrawing: s.keepDrawing,

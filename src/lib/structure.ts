@@ -4,6 +4,8 @@ import type { Candle, Timeframe } from "./types";
  * Deterministic Smart-Money-style market structure engine.
  * Every value is derived from OHLCV bars with causal pivots (a pivot is only
  * confirmed `swingLength` bars after it forms) — nothing here uses an LLM.
+ * Each zone, pool and swing carries explicit lifecycle timestamps so consumers
+ * can render state transitions without recomputing or looking ahead.
  */
 
 export type SwingKind = "high" | "low";
@@ -11,12 +13,19 @@ export type SwingLabel = "HH" | "HL" | "LH" | "LL" | "H" | "L" | "EQH" | "EQL";
 export type StructureEventKind = "BOS" | "CHoCH";
 export type Direction = "bullish" | "bearish";
 
+export type FvgLifecycle = "fresh" | "partially_filled" | "filled";
+export type OrderBlockLifecycle = "active" | "mitigated" | "invalidated";
+export type LiquidityLifecycle = "resting" | "swept" | "broken";
+
 export interface SwingPoint {
   index: number;
   time: number;
   price: number;
   kind: SwingKind;
   label: SwingLabel;
+  /** Index of the first bar on which this pivot was causally confirmed (pivot index + swingLength). */
+  confirmedIndex: number;
+  confirmedTime: number;
 }
 
 export interface StructureEvent {
@@ -26,6 +35,9 @@ export interface StructureEvent {
   time: number;
   price: number;
   level: number;
+  /** Causal swing that defined the broken level, when available. */
+  originIndex: number | null;
+  originTime: number | null;
 }
 
 export interface FvgZone {
@@ -36,8 +48,13 @@ export interface FvgZone {
   bottom: number;
   index: number;
   time: number;
+  /** True from the first wick that touches the zone (kept for compatibility). */
   mitigated: boolean;
   mitigatedIndex: number | null;
+  filledIndex: number | null;
+  /** Deepest penetration of the zone, 0–100. */
+  fillPct: number;
+  state: FvgLifecycle;
 }
 
 export interface OrderBlock {
@@ -50,6 +67,9 @@ export interface OrderBlock {
   time: number;
   mitigated: boolean;
   mitigatedIndex: number | null;
+  /** Bar whose close invalidated the block through its far edge (OB only). */
+  invalidatedIndex: number | null;
+  state: OrderBlockLifecycle;
 }
 
 export interface LiquidityPool {
@@ -62,6 +82,28 @@ export interface LiquidityPool {
   sweptIndex: number | null;
   sweptTime: number | null;
   sweptBy: "wick" | "close" | null;
+  state: LiquidityLifecycle;
+}
+
+export type LifecycleEventType =
+  | "FVG_FORMED"
+  | "IFVG_FORMED"
+  | "FVG_TOUCHED"
+  | "FVG_FILLED"
+  | "OB_FORMED"
+  | "OB_TOUCHED"
+  | "BREAKER_FORMED"
+  | "LIQUIDITY_SWEPT"
+  | "LIQUIDITY_BROKEN";
+
+export interface StructureLifecycleEvent {
+  type: LifecycleEventType;
+  id: string;
+  index: number;
+  time: number;
+  price: number;
+  direction?: Direction;
+  label: string;
 }
 
 export interface DealingRange {
@@ -87,18 +129,38 @@ export interface StructureResult {
   trend: "bullish" | "bearish" | "ranging";
   lastEvent: StructureEvent | null;
   dealingRange: DealingRange;
-  totals: { swings: number; events: number; fvgs: number; inverseFvgs: number; orderBlocks: number; breakers: number; liquidityPools: number; sweeps: number };
+  totals: {
+    swings: number;
+    events: number;
+    fvgs: number;
+    inverseFvgs: number;
+    orderBlocks: number;
+    breakers: number;
+    liquidityPools: number;
+    sweeps: number;
+    freshFvgs: number;
+    partialFvgs: number;
+    filledFvgs: number;
+    activeOrderBlocks: number;
+    mitigatedOrderBlocks: number;
+    invalidatedOrderBlocks: number;
+    restingLiquidity: number;
+    sweptLiquidity: number;
+    brokenLiquidity: number;
+  };
+  /** Chronological lifecycle transitions for zones and liquidity pools that survive the result limits. */
+  lifecycle: StructureLifecycleEvent[];
   options: Required<StructureOptions>;
 }
 
-const DEFAULT_OPTIONS: Required<StructureOptions> = {
+export const DEFAULT_STRUCTURE_OPTIONS: Required<StructureOptions> = {
   swingLength: 3,
   equalTolerancePct: 0.15,
   rangeLookback: 100,
 };
 
 export function analyzeStructure(candles: Candle[], options: StructureOptions = {}): StructureResult {
-  const opts = { ...DEFAULT_OPTIONS, ...options };
+  const opts = { ...DEFAULT_STRUCTURE_OPTIONS, ...options };
   const n = candles.length;
   const L = Math.max(1, Math.round(opts.swingLength));
   const tol = Math.max(0, opts.equalTolerancePct) / 100;
@@ -125,7 +187,15 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
           const diff = c.high - lastHigh;
           label = Math.abs(diff) / lastHigh <= tol ? "EQH" : diff > 0 ? "HH" : "LH";
         }
-        swings.push({ index: i, time: c.time, price: c.high, kind: "high", label });
+        swings.push({
+          index: i,
+          time: c.time,
+          price: c.high,
+          kind: "high",
+          label,
+          confirmedIndex: i + L,
+          confirmedTime: candles[i + L]!.time,
+        });
         lastHigh = c.high;
       }
       if (isLow) {
@@ -134,7 +204,15 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
           const diff = c.low - lastLow;
           label = Math.abs(diff) / lastLow <= tol ? "EQL" : diff > 0 ? "HL" : "LL";
         }
-        swings.push({ index: i, time: c.time, price: c.low, kind: "low", label });
+        swings.push({
+          index: i,
+          time: c.time,
+          price: c.low,
+          kind: "low",
+          label,
+          confirmedIndex: i + L,
+          confirmedTime: candles[i + L]!.time,
+        });
         lastLow = c.low;
       }
     }
@@ -145,37 +223,79 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
   const events: StructureEvent[] = [];
   const confirmAt = new Map<number, SwingPoint[]>();
   for (const s of swings) {
-    const at = s.index + L;
-    if (at >= n) continue; // never confirmed within the data
-    const list = confirmAt.get(at) ?? [];
+    if (s.confirmedIndex >= n) continue; // never confirmed within the data
+    const list = confirmAt.get(s.confirmedIndex) ?? [];
     list.push(s);
-    confirmAt.set(at, list);
+    confirmAt.set(s.confirmedIndex, list);
   }
   let trend: "bullish" | "bearish" | "neutral" = "neutral";
-  let activeHigh: number | null = null;
-  let activeLow: number | null = null;
+  let activeHigh: SwingPoint | null = null;
+  let activeLow: SwingPoint | null = null;
   for (let i = 0; i < n; i++) {
     for (const s of confirmAt.get(i) ?? []) {
-      if (s.kind === "high") activeHigh = s.price;
-      else activeLow = s.price;
+      if (s.kind === "high") activeHigh = s;
+      else activeLow = s;
     }
     const close = candles[i]!.close;
-    if (activeHigh !== null && close > activeHigh) {
+    if (activeHigh !== null && close > activeHigh.price) {
       const direction: Direction = "bullish";
       const kind: StructureEventKind = trend === "bearish" ? "CHoCH" : "BOS";
-      events.push({ kind, direction, index: i, time: candles[i]!.time, price: close, level: activeHigh });
+      events.push({
+        kind,
+        direction,
+        index: i,
+        time: candles[i]!.time,
+        price: close,
+        level: activeHigh.price,
+        originIndex: activeHigh.index,
+        originTime: activeHigh.time,
+      });
       trend = "bullish";
       activeHigh = null;
-    } else if (activeLow !== null && close < activeLow) {
+    } else if (activeLow !== null && close < activeLow.price) {
       const direction: Direction = "bearish";
       const kind: StructureEventKind = trend === "bullish" ? "CHoCH" : "BOS";
-      events.push({ kind, direction, index: i, time: candles[i]!.time, price: close, level: activeLow });
+      events.push({
+        kind,
+        direction,
+        index: i,
+        time: candles[i]!.time,
+        price: close,
+        level: activeLow.price,
+        originIndex: activeLow.index,
+        originTime: activeLow.time,
+      });
       trend = "bearish";
       activeLow = null;
     }
   }
 
   // 3) Fair value gaps and inverse fair value gaps -------------------------
+  const lifecycleRaw: StructureLifecycleEvent[] = [];
+
+  const measureFill = (direction: Direction, top: number, bottom: number, fromIndex: number) => {
+    const span = top - bottom;
+    let mitigatedIndex: number | null = null;
+    let filledIndex: number | null = null;
+    let maxDepth = 0;
+    if (span > 0) {
+      for (let j = fromIndex + 1; j < n; j++) {
+        const c = candles[j]!;
+        const touched = direction === "bullish" ? c.low <= top : c.high >= bottom;
+        if (touched && mitigatedIndex === null) mitigatedIndex = j;
+        const rawDepth = direction === "bullish" ? (top - c.low) / span : (c.high - bottom) / span;
+        if (rawDepth > maxDepth) maxDepth = Math.min(1, rawDepth);
+        if (rawDepth >= 1) {
+          filledIndex = j;
+          break;
+        }
+      }
+    }
+    const fillPct = Math.round(Math.max(0, Math.min(1, maxDepth)) * 1000) / 10;
+    const state: FvgLifecycle = filledIndex !== null ? "filled" : mitigatedIndex !== null ? "partially_filled" : "fresh";
+    return { mitigated: mitigatedIndex !== null, mitigatedIndex, filledIndex, fillPct, state };
+  };
+
   const fvgs: FvgZone[] = [];
   for (let i = 2; i < n; i++) {
     const c0 = candles[i - 2]!;
@@ -193,6 +313,7 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
       top = c0.low;
     }
     if (!direction) continue;
+    const fill = measureFill(direction, top, bottom, i);
     const fvg: FvgZone = {
       id: `fvg-${direction}-${i}`,
       kind: "FVG",
@@ -201,19 +322,40 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
       bottom,
       index: i,
       time: c2.time,
-      mitigated: false,
-      mitigatedIndex: null,
+      ...fill,
     };
-    for (let j = i + 1; j < n; j++) {
-      const c = candles[j]!;
-      const touched = direction === "bullish" ? c.low <= top : c.high >= bottom;
-      if (touched) {
-        fvg.mitigated = true;
-        fvg.mitigatedIndex = j;
-        break;
-      }
-    }
     fvgs.push(fvg);
+    lifecycleRaw.push({
+      type: "FVG_FORMED",
+      id: fvg.id,
+      index: i,
+      time: c2.time,
+      price: direction === "bullish" ? bottom : top,
+      direction,
+      label: `FVG ${direction === "bullish" ? "▲" : "▼"} formed`,
+    });
+    if (fill.mitigatedIndex !== null) {
+      lifecycleRaw.push({
+        type: "FVG_TOUCHED",
+        id: fvg.id,
+        index: fill.mitigatedIndex,
+        time: candles[fill.mitigatedIndex]!.time,
+        price: (top + bottom) / 2,
+        direction,
+        label: `FVG ${direction === "bullish" ? "▲" : "▼"} touched (${fill.fillPct}%)`,
+      });
+    }
+    if (fill.filledIndex !== null) {
+      lifecycleRaw.push({
+        type: "FVG_FILLED",
+        id: fvg.id,
+        index: fill.filledIndex,
+        time: candles[fill.filledIndex]!.time,
+        price: direction === "bullish" ? bottom : top,
+        direction,
+        label: `FVG ${direction === "bullish" ? "▲" : "▼"} filled`,
+      });
+    }
 
     // Inversion: a close through the far side flips the gap's role.
     for (let j = i + 1; j < n; j++) {
@@ -221,6 +363,7 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
       const broken = direction === "bullish" ? c.close < bottom : c.close > top;
       if (!broken) continue;
       const invDirection: Direction = direction === "bullish" ? "bearish" : "bullish";
+      const invFill = measureFill(invDirection, top, bottom, j);
       const inv: FvgZone = {
         id: `ifvg-${invDirection}-${i}-${j}`,
         kind: "iFVG",
@@ -229,19 +372,40 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
         bottom,
         index: j,
         time: c.time,
-        mitigated: false,
-        mitigatedIndex: null,
+        ...invFill,
       };
-      for (let k = j + 1; k < n; k++) {
-        const ck = candles[k]!;
-        const touched = invDirection === "bearish" ? ck.high >= bottom : ck.low <= top;
-        if (touched) {
-          inv.mitigated = true;
-          inv.mitigatedIndex = k;
-          break;
-        }
-      }
       fvgs.push(inv);
+      lifecycleRaw.push({
+        type: "IFVG_FORMED",
+        id: inv.id,
+        index: j,
+        time: c.time,
+        price: invDirection === "bearish" ? bottom : top,
+        direction: invDirection,
+        label: `iFVG ${invDirection === "bullish" ? "▲" : "▼"} formed`,
+      });
+      if (invFill.mitigatedIndex !== null) {
+        lifecycleRaw.push({
+          type: "FVG_TOUCHED",
+          id: inv.id,
+          index: invFill.mitigatedIndex,
+          time: candles[invFill.mitigatedIndex]!.time,
+          price: (top + bottom) / 2,
+          direction: invDirection,
+          label: `iFVG ${invDirection === "bullish" ? "▲" : "▼"} touched (${invFill.fillPct}%)`,
+        });
+      }
+      if (invFill.filledIndex !== null) {
+        lifecycleRaw.push({
+          type: "FVG_FILLED",
+          id: inv.id,
+          index: invFill.filledIndex,
+          time: candles[invFill.filledIndex]!.time,
+          price: invDirection === "bullish" ? bottom : top,
+          direction: invDirection,
+          label: `iFVG ${invDirection === "bullish" ? "▲" : "▼"} filled`,
+        });
+      }
       break;
     }
   }
@@ -257,6 +421,29 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
       const id = `ob-${ev.direction}-${j}`;
       if (seenOb.has(id)) break;
       seenOb.add(id);
+
+      let mitigatedIndex: number | null = null;
+      for (let k = ev.index; k < n; k++) {
+        const ck = candles[k]!;
+        const touched = ev.direction === "bullish" ? ck.low <= c.high : ck.high >= c.low;
+        if (touched) {
+          mitigatedIndex = k;
+          break;
+        }
+      }
+      // The touched test above uses the OB candle's own high/low boundary, matching previous behaviour.
+      const touchedBoundary = mitigatedIndex;
+      let invalidatedIndex: number | null = null;
+      let breakerCandidateIndex: number | null = null;
+      for (let k = ev.index + 1; k < n; k++) {
+        const ck = candles[k]!;
+        const broken = ev.direction === "bullish" ? ck.close < c.low : ck.close > c.high;
+        if (!broken) continue;
+        invalidatedIndex = k;
+        breakerCandidateIndex = k;
+        break;
+      }
+      const obState: OrderBlockLifecycle = invalidatedIndex !== null ? "invalidated" : touchedBoundary !== null ? "mitigated" : "active";
       const ob: OrderBlock = {
         id,
         kind: "OB",
@@ -265,47 +452,69 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
         bottom: c.low,
         index: j,
         time: c.time,
-        mitigated: false,
-        mitigatedIndex: null,
+        mitigated: touchedBoundary !== null,
+        mitigatedIndex: touchedBoundary,
+        invalidatedIndex,
+        state: obState,
       };
-      for (let k = ev.index; k < n; k++) {
-        const ck = candles[k]!;
-        const touched = ev.direction === "bullish" ? ck.low <= ob.top : ck.high >= ob.bottom;
-        if (touched) {
-          ob.mitigated = true;
-          ob.mitigatedIndex = k;
-          break;
-        }
-      }
       orderBlocks.push(ob);
-      // Breaker: a close through the far edge invalidates the block and flips it.
-      for (let k = ev.index + 1; k < n; k++) {
+      lifecycleRaw.push({
+        type: "OB_FORMED",
+        id: ob.id,
+        index: j,
+        time: c.time,
+        price: (c.high + c.low) / 2,
+        direction: ev.direction,
+        label: `OB ${ev.direction === "bullish" ? "▲" : "▼"} formed`,
+      });
+      if (touchedBoundary !== null) {
+        lifecycleRaw.push({
+          type: "OB_TOUCHED",
+          id: ob.id,
+          index: touchedBoundary,
+          time: candles[touchedBoundary]!.time,
+          price: (c.high + c.low) / 2,
+          direction: ev.direction,
+          label: `OB ${ev.direction === "bullish" ? "▲" : "▼"} tested`,
+        });
+      }
+
+      if (breakerCandidateIndex !== null) {
+        const k = breakerCandidateIndex;
         const ck = candles[k]!;
-        const broken = ev.direction === "bullish" ? ck.close < ob.bottom : ck.close > ob.top;
-        if (!broken) continue;
         const flip: Direction = ev.direction === "bullish" ? "bearish" : "bullish";
+        let breakerMitigatedIndex: number | null = null;
+        for (let m = k + 1; m < n; m++) {
+          const cm = candles[m]!;
+          const touched = flip === "bullish" ? cm.low <= c.high : cm.high >= c.low;
+          if (touched) {
+            breakerMitigatedIndex = m;
+            break;
+          }
+        }
         const breaker: OrderBlock = {
           id: `breaker-${flip}-${j}-${k}`,
           kind: "Breaker",
           direction: flip,
-          top: ob.top,
-          bottom: ob.bottom,
+          top: c.high,
+          bottom: c.low,
           index: k,
           time: ck.time,
-          mitigated: false,
-          mitigatedIndex: null,
+          mitigated: breakerMitigatedIndex !== null,
+          mitigatedIndex: breakerMitigatedIndex,
+          invalidatedIndex: null,
+          state: breakerMitigatedIndex !== null ? "mitigated" : "active",
         };
-        for (let m = k + 1; m < n; m++) {
-          const cm = candles[m]!;
-          const touched = flip === "bullish" ? cm.low <= breaker.top : cm.high >= breaker.bottom;
-          if (touched) {
-            breaker.mitigated = true;
-            breaker.mitigatedIndex = m;
-            break;
-          }
-        }
         orderBlocks.push(breaker);
-        break;
+        lifecycleRaw.push({
+          type: "BREAKER_FORMED",
+          id: breaker.id,
+          index: k,
+          time: ck.time,
+          price: (c.high + c.low) / 2,
+          direction: flip,
+          label: `Breaker ${flip === "bullish" ? "▲" : "▼"} formed`,
+        });
       }
       break;
     }
@@ -316,18 +525,18 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
   const highs = swings.filter((s) => s.kind === "high");
   const lows = swings.filter((s) => s.kind === "low");
 
-  function sweepOf(index: number, price: number, kind: "high" | "low"): Pick<LiquidityPool, "swept" | "sweptIndex" | "sweptTime" | "sweptBy"> {
+  function sweepOf(index: number, price: number, kind: "high" | "low"): Pick<LiquidityPool, "swept" | "sweptIndex" | "sweptTime" | "sweptBy" | "state"> {
     for (let j = index + 1; j < n; j++) {
       const c = candles[j]!;
       if (kind === "high") {
-        if (c.high > price && c.close < price) return { swept: true, sweptIndex: j, sweptTime: c.time, sweptBy: "wick" };
-        if (c.close > price) return { swept: true, sweptIndex: j, sweptTime: c.time, sweptBy: "close" };
+        if (c.high > price && c.close < price) return { swept: true, sweptIndex: j, sweptTime: c.time, sweptBy: "wick", state: "swept" };
+        if (c.close > price) return { swept: true, sweptIndex: j, sweptTime: c.time, sweptBy: "close", state: "broken" };
       } else {
-        if (c.low < price && c.close > price) return { swept: true, sweptIndex: j, sweptTime: c.time, sweptBy: "wick" };
-        if (c.close < price) return { swept: true, sweptIndex: j, sweptTime: c.time, sweptBy: "close" };
+        if (c.low < price && c.close > price) return { swept: true, sweptIndex: j, sweptTime: c.time, sweptBy: "wick", state: "swept" };
+        if (c.close < price) return { swept: true, sweptIndex: j, sweptTime: c.time, sweptBy: "close", state: "broken" };
       }
     }
-    return { swept: false, sweptIndex: null, sweptTime: null, sweptBy: null };
+    return { swept: false, sweptIndex: null, sweptTime: null, sweptBy: null, state: "resting" };
   }
 
   // Equal highs
@@ -376,12 +585,30 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
     zone,
   };
 
-  const trendOut: StructureResult["trend"] =
-    events.length === 0 ? "ranging" : events[events.length - 1]!.direction === "bullish" ? "bullish" : "bearish";
+  const trendOut: StructureResult["trend"] = events.length === 0 ? "ranging" : events[events.length - 1]!.direction === "bullish" ? "bullish" : "bearish";
 
   const fvgsSorted = fvgs.slice().sort((a, b) => a.index - b.index).slice(-60);
   const obsSorted = orderBlocks.slice().sort((a, b) => a.index - b.index).slice(-40);
   const liquiditySorted = liquidity.sort((a, b) => a.index - b.index).slice(-40);
+
+  // Lifecycle for liquidity pools + final filtering to entities kept in the result.
+  for (const pool of liquiditySorted) {
+    if (!pool.swept || pool.sweptIndex === null || pool.sweptTime === null) continue;
+    const isHigh = pool.kind === "equal_highs" || pool.kind === "swing_high";
+    const dir: Direction = isHigh ? "bearish" : "bullish";
+    const short = pool.kind === "equal_highs" ? "EQH" : pool.kind === "equal_lows" ? "EQL" : isHigh ? "Liq H" : "Liq L";
+    lifecycleRaw.push({
+      type: pool.sweptBy === "close" ? "LIQUIDITY_BROKEN" : "LIQUIDITY_SWEPT",
+      id: pool.id,
+      index: pool.sweptIndex,
+      time: pool.sweptTime,
+      price: pool.price,
+      direction: dir,
+      label: pool.sweptBy === "close" ? `${short} broken (close)` : `${short} swept (wick)`,
+    });
+  }
+  const keptIds = new Set<string>([...fvgsSorted.map((z) => z.id), ...obsSorted.map((o) => o.id), ...liquiditySorted.map((l) => l.id)]);
+  const lifecycle = lifecycleRaw.filter((e) => keptIds.has(e.id)).sort((a, b) => a.index - b.index);
 
   return {
     swings: swings.slice(-100),
@@ -401,7 +628,17 @@ export function analyzeStructure(candles: Candle[], options: StructureOptions = 
       breakers: orderBlocks.filter((o) => o.kind === "Breaker").length,
       liquidityPools: liquidity.length,
       sweeps: liquidity.filter((l) => l.sweptBy === "wick").length,
+      freshFvgs: fvgs.filter((z) => z.state === "fresh").length,
+      partialFvgs: fvgs.filter((z) => z.state === "partially_filled").length,
+      filledFvgs: fvgs.filter((z) => z.state === "filled").length,
+      activeOrderBlocks: orderBlocks.filter((o) => o.state === "active").length,
+      mitigatedOrderBlocks: orderBlocks.filter((o) => o.state === "mitigated").length,
+      invalidatedOrderBlocks: orderBlocks.filter((o) => o.state === "invalidated").length,
+      restingLiquidity: liquidity.filter((l) => l.state === "resting").length,
+      sweptLiquidity: liquidity.filter((l) => l.state === "swept").length,
+      brokenLiquidity: liquidity.filter((l) => l.state === "broken").length,
     },
+    lifecycle,
     options: opts,
   };
 }
@@ -421,6 +658,17 @@ export function structureSummary(result: StructureResult) {
     activeOrderBlocks: activeObs.length,
     recentSweeps: sweeps.slice(-3).map((l) => ({ kind: l.kind, price: l.price, time: l.sweptTime })),
     counts: result.totals,
+    lifecycle: {
+      freshFvgs: result.totals.freshFvgs,
+      partialFvgs: result.totals.partialFvgs,
+      filledFvgs: result.totals.filledFvgs,
+      restingLiquidity: result.totals.restingLiquidity,
+      sweptLiquidity: result.totals.sweptLiquidity,
+      brokenLiquidity: result.totals.brokenLiquidity,
+      activeObs: result.totals.activeOrderBlocks,
+      mitigatedObs: result.totals.mitigatedOrderBlocks,
+      invalidatedObs: result.totals.invalidatedOrderBlocks,
+    },
   };
 }
 

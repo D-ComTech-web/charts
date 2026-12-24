@@ -76,6 +76,7 @@ import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/ch
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { Button, Field, Input, Modal, Select, Toggle } from "@/components/ui";
+import { DEFAULT_STRUCTURE_OPTIONS } from "@/lib/structure";
 import { takeChartSnapshot } from "@/lib/client/chart-registry";
 import { useCandles, useQuotes } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
@@ -1020,6 +1021,19 @@ export function ChartPageClient() {
           >
             {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
           </button>
+          <button
+            type="button"
+            title={panelOpen ? "Hide side panel" : "Show side panel"}
+            aria-label={panelOpen ? "Hide side panel" : "Show side panel"}
+            aria-pressed={panelOpen}
+            onClick={() => setPanelOpen((v) => !v)}
+            className={cls(
+              "focus-ring hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink md:flex lg:hidden",
+              panelOpen && "bg-surface-2 text-ink",
+            )}
+          >
+            <PanelRight size={17} />
+          </button>
         </div>
 
         <span className="mx-1 hidden h-5 w-px shrink-0 bg-line lg:block" />
@@ -1615,30 +1629,116 @@ function MoonIcon() {
 function SmcModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const smc = useChart((s) => s.smc);
   const update = useChart((s) => s.updateSmc);
+  const smcOptions = useChart((s) => s.smcOptions);
+  const updateSmcOptions = useChart((s) => s.updateSmcOptions);
   const items: Array<{ key: keyof typeof smc; label: string; description: string }> = [
-    { key: "swings", label: "Swing points", description: "Causal confirmed pivots (fractal swing length 3), drawn as HH / HL / LH / LL markers." },
-    { key: "labels", label: "Swing labels", description: "Text labels next to swing markers, including EQH / EQL for equal highs and lows." },
-    { key: "events", label: "BOS & CHoCH", description: "Close-based Break of Structure and Change of Character against confirmed swing levels." },
-    { key: "fvg", label: "Fair value gaps", description: "Unmitigated three-candle imbalances, including inverse FVGs after a close-through." },
-    { key: "orderBlocks", label: "Order blocks & breakers", description: "Last opposing candle before a displacement break, plus failed blocks that become breakers." },
-    { key: "liquidity", label: "Liquidity pools & sweeps", description: "Unswept swing/EQH/EQL liquidity and recent wick sweeps marked on the chart." },
-    { key: "dealingRange", label: "Dealing range (premium / discount)", description: "Shaded premium and discount zones around equilibrium for the active dealing range." },
+    { key: "swings", label: "Swing points", description: "Confirmed pivots marked at the pivot high/low (HH / HL / LH / LL)." },
+    { key: "labels", label: "Swing labels", description: "Text labels beside pivots, including EQH / EQL for equal highs and lows." },
+    { key: "events", label: "BOS & CHoCH", description: "Close-based Break of Structure / Change of Character with the origin swing level and break marker." },
+    { key: "fvg", label: "Fair value gaps", description: "Fresh and partially filled 3-candle imbalances, including inverse FVGs. Fill % is shown as the zone fills." },
+    { key: "orderBlocks", label: "Order blocks & breakers", description: "Active (untested) order blocks; failed blocks flip to breakers on a close through the far edge." },
+    { key: "liquidity", label: "Liquidity pools & sweeps", description: "Resting EQH / EQL and swing liquidity, with recent wick sweeps marked by an ×." },
+    { key: "dealingRange", label: "Dealing range (premium / discount)", description: "Shaded premium and discount zones with equilibrium for the active dealing range." },
   ];
+  const resetOptions = () => updateSmcOptions({ ...DEFAULT_STRUCTURE_OPTIONS });
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="Smart-money structure overlays"
-      subtitle="Deterministic, causal calculations from the loaded candles — no AI involved. Toggles apply to every chart slot and persist in this browser."
+      subtitle="Deterministic, causal calculations from the loaded candles — no AI involved. Settings apply to every chart slot and persist in this browser."
       size="lg"
+      footer={
+        <>
+          <div className="flex-1" />
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </>
+      }
     >
-      <div className="space-y-3.5">
-        {items.map((item) => (
-          <Toggle key={item.key} checked={Boolean(smc[item.key])} onChange={(v) => update({ [item.key]: v })} label={item.label} description={item.description} />
-        ))}
+      <div className="space-y-4">
+        <section className="rounded-[10px] border border-line bg-surface">
+          <div className="flex items-center justify-between border-b border-line px-3 py-2">
+            <p className="text-xs font-semibold text-ink">Chart overlays</p>
+            <span className="text-[10.5px] text-faint">
+              {Object.values(smc).filter(Boolean).length} of {Object.keys(smc).length} active
+            </span>
+          </div>
+          <div className="space-y-3.5 px-3 py-3">
+            {items.map((item) => (
+              <Toggle key={item.key} checked={Boolean(smc[item.key])} onChange={(v) => update({ [item.key]: v })} label={item.label} description={item.description} />
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-[10px] border border-line bg-surface">
+          <div className="flex items-center justify-between border-b border-line px-3 py-2">
+            <p className="text-xs font-semibold text-ink">Detection settings</p>
+            <button
+              type="button"
+              onClick={resetOptions}
+              className="focus-ring inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+            >
+              <RotateCcw size={11} /> Reset
+            </button>
+          </div>
+          <div className="grid gap-3 px-3 py-3 sm:grid-cols-3">
+            <Field label="Swing length" hint="Bars each side to confirm a pivot.">
+              <Input
+                type="number"
+                min={1}
+                max={20}
+                step={1}
+                value={smcOptions.swingLength}
+                aria-label="Swing length"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateSmcOptions({ swingLength: v });
+                }}
+                className="h-8 text-xs"
+              />
+            </Field>
+            <Field label="Equal tolerance %" hint="Distance for EQH / EQL.">
+              <Input
+                type="number"
+                min={0}
+                max={2}
+                step={0.05}
+                value={smcOptions.equalTolerancePct}
+                aria-label="Equal high/low tolerance percent"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateSmcOptions({ equalTolerancePct: v });
+                }}
+                className="h-8 text-xs"
+              />
+            </Field>
+            <Field label="Range lookback" hint="Bars in the dealing range.">
+              <Input
+                type="number"
+                min={10}
+                max={500}
+                step={10}
+                value={smcOptions.rangeLookback}
+                aria-label="Dealing range lookback bars"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateSmcOptions({ rangeLookback: v });
+                }}
+                className="h-8 text-xs"
+              />
+            </Field>
+          </div>
+          <p className="border-t border-line px-3 py-2 text-[10.5px] leading-relaxed text-muted">
+            Changes recalculate the overlay and the Structure panel immediately. Larger swing length means fewer, more significant pivots.
+          </p>
+        </section>
+
         <div className="rounded-[10px] border border-line bg-surface-2/60 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
-          Structure is computed independently for each chart slot. The same engine feeds the Scanner, Intelligence page and AI context. Swing detection needs at least
-          swingLength bars after a pivot, and events only count on candle closes — historical zones can still be revisited, so treat overlays as context rather than signals.
+          Each zone carries a causal lifecycle: FVG fresh → partial fill % → filled, order block active → tested → invalidated / breaker, liquidity resting → wick
+          sweep → broken on close. Swing pivots are only confirmed after the swing length elapses, and BOS / CHoCH count only on candle closes — overlays are context,
+          not signals.
         </div>
       </div>
     </Modal>
