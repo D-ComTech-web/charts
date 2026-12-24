@@ -61,6 +61,23 @@ export function formatChartClock(epochMs: number, opts: TimeDisplayOptions): str
   return formatChartTime(Math.floor(epochMs / 1000), { ...opts, seconds: true });
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** SLK-style data-window date: "Thu, 24 Dec '26". */
+export function formatDataWindowDate(epochSec: number, opts: TimeDisplayOptions): string {
+  const p = parts(epochSec, opts.timeZone);
+  const d = new Date(epochSec * 1000);
+  const weekday = WEEKDAYS[opts.timeZone === "utc" ? d.getUTCDay() : d.getDay()] ?? "";
+  const yy = String(p.year).slice(-2);
+  return `${weekday}, ${pad(p.day)} ${MONTHS[p.month]} '${yy}`;
+}
+
+/** SLK-style data-window time: "8:00 AM UTC" or "08:00 Local". */
+export function formatDataWindowTime(epochSec: number, opts: TimeDisplayOptions): string {
+  const zone = opts.timeZone === "utc" ? "UTC" : "Local";
+  return `${formatChartTime(epochSec, opts)} ${zone}`;
+}
+
 export interface SessionBreak {
   /** Timestamp of the first candle in the new session. */
   time: number;

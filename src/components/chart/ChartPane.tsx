@@ -15,6 +15,8 @@ export interface ChartPaneProps {
   onSelectDrawing: (id: string | null) => void;
   replayIndex?: number;
   activeRing?: boolean;
+  onOpenObjects?: () => void;
+  onOpenChartSettings?: () => void;
 }
 
 /**
@@ -30,6 +32,8 @@ export function ChartPane({
   onSelectDrawing,
   replayIndex = 0,
   activeRing = true,
+  onOpenObjects,
+  onOpenChartSettings,
 }: ChartPaneProps) {
   const quotesPollMs = usePreferences((s) => s.quotesPollMs);
   const query = useCandles(slot, quotesPollMs);
@@ -56,6 +60,8 @@ export function ChartPane({
         loading={loading}
         error={error}
         onRetry={() => void query.refetch()}
+        onOpenObjects={onOpenObjects}
+        onOpenChartSettings={onOpenChartSettings}
       />
     </div>
   );

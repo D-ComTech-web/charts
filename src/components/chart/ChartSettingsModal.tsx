@@ -73,7 +73,7 @@ function usePopoverDismiss(open: boolean, onClose: () => void) {
   return ref;
 }
 
-function ColorButton({
+export function ColorButton({
   label,
   value,
   fallback,
@@ -782,7 +782,7 @@ export function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; o
                 {widthOptions()}
               </SlkSelectRow>
               <p className="pt-0.5 text-[10.5px] leading-relaxed text-faint">
-                Dotted Bid/Ask price lines sit on the main chart with price-scale labels. Live updates require the Binance feed.
+                Bid/Ask price lines sit on the main chart with price-scale labels. Live updates require the Binance feed.
               </p>
             </SlkSection>
             <SlkSection title="Time scale">

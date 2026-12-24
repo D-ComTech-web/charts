@@ -22,14 +22,17 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import Link from "next/link";
-import { Minus, Plus, RotateCcw } from "lucide-react";
+import { Copy, Layers, Minus, Plus, RotateCcw, Settings2 } from "lucide-react";
 import { BrandMark } from "@/components/brand";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
 import { registerChartSnapshot } from "@/lib/client/chart-registry";
+import { toast } from "@/lib/client/toast";
 import { useLiveMarket } from "@/lib/client/use-live-market";
 import { mergeLiveTick } from "@/lib/live";
 import { BarCloseTimer, BookQuote, UtcClock } from "./LiveStatus";
+import { DrawingSelectionToolbar } from "./DrawingSelectionToolbar";
+import { DrawingSettingsModal } from "./ObjectTreeDock";
 import { cls, fmtPrice } from "@/lib/format";
 import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
 import { computeIndicatorReadouts } from "@/lib/indicator-readouts";
@@ -94,6 +97,8 @@ export interface PriceChartProps {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  onOpenObjects?: () => void;
+  onOpenChartSettings?: () => void;
 }
 
 const EMPTY_DRAWINGS: Drawing[] = [];
@@ -250,6 +255,8 @@ export function PriceChart({
   loading = false,
   error = null,
   onRetry,
+  onOpenObjects,
+  onOpenChartSettings,
 }: PriceChartProps) {
   const theme = usePreferences((s) => s.theme);
   const appearance = useChart((s) => s.appearance);
@@ -299,6 +306,9 @@ export function PriceChart({
   const [overlaySize, setOverlaySize] = useState({ w: 0, h: 0 });
   const [tick, setTick] = useState(0);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; price: number | null } | null>(null);
+  const ctxMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Creation / drag state
   const [draft, setDraft] = useState<{ tool: DrawingKind; points: DrawingPoint[] } | null>(null);
@@ -968,13 +978,39 @@ export function PriceChart({
     setInlineEdit(null);
   }, [slotKey]);
 
+  useEffect(() => {
+    if (!selectedDrawingId) setDrawingSettingsOpen(false);
+  }, [selectedDrawingId, slotKey]);
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (ctxMenuRef.current && !ctxMenuRef.current.contains(e.target as Node)) setCtxMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCtxMenu(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [ctxMenu]);
+
   // Keyboard: Escape cancels, Delete removes selected unlocked drawing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (e.altKey && e.key.toLowerCase() === "r" && !typing && isActive) {
+        e.preventDefault();
+        resetChartView();
+        return;
+      }
       if (e.key === "Escape") {
         if (typing) return;
+        setCtxMenu(null);
         setDraft(null);
         setHoverPoint(null);
         freehandRef.current = null;
@@ -1403,6 +1439,19 @@ export function PriceChart({
       onPointerDownCapture={() => {
         if (!isActive) onActivate();
       }}
+      onContextMenu={(e) => {
+        if ((e.target as HTMLElement).closest("input, textarea, [role='dialog']")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const g = getGeom();
+        const rect = containerRef.current?.getBoundingClientRect();
+        let price: number | null = null;
+        if (g && rect) {
+          const p = g.built.mainSeries.coordinateToPrice(e.clientY - rect.top);
+          if (p !== null && Number.isFinite(Number(p))) price = Number(p);
+        }
+        setCtxMenu({ x: e.clientX, y: e.clientY, price });
+      }}
     >
       <div ref={containerRef} className="absolute inset-0" data-chart-canvas={paneIndex} />
 
@@ -1759,6 +1808,87 @@ export function PriceChart({
       ) : null}
 
       {appearance.showClock ? <UtcClock timeZone={appearance.timeZone} hourFormat={appearance.timeFormat} /> : null}
+
+      {/* Selected drawing floating toolbar — SLK placement above the chart */}
+      {selected && selectedDrawingId && !selected.hidden && isActive && activeTool === "cursor" && !replay ? (
+        <DrawingSelectionToolbar
+          drawing={selected}
+          slotKey={slotKey}
+          pal={pal}
+          onSelectDrawing={onSelectDrawing}
+          onOpenSettings={() => setDrawingSettingsOpen(true)}
+        />
+      ) : null}
+      {drawingSettingsOpen && selected ? (
+        <DrawingSettingsModal slotKey={slotKey} drawingId={selected.id} onClose={() => setDrawingSettingsOpen(false)} />
+      ) : null}
+
+      {ctxMenu ? (
+        <div
+          ref={ctxMenuRef}
+          role="menu"
+          aria-label="Chart context menu"
+          className="fixed z-[85] w-[230px] rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up"
+          style={{
+            left: Math.max(8, Math.min(ctxMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 238)),
+            top: Math.max(8, Math.min(ctxMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 168)),
+          }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              resetChartView();
+              setCtxMenu(null);
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <RotateCcw size={13} className="text-faint" /> Reset chart view
+            <span className="ml-auto text-[10.5px] text-faint">Alt + R</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={ctxMenu.price === null}
+            onClick={() => {
+              const p = ctxMenu.price;
+              if (p === null) return;
+              const raw = p >= 100 ? p.toFixed(2) : p >= 1 ? p.toFixed(4) : p.toFixed(5);
+              void navigator.clipboard?.writeText(raw).then(
+                () => toast("Price copied", { kind: "success", message: `${fmtPrice(p)} copied to clipboard.` }),
+                () => toast("Copy failed", { kind: "error", message: "Clipboard access was blocked by the browser." }),
+              );
+              setCtxMenu(null);
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Copy size={13} className="text-faint" /> Copy price {ctxMenu.price !== null ? fmtPrice(ctxMenu.price) : ""}
+          </button>
+          <div className="my-1 h-px bg-line" aria-hidden="true" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setCtxMenu(null);
+              onOpenObjects?.();
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <Layers size={13} className="text-faint" /> Object tree
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setCtxMenu(null);
+              onOpenChartSettings?.();
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <Settings2 size={13} className="text-faint" /> Settings…
+          </button>
+        </div>
+      ) : null}
 
       {/* Cursor readout when drawing */}
       {activeTool !== "cursor" && activeTool !== "eraser" && isActive && (hoverPoint || draft) ? (

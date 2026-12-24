@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { findSessionBreaks, formatChartClock, formatChartTime, formatCrosshairTime, formatTickMark } from "./chart-format";
+import {
+  findSessionBreaks,
+  formatChartClock,
+  formatChartTime,
+  formatCrosshairTime,
+  formatDataWindowDate,
+  formatDataWindowTime,
+  formatTickMark,
+} from "./chart-format";
 import type { Candle } from "./types";
 
 const base: Candle = { time: Date.UTC(2026, 11, 24, 8, 6, 5) / 1000, open: 1, high: 1, low: 1, close: 1, volume: 1 };
@@ -30,6 +38,13 @@ describe("chart time formatting", () => {
     expect(formatCrosshairTime(base.time, false, opts)).toBe("Dec 24 2026");
     expect(formatChartClock(base.time * 1000, opts)).toBe("08:06:05");
     expect(formatChartClock(base.time * 1000, { timeZone: "utc", hourFormat: "12" })).toBe("8:06:05 AM");
+  });
+
+  it("formats SLK-style data window date and time rows", () => {
+    expect(formatDataWindowDate(base.time, opts)).toBe("Thu, 24 Dec '26");
+    expect(formatDataWindowTime(base.time, opts)).toBe("08:06 UTC");
+    expect(formatDataWindowTime(base.time, { timeZone: "utc", hourFormat: "12" })).toBe("8:06 AM UTC");
+    expect(formatDataWindowTime(base.time, { timeZone: "local", hourFormat: "24" })).toBe("08:06 Local");
   });
 });
 

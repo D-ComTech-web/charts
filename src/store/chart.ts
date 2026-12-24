@@ -390,8 +390,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   bidAskLineLabels: true,
   bidColor: "#089981",
   askColor: "#f23645",
-  bidAskLineWidth: 1,
-  bidAskLineStyle: "dotted",
+  bidAskLineWidth: 2,
+  bidAskLineStyle: "solid",
   sessionBreaks: false,
   sessionBreakColor: null,
   sessionBreakWidth: 1,
@@ -469,6 +469,7 @@ export interface ChartState {
   addDrawing: (key: string, drawing: Omit<Drawing, "id" | "createdAt">) => string;
   updateDrawing: (key: string, id: string, patch: Partial<Drawing>, history?: boolean) => void;
   removeDrawing: (key: string, id: string) => void;
+  reorderDrawing: (key: string, id: string, direction: "front" | "back") => void;
   clearContextDrawings: (key: string) => void;
   patchAllDrawings: (patch: Partial<Pick<Drawing, "locked" | "hidden">>) => void;
   clearAllDrawings: () => void;
@@ -645,6 +646,15 @@ export const useChart = create<ChartState>()(
           drawings: { ...drawings, [key]: list.filter((d) => d.id !== id) },
         });
       },
+      reorderDrawing: (key, id, direction) => {
+        const { drawings, past } = get();
+        const list = drawings[key] ?? [];
+        const target = list.find((d) => d.id === id);
+        if (!target) return;
+        const rest = list.filter((d) => d.id !== id);
+        const next = direction === "front" ? [...rest, target] : [target, ...rest];
+        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: { ...drawings, [key]: next } });
+      },
       clearContextDrawings: (key) => {
         const { drawings, past } = get();
         if ((drawings[key] ?? []).length === 0) return;
@@ -709,22 +719,27 @@ export const useChart = create<ChartState>()(
     }),
     {
       name: "vantick.chart.v1",
-      version: 3,
+      version: 4,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<ChartState>;
         const appearance = { ...DEFAULT_APPEARANCE, ...(state.appearance ?? {}) } as Appearance;
+        // v4: the original phase-7 defaults (1px dotted) were hard to see; promote only untouched legacy defaults.
+        const upgraded: Appearance =
+          version < 4 && appearance.bidAskLineWidth === 1 && appearance.bidAskLineStyle === "dotted"
+            ? { ...appearance, bidAskLineWidth: 2, bidAskLineStyle: "solid" }
+            : appearance;
         if (version < 2) {
           // v2: charts start clean (SLK reference) — drop the legacy default
           // indicators, volume histogram and structure overlays from saved state.
           return {
             ...state,
             indicators: [],
-            appearance: { ...appearance, showVolume: false },
+            appearance: { ...upgraded, showVolume: false },
             smc: { ...DEFAULT_SMC },
           } as ChartState;
         }
-        if (version < 3) {
-          return { ...state, appearance } as ChartState;
+        if (version < 4) {
+          return { ...state, appearance: upgraded } as ChartState;
         }
         return state as ChartState;
       },

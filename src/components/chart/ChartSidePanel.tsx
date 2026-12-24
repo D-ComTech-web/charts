@@ -8,6 +8,7 @@ import {
   BellPlus,
   BellRing,
   Brain,
+  Calculator,
   Check,
   ChevronDown,
   Eye,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
+import { ObjectsDataDock } from "./ObjectTreeDock";
 import { Badge, Button, EmptyState, Field, Input, Select, Toggle } from "@/components/ui";
 import { fetchAiStatus, streamAi } from "@/lib/client/api";
 import { useQuotes } from "@/lib/client/queries";
@@ -38,6 +40,7 @@ import { ALERT_CONDITIONS, alertConditionDef, type AlertConditionType } from "@/
 import { cls, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
 import { INDICATOR_DEFS, indicatorDef, latestIndicatorSnapshot, type IndicatorType } from "@/lib/indicators";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
+import { calculateLotSize, formatLotSize, formatPipSize, pipSizeForAssetClass, unitLabelForSlot, type RiskMode, type StopMode } from "@/lib/lot-size";
 import { analyzeStructure } from "@/lib/structure";
 import type { VolumeProfileMode } from "@/lib/volume-profile";
 import { providerInfo, timeframeLabel, type Candle, type ProviderId } from "@/lib/types";
@@ -47,7 +50,7 @@ import { DRAWING_TOOLS, drawingContextKey, drawingToolMeta, useChart, type Chart
 import { usePreferences } from "@/store/preferences";
 import { useWatchlist } from "@/store/watchlist";
 
-export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "alerts" | "ai";
+export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "alerts" | "ai" | "lots";
 
 const EMPTY: Drawing[] = [];
 
@@ -900,6 +903,196 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
 }
 
 // ---------------------------------------------------------------------------
+// Lot size calculator (SLK right-rail module)
+// ---------------------------------------------------------------------------
+
+function LotSizePanel({ slot }: { slot: ChartSlot }) {
+  const inst = findInstrument(slot.provider, slot.symbol);
+  const assetClass = inst?.assetClass;
+  const display = instrumentLabel(slot.provider, slot.symbol);
+  const pipSize = pipSizeForAssetClass(assetClass);
+  const unit = unitLabelForSlot(assetClass, slot.symbol);
+  const [balance, setBalance] = useState("");
+  const [currency, setCurrency] = useState("USD");
+  const [riskValue, setRiskValue] = useState("1");
+  const [riskMode, setRiskMode] = useState<RiskMode>("percent");
+  const [stopMode, setStopMode] = useState<StopMode>("pips");
+  const [stopValue, setStopValue] = useState("");
+  const [contractSize, setContractSize] = useState("1");
+
+  const result = calculateLotSize({
+    balance: Number(balance),
+    riskValue: Number(riskValue),
+    riskMode,
+    stopValue: Number(stopValue),
+    stopMode,
+    contractSize: Number(contractSize),
+    pipSize,
+  });
+  const hasInputs = balance.trim() !== "" && stopValue.trim() !== "" && riskValue.trim() !== "";
+  const unitButton =
+    "focus-ring h-7 cursor-pointer rounded-[5px] px-2 text-[11px] font-semibold transition-colors";
+
+  return (
+    <div className="space-y-3.5">
+      <div>
+        <p className="text-[11.5px] text-muted">
+          1 pip = {formatPipSize(pipSize)} on {display}
+        </p>
+      </div>
+      <div>
+        <label htmlFor="lot-balance" className="mb-1.5 block text-[12px] font-medium text-ink">
+          Account balance
+        </label>
+        <div className="flex gap-1.5">
+          <div className="min-w-0 flex-1">
+            <Input
+              id="lot-balance"
+              type="text"
+              inputMode="decimal"
+              value={balance}
+              onChange={(e) => setBalance(e.target.value.replace(/[^0-9.]/g, ""))}
+              placeholder="e.g. 5000"
+              aria-label="Account balance"
+              className="h-9 w-full text-[13px]"
+            />
+          </div>
+          <div className="w-[82px] shrink-0">
+            <Select
+              aria-label="Account currency"
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className="h-9 w-full px-2 text-[12px]"
+            >
+              {["USD", "EUR", "GBP", "JPY", "AUD", "CAD"].map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p className="mb-1.5 text-[12px] font-medium text-ink">Risk</p>
+        <div className="flex gap-1.5">
+          <Input
+            type="text"
+            inputMode="decimal"
+            value={riskValue}
+            onChange={(e) => setRiskValue(e.target.value.replace(/[^0-9.]/g, ""))}
+            aria-label="Risk"
+            className="h-9 flex-1 text-[13px]"
+          />
+          <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-line p-0.5" role="group" aria-label="Risk unit">
+            <button
+              type="button"
+              aria-pressed={riskMode === "percent"}
+              onClick={() => setRiskMode("percent")}
+              className={cls(unitButton, riskMode === "percent" ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink")}
+            >
+              %
+            </button>
+            <button
+              type="button"
+              aria-pressed={riskMode === "fixed"}
+              onClick={() => setRiskMode("fixed")}
+              className={cls(unitButton, riskMode === "fixed" ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink")}
+            >
+              {currency}
+            </button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <p className="text-[12px] font-medium text-ink">Stop loss</p>
+          <div className="flex items-center gap-0.5 rounded-lg border border-line p-0.5" role="group" aria-label="Stop loss unit">
+            {(
+              [
+                ["pips", "Pips"],
+                ["prices", "Prices"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={stopMode === mode}
+                onClick={() => setStopMode(mode)}
+                className={cls(unitButton, stopMode === mode ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Input
+          type="text"
+          inputMode="decimal"
+          value={stopValue}
+          onChange={(e) => setStopValue(e.target.value.replace(/[^0-9.]/g, ""))}
+          placeholder={stopMode === "pips" ? "Pips, e.g. 20" : "Price distance, e.g. 500"}
+          aria-label="Stop loss"
+          className="h-9 text-[13px]"
+        />
+      </div>
+      <div>
+        <p className="mb-1.5 text-[12px] font-medium text-ink">Contract size</p>
+        <div className="flex items-center gap-2">
+          <Input
+            type="text"
+            inputMode="decimal"
+            value={contractSize}
+            onChange={(e) => setContractSize(e.target.value.replace(/[^0-9.]/g, ""))}
+            aria-label="Contract size"
+            className="h-9 flex-1 text-[13px]"
+          />
+          <span className="shrink-0 text-[11px] text-muted">{unit} per lot</span>
+        </div>
+        <p className="mt-2 text-[11px] leading-relaxed text-faint">Check this against your broker&apos;s contract specification.</p>
+      </div>
+      <div role="status" aria-live="polite" className="rounded-[10px] border border-line bg-surface-2/70 p-3">
+        {result ? (
+          <>
+            <p className="text-[11px] font-medium text-muted">Position size</p>
+            <p className="tabular mt-0.5 text-[22px] font-semibold leading-tight text-ink">
+              {formatLotSize(result.lotSize)} <span className="text-[12px] font-medium text-muted">lots</span>
+            </p>
+            <dl className="mt-2.5 space-y-1 text-[11.5px]">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted">Risk amount</dt>
+                <dd className="tabular text-ink">
+                  {currency} {result.riskAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted">Stop distance</dt>
+                <dd className="tabular text-ink">
+                  {stopMode === "pips" ? `${stopValue} pips` : fmtPrice(result.stopDistance)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted">Position units</dt>
+                <dd className="tabular text-ink">
+                  {formatLotSize(result.positionUnits)} {unit}
+                </dd>
+              </div>
+            </dl>
+          </>
+        ) : (
+          <p className="text-[12px] leading-relaxed text-muted">
+            {hasInputs ? "Enter valid positive balance, risk, stop loss and contract size." : "Enter your account balance and stop loss to see your lot size."}
+          </p>
+        )}
+      </div>
+      <p className="text-[10.5px] leading-relaxed text-faint">
+        Assumes the instrument quote currency matches the account currency. No FX conversion, leverage or broker fees are applied.
+      </p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Structure panel
 // ---------------------------------------------------------------------------
 
@@ -1581,6 +1774,7 @@ const TAB_TITLES: Record<PanelTab, string> = {
   structure: "Structure",
   alerts: "Alerts",
   ai: "AI analyst",
+  lots: "Lot size",
 };
 
 const TAB_ICONS: Record<PanelTab, LucideIcon> = {
@@ -1590,6 +1784,7 @@ const TAB_ICONS: Record<PanelTab, LucideIcon> = {
   structure: TrendingUp,
   alerts: BellRing,
   ai: Sparkles,
+  lots: Calculator,
 };
 
 export function ChartSidePanel({
@@ -1619,18 +1814,28 @@ export function ChartSidePanel({
     const activeTab = tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     activeTab?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [tab]);
-  const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "ai";
+  const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "ai" || tab === "objects";
   let body: ReactNode;
   if (tab === "watchlist") body = <WatchlistPanel slot={slot} onSelectInstrument={onSelectInstrument} onClose={onClose} />;
-  else if (tab === "objects") body = <ObjectsPanel slotKey={slotKey} selectedDrawingId={selectedDrawingId} onSelectDrawing={onSelectDrawing} />;
+  else if (tab === "objects")
+    body = (
+      <ObjectsDataDock
+        slot={slot}
+        candles={candles}
+        selectedDrawingId={selectedDrawingId}
+        onSelectDrawing={onSelectDrawing}
+        onClose={onClose}
+      />
+    );
   else if (tab === "indicators") body = <IndicatorManager />;
   else if (tab === "structure") body = <StructurePanel slot={slot} candles={candles} />;
   else if (tab === "alerts") body = <AlertsPanel slot={slot} candles={candles} />;
+  else if (tab === "lots") body = <LotSizePanel slot={slot} />;
   else body = <AiPanel slot={slot} candles={candles} />;
 
   return (
     <aside className={cls("flex h-full min-h-0 flex-col overflow-hidden border-l border-line bg-surface", className)} aria-label="Chart side panel">
-      {tab !== "watchlist" ? (
+      {tab !== "watchlist" && tab !== "objects" ? (
         <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
           <p className="truncate text-[13px] font-semibold text-ink">{TAB_TITLES[tab]}</p>
           <button type="button" onClick={onClose} className="focus-ring rounded-md p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close panel">

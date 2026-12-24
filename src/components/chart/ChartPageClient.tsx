@@ -12,6 +12,7 @@ import {
   BellRing,
   BookOpen,
   CalendarRange,
+  Calculator,
   Camera,
   ChartArea,
   ChartCandlestick,
@@ -217,10 +218,11 @@ const GRID_CLASS: Record<LayoutCount, string> = {
 const PANEL_TABS: Array<{ id: PanelTab; label: string; icon: LucideIcon }> = [
   { id: "watchlist", label: "Watchlist", icon: Star },
   { id: "alerts", label: "Alerts", icon: BellRing },
-  { id: "objects", label: "Object tree", icon: Layers },
   { id: "structure", label: "Structure", icon: TrendingUp },
   { id: "indicators", label: "Indicators", icon: SlidersHorizontal },
   { id: "ai", label: "AI analyst", icon: Sparkles },
+  { id: "lots", label: "Lot size", icon: Calculator },
+  { id: "objects", label: "Object tree", icon: Layers },
 ];
 
 const FEED_ALIASES: Record<string, ProviderId> = {
@@ -1324,6 +1326,11 @@ export function ChartPageClient() {
                       }}
                       replayIndex={replayOn && i === activeSlot ? replayIdx : 0}
                       activeRing={layout > 1}
+                      onOpenObjects={() => {
+                        setPanelTab("objects");
+                        setPanelOpen(true);
+                      }}
+                      onOpenChartSettings={() => openModal("appearance")}
                     />
                   </div>
                 );
@@ -1718,7 +1725,7 @@ export function ChartPageClient() {
         ) : null}
 
         {/* Right icon rail (40px) */}
-        <aside className="hidden w-10 shrink-0 flex-col items-center gap-1 border-l border-line bg-surface py-1.5 lg:flex" aria-label="Chart panels">
+        <aside className="hidden w-10 shrink-0 flex-col items-center gap-1 border-l border-line bg-surface py-1.5 md:flex" aria-label="Chart panels">
           {PANEL_TABS.map((t) => {
             const Icon = t.icon;
             const activeTab = panelOpen && panelTab === t.id;
@@ -1726,8 +1733,8 @@ export function ChartPageClient() {
               <button
                 key={t.id}
                 type="button"
-                title={t.label}
-                aria-label={t.label}
+                title={t.id === "objects" ? "Object tree and data window" : t.label}
+                aria-label={t.id === "objects" ? "Object tree and data window" : t.label}
                 aria-pressed={activeTab}
                 onClick={() => togglePanelTab(t.id)}
                 className={cls(
