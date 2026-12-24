@@ -40,7 +40,18 @@ import { fmtPrice, fmtPct, cls } from "@/lib/format";
 import { buildIndicatorReadouts, readoutAt } from "@/lib/chart/readouts";
 import { formatCrosshairTime, sessionMarkers } from "@/lib/chart/time";
 import { chartSourceCandles, isOhlcChartType } from "@/lib/chart/transform";
-import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
+import {
+  computeIndicator,
+  defaultIndicatorParams,
+  indicatorDef,
+  type IndicatorContext,
+  type IndicatorResult,
+  type IndicatorSeries,
+  type IndicatorType,
+} from "@/lib/indicators";
+import { colorWithOpacity, isPlotVisible, normalizeIndicatorStyle, plotColor, type IndicatorLineStyle } from "@/lib/indicator-style";
+import { computeCustomIndicator, parseCustomIndicator, type CustomIndicatorScript } from "@/lib/indicator-dsl";
+import { computeVolumeProfile, resolveVolumeProfileIndices, volumeProfileRangeMode } from "@/lib/chart/volume-profile";
 import { analyzeStructure, type StructureResult } from "@/lib/structure";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { providerInfo, timeframeLabel, type Candle } from "@/lib/types";
@@ -64,8 +75,9 @@ import {
   snapPriceToCandle,
   translateBodyPoints,
 } from "@/lib/chart/drawing-geometry";
-import { getChartPalette, defaultDrawingColor, indicatorColors, withAlpha, type ChartPalette } from "./palette";
+import { getChartPalette, defaultDrawingColor, withAlpha, type ChartPalette } from "./palette";
 import { renderDrawingShape, type PxPoint } from "./drawing-shapes";
+import { VolumeProfileOverlay } from "./volume-profile-overlay";
 import { applyChartOptions, applyMainSeriesOptions, buildChartOptions, mainSeriesOptions } from "./chart-options";
 
 // Lightweight Charts v5 series APIs are generic over series type; this component manages
@@ -73,12 +85,36 @@ import { applyChartOptions, applyMainSeriesOptions, buildChartOptions, mainSerie
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnySeries = ISeriesApi<any, any>;
 
+interface BuiltPlot {
+  key: string;
+  type: "line" | "histogram";
+  series: AnySeries;
+}
+
 interface BuiltIndicator {
   id: string;
   type: IndicatorType;
   params: Record<string, number>;
   colors: string[];
-  series: AnySeries[];
+  plots: BuiltPlot[];
+}
+
+function lwcLineStyle(style: IndicatorLineStyle): LineStyle {
+  if (style === "dashed") return LineStyle.Dashed;
+  if (style === "dotted") return LineStyle.Dotted;
+  return LineStyle.Solid;
+}
+
+function lwcLineWidth(width: number): 1 | 2 | 3 | 4 {
+  return Math.min(4, Math.max(1, Math.round(width))) as 1 | 2 | 3 | 4;
+}
+
+function applySeriesData(plot: BuiltPlot, src: IndicatorSeries): void {
+  const data =
+    src.type === "histogram"
+      ? src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value, color: p.color ?? src.color }))
+      : src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value }));
+  plot.series.setData(data);
 }
 
 interface Built {
@@ -155,6 +191,7 @@ export function PriceChart({
   const appearance = useChart((s) => s.appearance);
   const smc = useChart((s) => s.smc);
   const indicators = useChart((s) => s.indicators);
+  const customScripts = useChart((s) => s.customScripts);
   const activeTool = useChart((s) => s.activeTool);
   const magnet = useChart((s) => s.magnet);
   const allDrawings = useChart((s) => s.drawings);
@@ -277,6 +314,11 @@ export function PriceChart({
     return x === null ? null : Number(x);
   }
 
+  function xOfIndex(geom: NonNullable<ReturnType<typeof getGeom>>, idx: number): number | null {
+    const x = geom.chart.timeScale().logicalToCoordinate(idx as unknown as Logical);
+    return x === null ? null : Number(x);
+  }
+
   function yOfPrice(geom: NonNullable<ReturnType<typeof getGeom>>, price: number): number | null {
     const y = geom.built.mainSeries.priceToCoordinate(price);
     return y === null ? null : Number(y);
@@ -308,7 +350,20 @@ export function PriceChart({
   // in place (options effect below) and never dispose the chart.
   // -------------------------------------------------------------------------
   const chartType = appearance.chartType;
-  const indicatorStructureSig = indicators.map((i) => `${i.id}:${i.type}:${i.visible ? 1 : 0}`).join("|");
+  const indicatorStructureSig = indicators
+    .map((i) => {
+      const def = indicatorDef(i.type);
+      const style = normalizeIndicatorStyle(i.style, def.colors);
+      const script = i.type === "custom" ? customScripts.find((s) => s.id === i.scriptId) : undefined;
+      const plotKeys = i.type === "custom" ? (script ? parseCustomIndicator(script.source)?.plots.map((p) => p.key) ?? [] : []) : def.plots.map((p) => p.key);
+      const hidden = plotKeys.filter((key) => !isPlotVisible(style, key)).join(",");
+      const scriptSig = i.type === "custom" ? `${script?.id ?? i.scriptId ?? ""}:${script?.updatedAt ?? ""}` : "";
+      // Fibonacci levels are drawn as price lines created at build time, so their
+      // parameter/style edits must rebuild to refresh those lines in place.
+      const priceLineSig = i.type === "fibonacci" ? `${JSON.stringify(i.params)}:${JSON.stringify(style)}` : "";
+      return `${i.id}:${i.type}:${i.visible ? 1 : 0}:${style.pane}:${hidden}:${scriptSig}:${priceLineSig}`;
+    })
+    .join("|");
   const paneKey = `${slotKey}|${indicatorStructureSig}`;
   const buildKey = JSON.stringify({ slotKey, chartType, indicatorStructureSig, showVolume: appearance.showVolume, paneIndex });
 
@@ -318,6 +373,8 @@ export function PriceChart({
     const pal = getChartPalette(usePreferences.getState().theme);
     const app = useChart.getState().appearance;
     const inds = useChart.getState().indicators;
+    const scripts = useChart.getState().customScripts;
+    const indicatorContext: IndicatorContext | undefined = info?.assetClass ? { assetClass: info.assetClass } : undefined;
     const view = useChart.getState();
     const seedCandles = candlesRef.current;
     const previous = builtRef.current;
@@ -388,27 +445,36 @@ export function PriceChart({
     // Indicator series + panes
     const builtIndicators: BuiltIndicator[] = [];
     const priceLines: IPriceLine[] = [];
-    const typeCounts = new Map<IndicatorType, number>();
     let nextPane = 1;
 
     for (const ind of inds) {
       if (!ind.visible) continue;
+      // Volume Profile is a price-by-price overlay drawn on the SVG layer (not a line series).
+      if (ind.type === "volumeProfile") continue;
       const def = indicatorDef(ind.type);
       const params = { ...defaultIndicatorParams(ind.type), ...ind.params };
-      const instanceIdx = typeCounts.get(ind.type) ?? 0;
-      typeCounts.set(ind.type, instanceIdx + 1);
-      const defaults = def.colors;
-      const colors = defaults.length > 1 ? defaults.map((_, i) => indicatorColors(ind.type, i, instanceIdx)) : [indicatorColors(ind.type, 0, instanceIdx)];
-      const res = computeIndicator(ind.type, seedCandles, params, colors);
-      if (res.series.length === 0 && res.pane === "overlay") {
+      const style = normalizeIndicatorStyle(ind.style, def.colors);
+      const colors = def.colors.map((fallback, i) => colorWithOpacity(plotColor(style, i, def.colors), style.opacity));
+      let res: IndicatorResult;
+      if (ind.type === "custom") {
+        const script = scripts.find((s) => s.id === ind.scriptId);
+        if (!script) continue;
+        const computation = computeCustomIndicator(script.source, ind.params, seedCandles, colors);
+        if (!computation.ok) continue;
+        res = { pane: computation.parsed.pane, series: computation.series };
+      } else {
+        res = computeIndicator(ind.type, seedCandles, params, colors, indicatorContext);
+      }
+      const visibleSeries = res.series.filter((s) => isPlotVisible(style, s.key));
+      if (visibleSeries.length === 0 && res.pane === "overlay") {
         // Overlay-only indicators such as Fibonacci price levels
         for (const pl of res.priceLines ?? []) {
           priceLines.push(
             mainSeries.createPriceLine({
               price: pl.price,
-              color: pl.color,
-              lineWidth: 1,
-              lineStyle: LineStyle.Dashed,
+              color: colorWithOpacity(pl.color, style.opacity),
+              lineWidth: lwcLineWidth(style.lineWidth),
+              lineStyle: lwcLineStyle(style.lineStyle),
               axisLabelVisible: true,
               title: pl.label,
             }),
@@ -416,13 +482,15 @@ export function PriceChart({
         }
         continue;
       }
+      if (visibleSeries.length === 0) continue;
+      const useOwnPane = style.pane === "own" || (style.pane === "auto" && res.pane === "oscillator");
       let targetPane = 0;
-      if (res.pane === "oscillator") {
+      if (useOwnPane) {
         targetPane = nextPane;
         nextPane += 1;
       }
-      const created: AnySeries[] = [];
-      for (const s of res.series) {
+      const plots: BuiltPlot[] = [];
+      for (const s of visibleSeries) {
         const opts: Record<string, unknown> = {
           color: s.color,
           priceLineVisible: false,
@@ -432,18 +500,20 @@ export function PriceChart({
         if (s.type === "histogram") {
           opts.base = 0;
         } else {
-          opts.lineWidth = s.lineWidth ?? 2;
+          opts.lineWidth = style.lineWidth;
+          opts.lineStyle = lwcLineStyle(style.lineStyle);
         }
         if (s.priceFormat) opts.priceFormat = s.priceFormat;
         const series =
           s.type === "histogram"
             ? (chart.addSeries(HistogramSeries, opts, targetPane) as unknown as AnySeries)
             : (chart.addSeries(LineSeries, opts, targetPane) as unknown as AnySeries);
-        created.push(series);
+        plots.push({ key: s.key, type: s.type, series });
       }
-      if (res.pane === "oscillator" && created[0]) {
+      const firstPlot = plots[0];
+      if (res.pane === "oscillator" && targetPane > 0 && firstPlot) {
         for (const level of res.levels ?? []) {
-          created[0].createPriceLine({
+          firstPlot.series.createPriceLine({
             price: level,
             color: withAlpha(pal.muted, 0.45),
             lineWidth: 1,
@@ -453,7 +523,7 @@ export function PriceChart({
           });
         }
         // Top border / label for the oscillator pane
-        created[0].createPriceLine({
+        firstPlot.series.createPriceLine({
           price: res.levels?.[res.levels.length - 1] ?? 100,
           color: "transparent",
           lineWidth: 1,
@@ -462,7 +532,7 @@ export function PriceChart({
           title: "",
         });
       }
-      builtIndicators.push({ id: ind.id, type: ind.type, params, colors: res.series.map((s) => s.color), series: created });
+      builtIndicators.push({ id: ind.id, type: ind.type, params, colors, plots });
     }
 
     // Distribute panes: restore the user's saved heights for this layout, else
@@ -641,17 +711,28 @@ export function PriceChart({
         })),
       );
     }
+    const indicatorContext: IndicatorContext | undefined = info?.assetClass ? { assetClass: info.assetClass } : undefined;
+    const scripts = useChart.getState().customScripts;
     for (const ind of built.indicatorSeries) {
-      const res = computeIndicator(ind.type, list, ind.params, ind.colors);
-      for (let i = 0; i < ind.series.length; i++) {
-        const src = res.series[i];
-        const target = ind.series[i];
-        if (!src || !target) continue;
-        const data =
-          src.type === "histogram"
-            ? src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value, color: p.color ?? src.color }))
-            : src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value }));
-        target.setData(data);
+      let res: IndicatorResult;
+      if (ind.type === "custom") {
+        const stored = useChart.getState().indicators.find((i) => i.id === ind.id);
+        const script = scripts.find((s) => s.id === stored?.scriptId);
+        if (!stored || !script) continue;
+        const def = indicatorDef(ind.type);
+        const style = normalizeIndicatorStyle(stored.style, def.colors);
+        const colors = def.colors.map((fallback, i) => colorWithOpacity(plotColor(style, i, def.colors), style.opacity));
+        const computation = computeCustomIndicator(script.source, stored.params, list, colors);
+        if (!computation.ok) continue;
+        res = { pane: computation.parsed.pane, series: computation.series };
+        ind.colors = colors;
+      } else {
+        res = computeIndicator(ind.type, list, ind.params, ind.colors, indicatorContext);
+      }
+      for (const plot of ind.plots) {
+        const src = res.series.find((s) => s.key === plot.key);
+        if (!src) continue;
+        applySeriesData(plot, src);
       }
     }
     setTick((v) => v + 1);
@@ -678,30 +759,52 @@ export function PriceChart({
     applyDataRef.current(false);
   }, [candles, slotKey]);
 
-  // Indicator parameter edits only recompute series data — the chart and panes stay intact.
-  const indicatorDataSig = indicators.map((i) => `${i.id}:${i.visible ? 1 : 0}:${JSON.stringify(i.params)}`).join("|");
+  // Indicator parameter/physics edits recompute series in place — the chart and panes stay intact.
+  // Structural style changes (pane assignment, plot visibility) rebuild via indicatorStructureSig.
+  const indicatorDataSig = indicators
+    .map((i) => {
+      const def = indicatorDef(i.type);
+      const style = normalizeIndicatorStyle(i.style, def.colors);
+      const script = i.type === "custom" ? customScripts.find((s) => s.id === i.scriptId) : undefined;
+      return `${i.id}:${i.visible ? 1 : 0}:${JSON.stringify(i.params)}:${JSON.stringify(style.colors)}:${style.lineWidth}:${style.lineStyle}:${style.opacity}:${script?.updatedAt ?? ""}`;
+    })
+    .join("|");
   useEffect(() => {
     const built = builtRef.current;
     if (!built || built.indicatorSeries.length === 0) return;
     const list = candlesRef.current;
     if (list.length === 0) return;
     const current = useChart.getState().indicators;
+    const scripts = useChart.getState().customScripts;
+    const indicatorContext: IndicatorContext | undefined = info?.assetClass ? { assetClass: info.assetClass } : undefined;
     let changed = false;
     for (const ind of built.indicatorSeries) {
       const stored = current.find((i) => i.id === ind.id);
       if (!stored || !stored.visible) continue;
-      const params = { ...defaultIndicatorParams(stored.type), ...stored.params };
-      ind.params = params;
-      const res = computeIndicator(ind.type, list, params, ind.colors);
-      ind.series.forEach((target, idx) => {
-        const src = res.series[idx];
-        if (!src) return;
-        const data =
-          src.type === "histogram"
-            ? src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value, color: p.color ?? src.color }))
-            : src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value }));
-        target.setData(data);
-      });
+      const def = indicatorDef(ind.type);
+      const style = normalizeIndicatorStyle(stored.style, def.colors);
+      const colors = def.colors.map((fallback, i) => colorWithOpacity(plotColor(style, i, def.colors), style.opacity));
+      let res: IndicatorResult;
+      if (stored.type === "custom") {
+        const script = scripts.find((s) => s.id === stored.scriptId);
+        if (!script) continue;
+        const computation = computeCustomIndicator(script.source, stored.params, list, colors);
+        if (!computation.ok) continue;
+        res = { pane: computation.parsed.pane, series: computation.series };
+      } else {
+        const params = { ...defaultIndicatorParams(stored.type), ...stored.params };
+        ind.params = params;
+        res = computeIndicator(stored.type, list, params, colors, indicatorContext);
+      }
+      for (const plot of ind.plots) {
+        const src = res.series.find((s) => s.key === plot.key);
+        if (!src) continue;
+        applySeriesData(plot, src);
+        if (plot.type === "line") {
+          plot.series.applyOptions({ color: src.color, lineWidth: lwcLineWidth(style.lineWidth), lineStyle: lwcLineStyle(style.lineStyle) });
+        }
+      }
+      ind.colors = colors;
       changed = true;
     }
     if (changed) setTick((v) => v + 1);
@@ -1186,8 +1289,33 @@ export function PriceChart({
   const legendPrev = hoverIndex !== null ? candles[hoverIndex - 1] ?? null : candles[candles.length - 2] ?? null;
   const legendChange = legendCandle && legendPrev && legendPrev.close !== 0 ? ((legendCandle.close - legendPrev.close) / legendPrev.close) * 100 : null;
 
+  // Current logical viewport slice — drives visible-range volume profiles. Range
+  // changes bump `tick`, which re-renders and refreshes these values.
+  const visibleLogical = (() => {
+    const built = builtRef.current;
+    if (!built) return null;
+    try {
+      return built.chart.timeScale().getVisibleLogicalRange();
+    } catch {
+      return null;
+    }
+  })();
+  const visibleFrom =
+    candles.length === 0 ? 0 : visibleLogical ? Math.max(0, Math.min(candles.length - 1, Math.floor(visibleLogical.from))) : 0;
+  const visibleTo =
+    candles.length === 0 ? -1 : visibleLogical ? Math.max(0, Math.min(candles.length - 1, Math.ceil(visibleLogical.to))) : candles.length - 1;
+  const assetClass = info?.assetClass;
+
   // Indicator values in the legend follow the hovered bar (or the latest bar).
-  const readoutSeries = useMemo(() => buildIndicatorReadouts(indicators, candles), [indicators, candles]);
+  const readoutSeries = useMemo(
+    () =>
+      buildIndicatorReadouts(indicators, candles, {
+        customScripts,
+        ...(assetClass ? { context: { assetClass } } : {}),
+        visibleRange: { from: visibleFrom, to: visibleTo },
+      }),
+    [indicators, candles, customScripts, assetClass, visibleFrom, visibleTo],
+  );
   const legendReadouts = useMemo(
     () => readoutAt(readoutSeries, hoverIndex ?? candles.length - 1, candles.length),
     [readoutSeries, hoverIndex, candles.length],
@@ -1263,6 +1391,50 @@ export function PriceChart({
 
   const editorDrawing = editor ? drawings.find((d) => d.id === editor.id) ?? null : null;
   const editorAnchor = editor ? pxByDrawing.get(editor.id)?.[0] ?? null : null;
+
+  const volumeProfileOverlays: ReactNode[] = [];
+  if (geom && candles.length > 0) {
+    for (const ind of indicators) {
+      if (!ind.visible || ind.type !== "volumeProfile") continue;
+      const def = indicatorDef(ind.type);
+      const params = { ...defaultIndicatorParams(ind.type), ...ind.params };
+      const style = normalizeIndicatorStyle(ind.style, def.colors);
+      const mode = volumeProfileRangeMode(params.rangeMode);
+      const range = resolveVolumeProfileIndices({
+        mode,
+        startPercent: mode === "anchored" ? (params.anchor ?? 70) : (params.fixedStart ?? 60),
+        endPercent: params.fixedEnd ?? 100,
+        length: candles.length,
+        visibleFrom,
+        visibleTo,
+      });
+      const profile = computeVolumeProfile(candles, {
+        startIndex: range.startIndex,
+        endIndex: range.endIndex,
+        rows: params.rows,
+        valueAreaPercent: params.valueArea,
+      });
+      if (!profile.supported) continue;
+      volumeProfileOverlays.push(
+        <VolumeProfileOverlay
+          key={ind.id}
+          profile={profile}
+          xOfIndex={(idx) => xOfIndex(geom, idx)}
+          yOfPrice={(p) => yOfPrice(geom, p)}
+          colors={{
+            histogram: plotColor(style, 0, def.colors),
+            poc: plotColor(style, 1, def.colors),
+            valueArea: plotColor(style, 2, def.colors),
+          }}
+          opacity={style.opacity}
+          lineWidth={style.lineWidth}
+          lineStyle={style.lineStyle}
+          palette={pal}
+          H={geom.H}
+        />,
+      );
+    }
+  }
 
   return (
     <div
@@ -1341,7 +1513,7 @@ export function PriceChart({
         ) : null}
         {legendReadouts.map((r) => (
           <div key={r.id} data-indicator-readout={r.type} className="tabular flex flex-wrap items-center gap-x-2 gap-y-0 text-[10.5px] leading-4">
-            <span className="font-semibold" style={{ color: r.values[0]?.color ?? pal.accent }}>
+            <span className="font-semibold" style={{ color: r.values[0]?.color ?? (r.error ? pal.warn : pal.accent) }}>
               {r.title}
             </span>
             {r.values.map((v) => (
@@ -1352,6 +1524,11 @@ export function PriceChart({
                 </span>
               </span>
             ))}
+            {r.error ? (
+              <span style={{ color: pal.warn }}>{r.error}</span>
+            ) : r.note ? (
+              <span className="text-muted">{r.note}</span>
+            ) : null}
           </div>
         ))}
       </div>
@@ -1420,6 +1597,8 @@ export function PriceChart({
               yOfPrice={(p) => yOfPrice(geom, p)}
               nearest={(t) => nearestIndex(candles, t)}
             />
+
+            {volumeProfileOverlays}
 
             {drawings.map((d) => {
               if (d.hidden) return null;

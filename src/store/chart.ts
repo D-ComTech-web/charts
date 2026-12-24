@@ -2,7 +2,15 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { defaultIndicatorParams, type IndicatorType } from "@/lib/indicators";
+import { defaultIndicatorParams, indicatorDefaultColors, indicatorDef, type IndicatorType } from "@/lib/indicators";
+import { normalizeIndicatorStyle, type IndicatorStyle } from "@/lib/indicator-style";
+import { validateCustomIndicator, customScriptDefaults, type CustomIndicatorScript } from "@/lib/indicator-dsl";
+import {
+  cloneChartIndicator,
+  normalizeChartIndicators,
+  type ChartIndicator,
+  type IndicatorPreset,
+} from "@/lib/chart/indicator-model";
 import { clamp, uid } from "@/lib/format";
 import type { ProviderId, Timeframe } from "@/lib/types";
 import {
@@ -43,6 +51,7 @@ export {
   supportsText,
 };
 export type { CursorTool, Drawing, DrawingKind, DrawingLineStyle, DrawingMap, DrawingPoint, DrawingStyle, DrawingTemplate, DrawingTool, DrawingToolMeta };
+export type { ChartIndicator, IndicatorPreset, CustomIndicatorScript, IndicatorStyle };
 
 export type ChartType = "candles" | "hollow" | "heikinAshi" | "bars" | "line" | "area" | "baseline" | "renko";
 export type LayoutCount = 1 | 2 | 3 | 4;
@@ -79,13 +88,6 @@ export interface ChartSlot {
   provider: ProviderId;
   symbol: string;
   timeframe: Timeframe;
-}
-
-export interface ChartIndicator {
-  id: string;
-  type: IndicatorType;
-  params: Record<string, number>;
-  visible: boolean;
 }
 
 export interface Appearance {
@@ -228,6 +230,8 @@ export interface ChartState {
   slots: ChartSlot[];
   activeSlot: number;
   indicators: ChartIndicator[];
+  indicatorPresets: IndicatorPreset[];
+  customScripts: CustomIndicatorScript[];
   appearance: Appearance;
   smc: SmcSettings;
   activeTool: DrawingTool;
@@ -257,10 +261,19 @@ export interface ChartState {
   setSlotTimeframe: (index: number, timeframe: Timeframe) => void;
   setSlotToActive: (index: number) => void;
 
-  addIndicator: (type: IndicatorType) => void;
+  addIndicator: (type: IndicatorType) => string | undefined;
+  addCustomIndicator: (scriptId: string) => string | undefined;
   removeIndicator: (id: string) => void;
   toggleIndicator: (id: string) => void;
   setIndicatorParams: (id: string, params: Record<string, number>) => void;
+  setIndicatorStyle: (id: string, patch: Partial<IndicatorStyle>) => void;
+  reorderIndicator: (id: string, direction: "up" | "down") => void;
+  saveCustomScript: (input: { id?: string; name: string; description?: string; source: string }) => string | null;
+  deleteCustomScript: (id: string) => void;
+  saveIndicatorPreset: (name: string) => string | null;
+  restoreIndicatorPreset: (id: string) => boolean;
+  deleteIndicatorPreset: (id: string) => void;
+  replaceIndicatorPresets: (presets: IndicatorPreset[]) => void;
   updateAppearance: (patch: Partial<Appearance>) => void;
   resetAppearance: () => void;
   updateSmc: (patch: Partial<SmcSettings>) => void;
@@ -305,7 +318,7 @@ function snapshotConfig(state: Pick<ChartState, "layout" | "slots" | "activeSlot
     layout: state.layout,
     slots: state.slots.map((s) => ({ ...s })),
     activeSlot: state.activeSlot,
-    indicators: state.indicators.map((i) => ({ ...i, params: { ...i.params } })),
+    indicators: state.indicators.map((i) => cloneChartIndicator(i)),
     appearance: { ...state.appearance },
     smc: { ...state.smc },
   };
@@ -330,11 +343,15 @@ export const useChart = create<ChartState>()(
         for (const k of keys) nextStamps[k] = t;
         return nextStamps;
       };
+      const scriptExistsFor = (indicator: ChartIndicator): boolean =>
+        indicator.type !== "custom" || get().customScripts.some((s) => s.id === indicator.scriptId);
       return {
       layout: 1,
       slots: DEFAULT_SLOTS.map((s) => ({ ...s })),
       activeSlot: 0,
       indicators: [],
+      indicatorPresets: [],
+      customScripts: [],
       appearance: { ...DEFAULT_APPEARANCE },
       smc: { ...DEFAULT_SMC },
       activeTool: "pointer",
@@ -378,20 +395,116 @@ export const useChart = create<ChartState>()(
       },
 
       addIndicator: (type) => {
+        if (type === "custom") return undefined;
         const exists = get().indicators.some((i) => i.type === type && type !== "sma" && type !== "ema");
-        if (exists) return;
+        if (exists) return undefined;
+        const instanceIndex = get().indicators.filter((i) => i.type === type).length;
         const ind: ChartIndicator = {
           id: uid("ind"),
           type,
           params: defaultIndicatorParams(type),
           visible: true,
+          style: normalizeIndicatorStyle(undefined, indicatorDefaultColors(type, instanceIndex)),
         };
         set({ indicators: [...get().indicators, ind] });
+        return ind.id;
+      },
+      addCustomIndicator: (scriptId) => {
+        const script = get().customScripts.find((s) => s.id === scriptId);
+        if (!script) return undefined;
+        const style = normalizeIndicatorStyle(undefined, indicatorDefaultColors("custom"));
+        const ind: ChartIndicator = {
+          id: uid("ind"),
+          type: "custom",
+          scriptId,
+          params: customScriptDefaults(null, script.source),
+          visible: true,
+          style,
+        };
+        set({ indicators: [...get().indicators, ind] });
+        return ind.id;
       },
       removeIndicator: (id) => set({ indicators: get().indicators.filter((i) => i.id !== id) }),
       toggleIndicator: (id) => set({ indicators: get().indicators.map((i) => (i.id === id ? { ...i, visible: !i.visible } : i)) }),
       setIndicatorParams: (id, params) =>
         set({ indicators: get().indicators.map((i) => (i.id === id ? { ...i, params: { ...i.params, ...params } } : i)) }),
+      setIndicatorStyle: (id, patch) =>
+        set({
+          indicators: get().indicators.map((i) => {
+            if (i.id !== id) return i;
+            const def = indicatorDef(i.type);
+            const base = i.style ?? normalizeIndicatorStyle(undefined, indicatorDefaultColors(i.type));
+            return { ...i, style: normalizeIndicatorStyle({ ...base, ...patch, colors: patch.colors ?? base.colors, plots: patch.plots ?? base.plots }, def.colors.length > 0 ? def.colors : base.colors) };
+          }),
+        }),
+      reorderIndicator: (id, direction) => {
+        const list = [...get().indicators];
+        const index = list.findIndex((i) => i.id === id);
+        if (index < 0) return;
+        const target = direction === "up" ? index - 1 : index + 1;
+        if (target < 0 || target >= list.length) return;
+        const [item] = list.splice(index, 1);
+        if (!item) return;
+        list.splice(target, 0, item);
+        set({ indicators: list });
+      },
+      saveCustomScript: (input) => {
+        const name = input.name.trim().slice(0, 80);
+        if (!name) return null;
+        const validation = validateCustomIndicator(input.source);
+        if (!validation.ok) return null;
+        const nowIso = new Date().toISOString();
+        const existing = input.id ? get().customScripts.find((s) => s.id === input.id) : undefined;
+        const script: CustomIndicatorScript = {
+          id: existing?.id ?? uid("scr"),
+          name,
+          description: (input.description ?? "").trim().slice(0, 240),
+          source: input.source,
+          createdAt: existing?.createdAt ?? nowIso,
+          updatedAt: nowIso,
+        };
+        set({
+          customScripts: existing
+            ? get().customScripts.map((s) => (s.id === script.id ? script : s))
+            : [script, ...get().customScripts].slice(0, 40),
+        });
+        return script.id;
+      },
+      deleteCustomScript: (id) =>
+        set({
+          customScripts: get().customScripts.filter((s) => s.id !== id),
+          indicators: get().indicators.filter((i) => !(i.type === "custom" && i.scriptId === id)),
+        }),
+      saveIndicatorPreset: (name) => {
+        const clean = name.trim().slice(0, 60);
+        const indicators = get().indicators;
+        if (!clean || indicators.length === 0) return null;
+        const nowIso = new Date().toISOString();
+        const preset: IndicatorPreset = {
+          id: uid("ipr"),
+          name: clean,
+          indicators: indicators.map((i) => cloneChartIndicator(i)),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        set({ indicatorPresets: [preset, ...get().indicatorPresets].slice(0, 30) });
+        return preset.id;
+      },
+      restoreIndicatorPreset: (id) => {
+        const preset = get().indicatorPresets.find((p) => p.id === id);
+        if (!preset) return false;
+        const indicators = normalizeChartIndicators(preset.indicators).filter((i) => scriptExistsFor(i));
+        set({ indicators });
+        return true;
+      },
+      deleteIndicatorPreset: (id) => set({ indicatorPresets: get().indicatorPresets.filter((p) => p.id !== id) }),
+      replaceIndicatorPresets: (presets) =>
+        set({
+          indicatorPresets: (Array.isArray(presets) ? presets : []).map((p) => ({
+            ...p,
+            indicators: normalizeChartIndicators(p.indicators).filter((i) => i.type !== "custom" || Boolean(i.scriptId)),
+          })),
+        }),
       updateAppearance: (patch) => set({ appearance: normalizeAppearance({ ...get().appearance, ...patch }) }),
       resetAppearance: () => set({ appearance: { ...DEFAULT_APPEARANCE } }),
       updateSmc: (patch) => set({ smc: { ...get().smc, ...patch } }),
@@ -615,7 +728,7 @@ export const useChart = create<ChartState>()(
           layout: cfg.layout,
           slots: cfg.slots.map((s) => ({ ...s })),
           activeSlot: clampActive(cfg.layout, cfg.activeSlot),
-          indicators: cfg.indicators.map((i) => ({ ...i, params: { ...i.params } })),
+          indicators: normalizeChartIndicators(cfg.indicators).filter((i) => scriptExistsFor(i)),
           appearance: normalizeAppearance(cfg.appearance),
           smc: { ...DEFAULT_SMC, ...cfg.smc },
         });
@@ -636,7 +749,7 @@ export const useChart = create<ChartState>()(
     },
     {
       name: "vantick.chart.v1",
-      version: 4,
+      version: 5,
       migrate: (persisted, version) => {
         let state = (persisted ?? {}) as Partial<ChartState>;
         if (version < 2) {
@@ -680,6 +793,27 @@ export const useChart = create<ChartState>()(
             drawingUpdatedAt: stamped,
           };
         }
+        if (version < 5) {
+          // v5: per-instance indicator styling, presets, custom scripts and expanded
+          // indicator library. Existing indicator records get normalised styles.
+          const scripts = Array.isArray(state.customScripts)
+            ? (state.customScripts as CustomIndicatorScript[]).filter(
+                (s) => s && typeof s.id === "string" && typeof s.name === "string" && typeof s.source === "string" && validateCustomIndicator(s.source).ok,
+              )
+            : [];
+          const presets = Array.isArray(state.indicatorPresets)
+            ? (state.indicatorPresets as IndicatorPreset[]).map((p) => ({
+                ...p,
+                indicators: normalizeChartIndicators(p.indicators),
+              }))
+            : [];
+          state = {
+            ...state,
+            indicators: normalizeChartIndicators(state.indicators),
+            indicatorPresets: presets,
+            customScripts: scripts,
+          };
+        }
         return state as ChartState;
       },
       partialize: (s) => ({
@@ -687,6 +821,8 @@ export const useChart = create<ChartState>()(
         slots: s.slots,
         activeSlot: s.activeSlot,
         indicators: s.indicators,
+        indicatorPresets: s.indicatorPresets,
+        customScripts: s.customScripts,
         appearance: s.appearance,
         smc: s.smc,
         activeTool: s.activeTool,

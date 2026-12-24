@@ -39,7 +39,7 @@ import { toast } from "@/lib/client/toast";
 import { buildAnalysisContext } from "@/lib/ai-context";
 import { ALERT_CONDITIONS, alertConditionDef, type AlertConditionType } from "@/lib/alerts";
 import { cls, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
-import { INDICATOR_DEFS, indicatorDef, latestIndicatorSnapshot, type IndicatorType } from "@/lib/indicators";
+import { latestIndicatorSnapshot } from "@/lib/indicators";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { analyzeStructure } from "@/lib/structure";
 import { providerInfo, timeframeLabel, type Candle, type ProviderId } from "@/lib/types";
@@ -67,142 +67,9 @@ export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "a
 
 const EMPTY: Drawing[] = [];
 
-// ---------------------------------------------------------------------------
-// Indicator manager (used in the side panel and the toolbar modal)
-// ---------------------------------------------------------------------------
-
-export function IndicatorManager() {
-  const indicators = useChart((s) => s.indicators);
-  const addIndicator = useChart((s) => s.addIndicator);
-  const removeIndicator = useChart((s) => s.removeIndicator);
-  const toggleIndicator = useChart((s) => s.toggleIndicator);
-  const setIndicatorParams = useChart((s) => s.setIndicatorParams);
-  const [addType, setAddType] = useState<IndicatorType>("rsi");
-
-  const already = new Set(indicators.map((i) => i.type));
-  const canAdd = (t: IndicatorType) => t === "sma" || t === "ema" || !already.has(t);
-  const addable = INDICATOR_DEFS.filter((d) => canAdd(d.type));
-  const selectedDef = indicatorDef(addType);
-  const selectedDisabled = !addable.some((d) => d.type === addType);
-
-  return (
-    <div className="space-y-3">
-      <div className="rounded-[10px] border border-line bg-surface-2/60 p-3">
-        <p className="text-xs font-semibold text-ink">Add indicator</p>
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <Select
-            value={selectedDisabled ? (addable[0]?.type ?? "rsi") : addType}
-            onChange={(e) => setAddType(e.target.value as IndicatorType)}
-            aria-label="Indicator to add"
-            className="h-8 flex-1 text-xs"
-          >
-            {addable.map((d) => (
-              <option key={d.type} value={d.type}>
-                {d.label} · {d.category}
-              </option>
-            ))}
-          </Select>
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<Plus size={14} />}
-            onClick={() => {
-              const t = selectedDisabled ? addable[0]?.type : addType;
-              if (!t) return;
-              addIndicator(t);
-            }}
-            disabled={addable.length === 0}
-          >
-            Add
-          </Button>
-        </div>
-        <p className="mt-2 text-[11px] leading-relaxed text-muted">
-          {selectedDisabled ? "This indicator is already on the chart." : selectedDef.description}
-          {selectedDef.pane === "oscillator" ? " Renders in its own pane below price." : " Renders over the price chart."}
-        </p>
-      </div>
-
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <p className="text-xs font-semibold text-ink">On this chart</p>
-          <span className="text-[11px] text-faint">{indicators.filter((i) => i.visible).length} visible</span>
-        </div>
-        {indicators.length === 0 ? (
-          <EmptyState icon={<Layers size={18} />} title="No indicators yet" description="Add a moving average, oscillator or overlay above." className="rounded-[10px] border border-dashed border-line" />
-        ) : (
-          <ul className="space-y-2">
-            {indicators.map((ind) => {
-              const def = indicatorDef(ind.type);
-              return (
-                <li key={ind.id} className={cls("rounded-[10px] border border-line bg-surface p-2.5", !ind.visible && "opacity-60")}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2 font-mono text-[10px] font-semibold text-accent">
-                        {def.label.slice(0, 2).toUpperCase()}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-ink">{def.label}</p>
-                        <p className="text-[10px] text-faint">{def.pane === "oscillator" ? "Separate pane" : "Price overlay"}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => toggleIndicator(ind.id)}
-                        className="focus-ring rounded-md p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
-                        title={ind.visible ? "Hide indicator" : "Show indicator"}
-                        aria-label={ind.visible ? `Hide ${def.label}` : `Show ${def.label}`}
-                      >
-                        {ind.visible ? <Eye size={14} /> : <EyeOff size={14} />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeIndicator(ind.id)}
-                        className="focus-ring rounded-md p-1.5 text-muted transition hover:bg-down/10 hover:text-down"
-                        title="Remove indicator"
-                        aria-label={`Remove ${def.label}`}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-                  {def.params.length > 0 ? (
-                    <div className="mt-2 grid grid-cols-2 gap-2">
-                      {def.params.map((p) => {
-                        const value = ind.params[p.key] ?? p.default;
-                        return (
-                          <label key={p.key} className="block">
-                            <span className="mb-0.5 block text-[10px] font-medium text-muted">{p.label}</span>
-                            <Input
-                              type="number"
-                              min={p.min}
-                              max={p.max}
-                              step={p.step}
-                              value={value}
-                              onChange={(e) => {
-                                const v = Number(e.target.value);
-                                if (!Number.isFinite(v)) return;
-                                setIndicatorParams(ind.id, { ...ind.params, [p.key]: Math.min(p.max, Math.max(p.min, v)) });
-                              }}
-                              className="h-7 px-2 text-xs"
-                            />
-                          </label>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-      <p className="text-[11px] leading-relaxed text-faint">
-        Indicator values are computed from the loaded candles in the browser (and identically on the server for the AI context). Settings persist in this browser and sync when signed in.
-      </p>
-    </div>
-  );
-}
+// Indicator manager lives in its own module (used in the side panel and the toolbar modal).
+import { IndicatorManager } from "./IndicatorManager";
+export { IndicatorManager };
 
 // ---------------------------------------------------------------------------
 // Watchlist dock panel (real quotes + CRUD through the shared watchlist store)

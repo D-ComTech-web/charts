@@ -80,6 +80,8 @@ export function withAlpha(hex: string, alpha: number): string {
 const TYPE_PALETTES: Partial<Record<IndicatorType, string[]>> = {
   sma: ["#2962ff", "#f59e0b", "#7c3aed", "#ec4899", "#089981", "#f97316"],
   ema: ["#f59e0b", "#2962ff", "#ec4899", "#089981", "#7c3aed", "#f97316"],
+  wma: ["#2962ff"],
+  vwma: ["#7c3aed"],
   rsi: ["#7c3aed"],
   macd: ["#2962ff", "#f59e0b", "#089981"],
   atr: ["#f23645"],
@@ -87,9 +89,19 @@ const TYPE_PALETTES: Partial<Record<IndicatorType, string[]>> = {
   volume: ["#089981", "#f23645"],
   vwap: ["#7c3aed"],
   supertrend: ["#089981", "#f23645"],
+  psar: ["#f97316"],
   bollinger: ["#94a3b8", "#2962ff", "#94a3b8"],
-  ichimoku: ["#ec4899", "#2962ff", "#089981", "#f23645"],
+  keltner: ["#94a3b8", "#2962ff", "#94a3b8"],
+  donchian: ["#94a3b8", "#2962ff", "#94a3b8"],
+  ichimoku: ["#ec4899", "#2962ff", "#089981", "#f23645", "#64748b"],
   fibonacci: ["#f59e0b"],
+  cci: ["#7c3aed"],
+  adx: ["#2962ff", "#089981", "#f23645"],
+  momentum: ["#2962ff"],
+  roc: ["#2962ff"],
+  obv: ["#2962ff"],
+  volumeProfile: ["#2962ff", "#f59e0b", "#089981"],
+  custom: ["#2962ff", "#f59e0b", "#089981", "#ec4899", "#7c3aed", "#f97316"],
 };
 
 /** Resolve palette colours for an indicator series by index (clamped to its palette length). */

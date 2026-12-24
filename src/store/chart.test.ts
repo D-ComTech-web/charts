@@ -300,21 +300,141 @@ describe("chart store — saved layouts and persistence", () => {
     expect(useChart.getState().savedLayouts).toHaveLength(0);
   });
 
-  it("persists v4 state without undo history", () => {
+  it("persists v5 state without undo history", () => {
     useChart.getState().setAutoScale(false);
     useChart.getState().setPaneStretch("p", [1, 0.5]);
     useChart.getState().toggleFavoriteTool("fibTimeZones");
     const raw = localStorage.getItem("vantick.chart.v1");
     expect(raw).toBeTruthy();
     const parsed = JSON.parse(raw!) as { version: number; state: Record<string, unknown> };
-    expect(parsed.version).toBe(4);
+    expect(parsed.version).toBe(5);
     expect(parsed.state.autoScale).toBe(false);
     expect(parsed.state.paneStretch).toEqual({ p: [1, 0.5] });
     expect(parsed.state.favoriteTools).toContain("fibTimeZones");
+    expect(parsed.state.indicatorPresets).toEqual([]);
+    expect(parsed.state.customScripts).toEqual([]);
     expect(parsed.state.drawingUpdatedAt).toBeDefined();
     expect(parsed.state.toolDefaults).toBeDefined();
     expect(parsed.state.drawingTemplates).toBeDefined();
     expect(parsed.state.past).toBeUndefined();
     expect(parsed.state.future).toBeUndefined();
+  });
+});
+
+describe("chart store — indicator styling, presets and custom scripts", () => {
+  const SCRIPT = "pane: overlay\ninput length = 10 min 2 max 100\nplot ma = sma(close, length)\nplot gap = ma - close";
+
+  it("adds indicators with normalized default styles and instance colours", () => {
+    const s = useChart.getState();
+    const first = s.addIndicator("sma");
+    const second = s.addIndicator("sma");
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    const list = useChart.getState().indicators;
+    expect(list).toHaveLength(2);
+    expect(list[0]!.style.colors).toEqual(["#2962ff"]);
+    expect(list[1]!.style.colors).toEqual(["#f59e0b"]);
+    expect(list[0]!.style.lineWidth).toBe(2);
+    expect(list[0]!.style.pane).toBe("auto");
+    expect(s.addIndicator("custom")).toBeUndefined();
+    expect(useChart.getState().indicators).toHaveLength(2);
+  });
+
+  it("updates per-instance colours, width, line style, opacity, plot visibility and pane", () => {
+    const id = useChart.getState().addIndicator("rsi")!;
+    const s = useChart.getState();
+    s.setIndicatorStyle(id, { colors: ["#123456"], lineWidth: 99, opacity: 0, lineStyle: "dashed", plots: { rsi: false }, pane: "own" });
+    let ind = useChart.getState().indicators.find((i) => i.id === id)!;
+    expect(ind.style).toMatchObject({ colors: ["#123456"], lineWidth: 4, opacity: 0.1, lineStyle: "dashed", plots: { rsi: false }, pane: "own" });
+    useChart.getState().setIndicatorStyle(id, { lineWidth: 3 });
+    ind = useChart.getState().indicators.find((i) => i.id === id)!;
+    expect(ind.style.lineWidth).toBe(3);
+    expect(ind.style.colors).toEqual(["#123456"]);
+    expect(ind.style.plots).toEqual({ rsi: false });
+    expect(ind.style.pane).toBe("own");
+  });
+
+  it("reorders indicators up and down", () => {
+    const s = useChart.getState();
+    s.addIndicator("sma");
+    s.addIndicator("rsi");
+    s.addIndicator("atr");
+    const [a, b, c] = useChart.getState().indicators;
+    s.reorderIndicator(c!.id, "up");
+    expect(useChart.getState().indicators.map((i) => i.id)).toEqual([a!.id, c!.id, b!.id]);
+    s.reorderIndicator(c!.id, "down");
+    expect(useChart.getState().indicators.map((i) => i.id)).toEqual([a!.id, b!.id, c!.id]);
+    s.reorderIndicator(a!.id, "up");
+    s.reorderIndicator(c!.id, "down");
+    expect(useChart.getState().indicators.map((i) => i.id)).toEqual([a!.id, b!.id, c!.id]);
+  });
+
+  it("saves, restores, deletes and cloud-replaces indicator presets", () => {
+    const s = useChart.getState();
+    expect(s.saveIndicatorPreset("Empty")).toBeNull();
+    const smaId = s.addIndicator("sma")!;
+    s.addIndicator("vwap");
+    s.setIndicatorStyle(smaId, { colors: ["#00ff00"], lineWidth: 3, pane: "own", plots: { sma: true } });
+    const presetId = s.saveIndicatorPreset("  My stack ");
+    expect(presetId).toBeTruthy();
+    expect(useChart.getState().indicatorPresets).toHaveLength(1);
+    expect(useChart.getState().indicatorPresets[0]!.name).toBe("My stack");
+    expect(useChart.getState().indicatorPresets[0]!.indicators).toHaveLength(2);
+    expect(s.saveIndicatorPreset("   ")).toBeNull();
+
+    // Mutate the live chart, then restore the preset.
+    useChart.setState({ indicators: [] });
+    expect(useChart.getState().restoreIndicatorPreset(presetId!)).toBe(true);
+    const restored = useChart.getState().indicators;
+    expect(restored.map((i) => i.type)).toEqual(["sma", "vwap"]);
+    expect(restored[0]!.style).toMatchObject({ colors: ["#00ff00"], lineWidth: 3, pane: "own" });
+    expect(useChart.getState().restoreIndicatorPreset("missing")).toBe(false);
+
+    useChart.getState().deleteIndicatorPreset(presetId!);
+    expect(useChart.getState().indicatorPresets).toHaveLength(0);
+
+    useChart.getState().replaceIndicatorPresets([
+      {
+        id: "cloud",
+        name: "Cloud preset",
+        indicators: [{ id: "x", type: "rsi", params: { period: 21 }, visible: true, style: { colors: ["#abcdef"], lineWidth: 2, lineStyle: "solid", opacity: 1, plots: {}, pane: "auto" } }],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    expect(useChart.getState().indicatorPresets[0]!.id).toBe("cloud");
+    expect(useChart.getState().indicatorPresets[0]!.indicators[0]!.params.period).toBe(21);
+  });
+
+  it("validates, saves, updates and deletes custom scripts and their chart instances", () => {
+    const s = useChart.getState();
+    expect(s.saveCustomScript({ name: "Broken", source: "plot a = sma(close, 0)" })).toBeNull();
+    expect(s.saveCustomScript({ name: "   ", source: SCRIPT })).toBeNull();
+
+    const id = s.saveCustomScript({ name: "My MA", description: "Two plots", source: SCRIPT });
+    expect(id).toBeTruthy();
+    expect(useChart.getState().customScripts).toHaveLength(1);
+    expect(useChart.getState().customScripts[0]).toMatchObject({ id, name: "My MA", description: "Two plots", source: SCRIPT });
+    const createdAt = useChart.getState().customScripts[0]!.createdAt;
+
+    const updatedId = useChart.getState().saveCustomScript({ id: id!, name: "My MA v2", description: "Updated", source: SCRIPT });
+    expect(updatedId).toBe(id);
+    expect(useChart.getState().customScripts).toHaveLength(1);
+    expect(useChart.getState().customScripts[0]!.name).toBe("My MA v2");
+    expect(useChart.getState().customScripts[0]!.createdAt).toBe(createdAt);
+
+    const indId = useChart.getState().addCustomIndicator(id!);
+    expect(indId).toBeTruthy();
+    const ind = useChart.getState().indicators.find((i) => i.id === indId)!;
+    expect(ind.type).toBe("custom");
+    expect(ind.scriptId).toBe(id);
+    expect(ind.params.length).toBe(10);
+
+    useChart.getState().addIndicator("sma");
+    useChart.getState().deleteCustomScript(id!);
+    expect(useChart.getState().customScripts).toHaveLength(0);
+    expect(useChart.getState().indicators.some((i) => i.type === "custom")).toBe(false);
+    expect(useChart.getState().indicators.some((i) => i.type === "sma")).toBe(true);
+    expect(useChart.getState().addCustomIndicator("missing")).toBeUndefined();
   });
 });

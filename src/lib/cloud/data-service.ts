@@ -6,6 +6,8 @@ import type { AlertConditionType, AlertParams, AlertState } from "@/lib/alerts";
 import type { AlertEvent, AlertRule } from "@/store/alerts";
 import type { AiConversation } from "@/store/ai";
 import type { Drawing, DrawingMap, SavedLayout } from "@/store/chart";
+import type { IndicatorPreset } from "@/lib/chart/indicator-model";
+import { presetIndicatorsToRow, sanitizePresetIndicators } from "@/lib/cloud/indicator-preset-schema";
 import { buildDrawingRows, buildLayoutRows, layoutIdsToDelete } from "@/lib/chart/drawing-sync";
 import type { ScannerPreset } from "@/store/scanner";
 import type { Watchlist } from "@/store/watchlist";
@@ -18,6 +20,7 @@ export interface CloudSnapshot {
   drawings: DrawingMap;
   /** Epoch ms of each cloud drawing row's `updated_at`, used for merge-safe sync. */
   drawingUpdatedAt: Record<string, number>;
+  indicatorPresets: IndicatorPreset[];
   trades: JournalTrade[];
   scannerPresets: ScannerPreset[];
   alerts: AlertRule[];
@@ -26,7 +29,7 @@ export interface CloudSnapshot {
 }
 
 export function emptySnapshot(): CloudSnapshot {
-  return { preferences: null, watchlists: [], layouts: [], drawings: {}, drawingUpdatedAt: {}, trades: [], scannerPresets: [], alerts: [], events: [], conversations: [] };
+  return { preferences: null, watchlists: [], layouts: [], drawings: {}, drawingUpdatedAt: {}, indicatorPresets: [], trades: [], scannerPresets: [], alerts: [], events: [], conversations: [] };
 }
 
 export function hasCloudData(s: CloudSnapshot): boolean {
@@ -35,6 +38,7 @@ export function hasCloudData(s: CloudSnapshot): boolean {
       s.watchlists.length ||
       s.layouts.length ||
       Object.keys(s.drawings).length ||
+      s.indicatorPresets.length ||
       s.trades.length ||
       s.scannerPresets.length ||
       s.alerts.length ||
@@ -61,12 +65,13 @@ export async function pullCloud(userId: string): Promise<CloudSnapshot> {
   const supabase = sb();
   const snap = emptySnapshot();
 
-  const [pref, wl, wi, layouts, drawings, presets, alerts, events, trades, convs, msgs] = await Promise.all([
+  const [pref, wl, wi, layouts, drawings, indicatorPresetRows, presets, alerts, events, trades, convs, msgs] = await Promise.all([
     supabase.from("user_preferences").select("data").eq("user_id", userId).maybeSingle(),
     supabase.from("watchlists").select("*").eq("user_id", userId).order("position", { ascending: true }),
     supabase.from("watchlist_items").select("*").eq("user_id", userId).order("position", { ascending: true }),
     supabase.from("chart_layouts").select("*").eq("user_id", userId).order("saved_at", { ascending: false }),
     supabase.from("chart_drawings").select("*").eq("user_id", userId),
+    supabase.from("indicator_presets").select("*").eq("user_id", userId).order("updated_at", { ascending: false }),
     supabase.from("scanner_presets").select("*").eq("user_id", userId).order("created_at", { ascending: true }),
     supabase.from("alerts").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
     supabase.from("alert_events").select("*").eq("user_id", userId).order("triggered_at", { ascending: false }).limit(200),
@@ -75,7 +80,7 @@ export async function pullCloud(userId: string): Promise<CloudSnapshot> {
     supabase.from("ai_messages").select("*").eq("user_id", userId).order("created_at", { ascending: true }),
   ]);
 
-  const firstError = [pref, wl, wi, layouts, drawings, presets, alerts, events, trades, convs, msgs].find((r) => r.error)?.error;
+  const firstError = [pref, wl, wi, layouts, drawings, indicatorPresetRows, presets, alerts, events, trades, convs, msgs].find((r) => r.error)?.error;
   if (firstError) throw new Error(errMsg(firstError, "Could not read cloud data"));
 
   if (pref.data && typeof pref.data.data === "object" && pref.data.data) {
@@ -114,6 +119,16 @@ export async function pullCloud(userId: string): Promise<CloudSnapshot> {
     const stamp = Date.parse(String(row.updated_at ?? ""));
     snap.drawingUpdatedAt[key] = Number.isFinite(stamp) ? stamp : 0;
   }
+
+  snap.indicatorPresets = ((indicatorPresetRows.data ?? []) as Array<Record<string, unknown>>)
+    .map((r) => ({
+      id: String(r.id),
+      name: String(r.name ?? "").slice(0, 80),
+      indicators: sanitizePresetIndicators(r.data),
+      createdAt: String(r.created_at ?? new Date().toISOString()),
+      updatedAt: String(r.updated_at ?? r.created_at ?? new Date().toISOString()),
+    }))
+    .filter((p) => Boolean(p.name));
 
   snap.scannerPresets = ((presets.data ?? []) as Array<Record<string, unknown>>).map((r) => ({
     id: String(r.id),
@@ -300,6 +315,34 @@ export async function pushJournal(userId: string, trades: JournalTrade[]) {
       updated_at: t.updatedAt ?? new Date().toISOString(),
     })),
   );
+}
+
+/**
+ * Indicator presets use the existing `indicator_presets` table (owner-only RLS).
+ * Rows are upserted by id and removed presets are pruned by id, never by wiping the table.
+ */
+export async function pushIndicatorPresets(userId: string, presets: IndicatorPreset[]) {
+  const supabase = sb();
+  const rows = presets.map((p) => ({
+    id: p.id,
+    user_id: userId,
+    name: p.name.trim().slice(0, 80) || "Preset",
+    data: presetIndicatorsToRow(p.indicators),
+    created_at: p.createdAt,
+    updated_at: p.updatedAt,
+  }));
+  if (rows.length > 0) {
+    const { error } = await supabase.from("indicator_presets").upsert(rows, { onConflict: "id" });
+    if (error) throw new Error(errMsg(error, "Could not write indicator_presets"));
+  }
+  const { data: existing, error: existingError } = await supabase.from("indicator_presets").select("id").eq("user_id", userId);
+  if (existingError) throw new Error(errMsg(existingError, "Could not read indicator_presets"));
+  const localIds = new Set(presets.map((p) => p.id));
+  const removeIds = ((existing ?? []) as Array<{ id?: unknown }>).map((r) => String(r.id)).filter((id) => !localIds.has(id));
+  if (removeIds.length > 0) {
+    const { error } = await supabase.from("indicator_presets").delete().eq("user_id", userId).in("id", removeIds);
+    if (error) throw new Error(errMsg(error, "Could not prune indicator_presets"));
+  }
 }
 
 export async function pushScannerPresets(userId: string, presets: ScannerPreset[]) {

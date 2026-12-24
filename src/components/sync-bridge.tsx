@@ -8,6 +8,7 @@ import {
   pushAi,
   pushAlerts,
   pushChart,
+  pushIndicatorPresets,
   pushJournal,
   pushPreferences,
   pushScannerPresets,
@@ -23,8 +24,8 @@ import { useScannerPresets } from "@/store/scanner";
 import { useSyncStatus } from "@/store/sync";
 import { useWatchlist } from "@/store/watchlist";
 
-type Domain = "preferences" | "watchlists" | "chart" | "journal" | "scanner" | "alerts" | "ai";
-const DOMAINS: Domain[] = ["preferences", "watchlists", "chart", "journal", "scanner", "alerts", "ai"];
+type Domain = "preferences" | "watchlists" | "chart" | "indicatorPresets" | "journal" | "scanner" | "alerts" | "ai";
+const DOMAINS: Domain[] = ["preferences", "watchlists", "chart", "indicatorPresets", "journal", "scanner", "alerts", "ai"];
 
 function prefPayload() {
   const p = usePreferences.getState();
@@ -53,6 +54,8 @@ async function pushDomain(userId: string, domain: Domain) {
       const c = useChart.getState();
       return pushChart(userId, c.savedLayouts, c.drawings, c.drawingUpdatedAt);
     }
+    case "indicatorPresets":
+      return pushIndicatorPresets(userId, useChart.getState().indicatorPresets);
     case "journal":
       return pushJournal(userId, useJournal.getState().trades);
     case "scanner":
@@ -97,6 +100,7 @@ function applyRemote(snap: CloudSnapshot) {
     );
     useChart.getState().mergeCloudDrawings(remote);
   }
+  if (snap.indicatorPresets.length > 0) useChart.getState().replaceIndicatorPresets(snap.indicatorPresets);
   if (snap.trades.length > 0) useJournal.getState().replaceTrades(snap.trades);
   if (snap.scannerPresets.length > 0) useScannerPresets.getState().replacePresets(snap.scannerPresets);
   if (snap.alerts.length > 0 || snap.events.length > 0) useAlerts.getState().replaceAll(snap.alerts, snap.events);
@@ -199,6 +203,7 @@ export function SyncBridge() {
       useWatchlist.subscribe(() => onDomain("watchlists")),
       useChart.subscribe((s, prev) => {
         if (s.drawings !== prev.drawings || s.savedLayouts !== prev.savedLayouts) onDomain("chart");
+        if (s.indicatorPresets !== prev.indicatorPresets) onDomain("indicatorPresets");
       }),
       useJournal.subscribe((s, prev) => {
         if (s.trades !== prev.trades) onDomain("journal");
