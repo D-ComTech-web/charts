@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build:engine": "pnpm --dir lightweight-charts build:prod && node scripts/prepare-chart-engine.mjs",
-    "build": "pnpm build:engine && next build",
+    "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -18,7 +18,7 @@
     "@tanstack/react-query": "^5.108.9",
     "clsx": "^2.1.1",
     "geist": "^1.10.0",
-    "lightweight-charts": "^5.4.0",
+    "lightweight-charts": "5.4.0",
     "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "react": "19.3.1",

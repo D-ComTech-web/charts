@@ -26,6 +26,7 @@ import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus
 import { registerChartSnapshot } from "@/lib/client/chart-registry";
 import { fmtPrice, fmtPct } from "@/lib/format";
 import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
+import { computeIndicatorReadouts } from "@/lib/indicator-readouts";
 import { analyzeStructure, type StructureResult } from "@/lib/structure";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { providerInfo, timeframeLabel, type Candle } from "@/lib/types";
@@ -49,6 +50,7 @@ interface BuiltIndicator {
 
 interface Built {
   chart: IChartApi;
+  slotKey: string;
   mainSeries: AnySeries;
   volumeSeries: AnySeries | null;
   kind: ChartType;
@@ -154,6 +156,7 @@ export function PriceChart({
   magnetRef.current = magnet;
   const suppressCrosshairRef = useRef(false);
   const applyDataRef = useRef<(fit: boolean) => void>(() => {});
+  const pendingRangeRef = useRef<{ from: number; to: number } | null>(null);
   const selectedRef = useRef(selectedDrawingId);
   selectedRef.current = selectedDrawingId;
 
@@ -263,12 +266,15 @@ export function PriceChart({
   // Structural build: create chart + series for current appearance / indicators
   // -------------------------------------------------------------------------
   const indicatorSig = indicators.map((i) => `${i.id}:${i.type}:${i.visible ? 1 : 0}:${JSON.stringify(i.params)}`).join("|");
-  const buildKey = JSON.stringify({ slotKey, theme, appearance, indicatorSig, paneIndex });
+  // Only structural changes rebuild the chart. Visual appearance (colours, grid,
+  // crosshair, volume, theme) is applied in place below, so those changes keep
+  // the current viewport and never recreate indicator series.
+  const buildKey = JSON.stringify({ slotKey, chartType: appearance.chartType, indicatorSig, paneIndex });
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const pal = getChartPalette(theme);
+    const pal = getChartPalette(usePreferences.getState().theme);
     const app = useChart.getState().appearance;
     const inds = useChart.getState().indicators;
     const seedCandles = candlesRef.current;
@@ -507,6 +513,7 @@ export function PriceChart({
 
     const built: Built = {
       chart,
+      slotKey,
       mainSeries,
       volumeSeries,
       kind: app.chartType,
@@ -523,7 +530,20 @@ export function PriceChart({
         chart.remove();
       },
     };
-    builtRef.current?.dispose();
+    const previous = builtRef.current;
+    if (previous) {
+      if (previous.slotKey === slotKey) {
+        try {
+          const range = previous.chart.timeScale().getVisibleLogicalRange();
+          pendingRangeRef.current = range ? { from: range.from, to: range.to } : null;
+        } catch {
+          pendingRangeRef.current = null;
+        }
+      } else {
+        pendingRangeRef.current = null;
+      }
+      previous.dispose();
+    }
     builtRef.current = built;
     setHoverIndex(null);
     setOverlaySize({ w: container.clientWidth, h: container.clientHeight });
@@ -531,6 +551,94 @@ export function PriceChart({
     setTick((v) => v + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buildKey]);
+
+  // -------------------------------------------------------------------------
+  // Visual appearance: palette, grid, crosshair, series colours and volume.
+  // Applied to the live chart so toggling volume or changing colours keeps the
+  // viewport, indicators and drawings intact.
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    const built = builtRef.current;
+    if (!built) return;
+    const app = appearance;
+    const pal = getChartPalette(theme);
+
+    built.chart.applyOptions({
+      layout: {
+        background: { type: ColorType.Solid, color: pal.bg },
+        textColor: pal.muted,
+        panes: { separatorColor: pal.line, separatorHoverColor: pal.lineStrong, enableResize: true },
+      },
+      grid: {
+        vertLines: { color: pal.grid, visible: app.grid },
+        horzLines: { color: pal.grid, visible: app.grid },
+      },
+      crosshair: {
+        mode: app.crosshair ? CrosshairMode.Normal : CrosshairMode.Hidden,
+        vertLine: { color: withAlpha(pal.accent, 0.5), labelBackgroundColor: pal.surface2 },
+        horzLine: { color: withAlpha(pal.accent, 0.5), labelBackgroundColor: pal.surface2 },
+      },
+      rightPriceScale: {
+        borderColor: pal.line,
+        scaleMargins: app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 },
+      },
+      timeScale: { borderColor: pal.line },
+    });
+
+    if (built.kind === "candles") {
+      built.mainSeries.applyOptions({
+        upColor: app.upColor,
+        downColor: app.downColor,
+        wickUpColor: app.wickUpColor,
+        wickDownColor: app.wickDownColor,
+      });
+    } else if (built.kind === "bars") {
+      built.mainSeries.applyOptions({ upColor: app.upColor, downColor: app.downColor });
+    } else if (built.kind === "line") {
+      built.mainSeries.applyOptions({ color: app.lineColor });
+    } else if (built.kind === "area") {
+      built.mainSeries.applyOptions({ lineColor: app.lineColor, topColor: app.areaTopColor, bottomColor: app.areaBottomColor });
+    } else {
+      built.mainSeries.applyOptions({
+        topLineColor: app.upColor,
+        topFillColor1: withAlpha(app.upColor, 0.28),
+        topFillColor2: withAlpha(app.upColor, 0.03),
+        bottomLineColor: app.downColor,
+        bottomFillColor1: withAlpha(app.downColor, 0.03),
+        bottomFillColor2: withAlpha(app.downColor, 0.28),
+      });
+    }
+
+    if (app.showVolume && !built.volumeSeries) {
+      const volumeSeries = built.chart.addSeries(
+        HistogramSeries,
+        {
+          priceScaleId: "volume",
+          priceFormat: { type: "volume" },
+          lastValueVisible: false,
+          priceLineVisible: false,
+        },
+        0,
+      ) as unknown as AnySeries;
+      try {
+        volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+      } catch {
+        /* older API guard */
+      }
+      built.volumeSeries = volumeSeries;
+      applyDataRef.current(false);
+    } else if (!app.showVolume && built.volumeSeries) {
+      try {
+        built.chart.removeSeries(built.volumeSeries);
+      } catch {
+        /* series may already be gone after a rebuild */
+      }
+      built.volumeSeries = null;
+    } else if (app.showVolume && built.volumeSeries) {
+      applyDataRef.current(false);
+    }
+    setTick((v) => v + 1);
+  }, [theme, appearance]);
 
   // Dispose on unmount
   useEffect(() => {
@@ -595,9 +703,12 @@ export function PriceChart({
       const n = list.length;
       requestAnimationFrame(() => {
         if (builtRef.current?.chart !== chart) return;
+        const pending = pendingRangeRef.current;
+        pendingRangeRef.current = null;
         const from = Math.max(0, n - 150);
         try {
-          chart.timeScale().setVisibleLogicalRange({ from, to: n + 5 });
+          if (pending) chart.timeScale().setVisibleLogicalRange(pending);
+          else chart.timeScale().setVisibleLogicalRange({ from, to: n + 5 });
         } catch {
           chart.timeScale().fitContent();
         }
@@ -898,6 +1009,7 @@ export function PriceChart({
   const legendCandle = hoverIndex !== null ? candles[hoverIndex] ?? null : candles[candles.length - 1] ?? null;
   const legendPrev = hoverIndex !== null ? candles[hoverIndex - 1] ?? null : candles[candles.length - 2] ?? null;
   const legendChange = legendCandle && legendPrev && legendPrev.close !== 0 ? ((legendCandle.close - legendPrev.close) / legendPrev.close) * 100 : null;
+  const readouts = useMemo(() => computeIndicatorReadouts(indicators, candles), [indicators, candles]);
 
   // Draft preview
   const previewTool: DrawingKind | null = drawingToolActive && hoverPoint && (draft || drawingToolPoints(activeTool) === 1) ? (draft?.tool ?? activeTool) : null;
@@ -1009,6 +1121,18 @@ export function PriceChart({
             ))}
             {legendChange !== null ? <span style={{ color: legendChange >= 0 ? pal.up : pal.down }}>{fmtPct(legendChange)}</span> : null}
             <span className="hidden text-muted sm:inline">{timeAxisLabel(legendCandle.time, intraday)}</span>
+          </div>
+        ) : null}
+        {readouts.length > 0 ? (
+          <div className="tabular flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-4">
+            {readouts.flatMap((r) =>
+              r.series.map((s, i) => (
+                <span key={`${r.id}-${i}`} className="whitespace-nowrap text-muted">
+                  <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: s.color }} aria-hidden="true" />
+                  <span className="font-medium">{s.label}</span> <span className="font-semibold text-ink">{s.value}</span>
+                </span>
+              )),
+            )}
           </div>
         ) : null}
       </div>

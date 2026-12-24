@@ -31,8 +31,13 @@ pnpm dev
 pnpm build
 pnpm typecheck
 pnpm test
+pnpm build:engine   # optional: build the vendored lightweight-charts fork and copy its dist
 pnpm sync:engine
 ```
+
+`pnpm dev` and `pnpm build` use the published `lightweight-charts@5.4.0` package. The vendored fork in
+`lightweight-charts/` is kept for plugin/reference work; `pnpm build:engine` (or `pnpm sync:engine`) builds it
+and copies its `dist/` into `node_modules` when you want to run against fork changes.
 
 ## Data integrations
 

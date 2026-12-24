@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 /**
  * Syncs the built chart engine from the Dcom-Tech/lightweight-charts fork
- * checkout into ./lightweight-charts, which the app links as a local package:
- *   "lightweight-charts": "file:./lightweight-charts"
+ * checkout into ./lightweight-charts. This is an optional fork workflow: the
+ * app itself depends on the published `lightweight-charts` 5.4.0 package, and
+ * `pnpm build:engine` copies the fork's built dist into node_modules when you
+ * want to run the app against fork changes. `pnpm build` / `pnpm dev` never
+ * require the fork toolchain.
  *
  * Usage:
  *   pnpm sync:engine                    # build the fork (build:prod) and sync dist + metadata
@@ -11,7 +14,7 @@
  *
  * Default source: C:\Users\desmo\Desktop\charts\lightweight-charts
  * (override with LIGHTWEIGHT_CHARTS_DIR). That checkout has the toolchain installed;
- * ./lightweight-charts inside the app is the source + built output the app consumes.
+ * ./lightweight-charts inside the app holds the fork source.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
