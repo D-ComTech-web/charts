@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Ellipsis, Eye, Lock, LockOpen, Settings2, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Ellipsis, Eye, LayoutTemplate, Lock, LockOpen, Settings2, Trash2 } from "lucide-react";
 import { ColorButton } from "./ChartSettingsModal";
 import type { ChartPalette } from "./palette";
 import { cls } from "@/lib/format";
 import { useChart, type Drawing } from "@/store/chart";
+import { isFibDrawingKind, resolveFibSettings, templateMatchesKind } from "@/lib/chart/drawing-settings";
 
 function useDismissMenu(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -44,25 +45,44 @@ export function DrawingSelectionToolbar({
   onOpenSettings: () => void;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [templateName, setTemplateName] = useState("");
   const moreRef = useDismissMenu(moreOpen, () => setMoreOpen(false));
+  const templatesRef = useDismissMenu(templatesOpen, () => setTemplatesOpen(false));
+  const templates = useChart((s) => s.drawingTemplates);
+  const defaultTemplateId = useChart((s) => s.defaultDrawingTemplateId);
   const store = useChart.getState;
-  const update = (patch: Partial<Drawing>) => store().updateDrawing(slotKey, drawing.id, patch, true);
+  const fib = isFibDrawingKind(drawing.kind);
+  const matchingTemplates = templates.filter((t) => templateMatchesKind(t, drawing.kind));
+
+  /** Fib keeps its own settings; the toolbar controls mirror its trend line so the two stay in sync. */
+  function update(patch: Partial<Drawing>) {
+    if (!fib) {
+      store().updateDrawing(slotKey, drawing.id, patch, true);
+      return;
+    }
+    const next: Partial<Drawing> = { ...patch };
+    const settings = resolveFibSettings(drawing);
+    if (patch.color !== undefined) next.extra = { ...drawing.extra, fib: { ...settings, singleColor: patch.color } };
+    if (patch.width !== undefined) next.extra = { ...drawing.extra, fib: { ...resolveFibSettings({ extra: next.extra }), trendLineWidth: patch.width } };
+    if (patch.lineStyle !== undefined) next.extra = { ...drawing.extra, fib: { ...resolveFibSettings({ extra: next.extra }), trendLineStyle: patch.lineStyle ?? "solid" } };
+    store().updateDrawing(slotKey, drawing.id, next, true);
+  }
 
   const widths = Array.from(new Set([1, 1.4, 1.8, 2.5, 3.5, drawing.width])).sort((a, b) => a - b);
+  const currentLineStyle = fib ? resolveFibSettings(drawing).trendLineStyle : drawing.lineStyle ?? "solid";
 
-  function duplicate() {
-    const copy: Omit<Drawing, "id" | "createdAt"> = {
-      kind: drawing.kind,
-      points: drawing.points.map((p) => ({ ...p })),
-      color: drawing.color,
-      width: drawing.width,
-      lineStyle: drawing.lineStyle,
-      text: drawing.text,
-      extra: drawing.extra ? { ...drawing.extra } : undefined,
-    };
-    const id = store().addDrawing(slotKey, copy);
-    onSelectDrawing(id);
+  function clone() {
+    const id = store().duplicateDrawing(slotKey, drawing.id);
+    if (id) onSelectDrawing(id);
     setMoreOpen(false);
+  }
+
+  function saveTemplate() {
+    const name = templateName.trim();
+    if (!name) return;
+    store().saveDrawingTemplate(drawing, name);
+    setTemplateName("");
   }
 
   return (
@@ -71,6 +91,84 @@ export function DrawingSelectionToolbar({
       aria-label="Selected drawing toolbar"
       className="absolute left-1/2 top-11 z-40 flex h-9 max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 rounded-[10px] border border-line bg-surface/95 px-1.5 shadow-[var(--c-shadow)] backdrop-blur-sm max-md:bottom-[72px] max-md:top-auto"
     >
+      <div ref={templatesRef} className="relative shrink-0">
+        <button
+          type="button"
+          title="Drawing templates"
+          aria-label="Templates"
+          aria-haspopup="menu"
+          aria-expanded={templatesOpen}
+          onClick={() => setTemplatesOpen((v) => !v)}
+          className={cls(
+            "focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink",
+            templatesOpen && "bg-surface-2 text-ink",
+          )}
+        >
+          <LayoutTemplate size={14} />
+        </button>
+        {templatesOpen ? (
+          <div role="menu" aria-label="Drawing templates" className="absolute left-0 top-full z-50 mt-1.5 max-h-[320px] w-[272px] overflow-y-auto rounded-[9px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up">
+            <div className="flex items-center gap-1.5 pb-1.5">
+              <input
+                value={templateName}
+                onChange={(e) => setTemplateName(e.target.value)}
+                placeholder="Template name"
+                aria-label="Template name"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    saveTemplate();
+                  }
+                }}
+                className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-[12px] text-ink outline-none focus:border-accent"
+              />
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!templateName.trim()}
+                onClick={saveTemplate}
+                className="focus-ring h-7 shrink-0 cursor-pointer rounded-md bg-accent px-2 text-[11.5px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Save
+              </button>
+            </div>
+            <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-faint">Save drawing template as</p>
+            {matchingTemplates.length > 0 ? (
+              matchingTemplates.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    store().applyTemplateToDrawing(slotKey, drawing.id, t.id);
+                    setTemplatesOpen(false);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-ink transition-colors hover:bg-surface-2"
+                >
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-line" style={{ background: t.color }} aria-hidden="true" />
+                  <span className="truncate">{t.name}</span>
+                  {defaultTemplateId === t.id ? <span className="ml-auto shrink-0 text-[10px] font-semibold text-accent">Default</span> : null}
+                </button>
+              ))
+            ) : (
+              <p className="px-2 py-1 text-[11px] leading-relaxed text-faint">No saved templates for this tool yet.</p>
+            )}
+            <div className="my-1 h-px bg-line" aria-hidden="true" />
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!defaultTemplateId || !matchingTemplates.some((t) => t.id === defaultTemplateId)}
+              onClick={() => {
+                if (defaultTemplateId) store().applyTemplateToDrawing(slotKey, drawing.id, defaultTemplateId);
+                setTemplatesOpen(false);
+              }}
+              className="block w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Apply default drawing template
+            </button>
+          </div>
+        ) : null}
+      </div>
       <button
         type="button"
         title="Style & visibility settings"
@@ -163,11 +261,11 @@ export function DrawingSelectionToolbar({
                   key={style}
                   type="button"
                   role="menuitemradio"
-                  aria-checked={(drawing.lineStyle ?? "solid") === style}
+                  aria-checked={currentLineStyle === style}
                   onClick={() => update({ lineStyle: style })}
                   className={cls(
                     "focus-ring h-7 cursor-pointer rounded-md text-[11px] font-medium capitalize transition-colors",
-                    (drawing.lineStyle ?? "solid") === style ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                    currentLineStyle === style ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
                   {style}
@@ -178,10 +276,22 @@ export function DrawingSelectionToolbar({
             <button
               type="button"
               role="menuitem"
-              onClick={duplicate}
+              onClick={clone}
               className="block w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-[12px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
             >
-              Duplicate drawing
+              Clone
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                store().copyDrawing(slotKey, drawing.id);
+                setMoreOpen(false);
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              <Copy size={12} className="text-faint" /> Copy
+              <span className="ml-auto text-[10.5px] text-faint">Ctrl + C</span>
             </button>
             <button
               type="button"
@@ -214,7 +324,7 @@ export function DrawingSelectionToolbar({
               }}
               className="block w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-[12px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
             >
-              Style &amp; visibility…
+              Settings…
             </button>
           </div>
         ) : null}

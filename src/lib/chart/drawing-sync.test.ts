@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Drawing, DrawingMap } from "./drawing-catalog";
-import { buildDrawingRows, buildLayoutRows, drawingRowId, layoutIdsToDelete, mergeRemoteDrawings, splitContextKey } from "./drawing-sync";
+import type { Drawing, DrawingMap } from "@/store/chart";
+import { buildDrawingRows, buildLayoutRows, drawingContextsToDelete, drawingRowId, layoutIdsToDelete, mergeRemoteDrawings, splitContextKey } from "./drawing-sync";
 
 function drawing(id: string, price = 100): Drawing {
   return {
@@ -83,6 +83,13 @@ describe("buildDrawingRows", () => {
   it("skips contexts with no stamp and no drawings", () => {
     const rows = buildDrawingRows("user-1", { "binance:BTCUSDT:1h": [] }, {}, undefined, now);
     expect(rows).toEqual([]);
+  });
+});
+
+describe("drawingContextsToDelete", () => {
+  it("deletes only contexts cleared locally and never remote-only contexts", () => {
+    const local: DrawingMap = { "binance:BTCUSDT:1h": [], "yahoo:AAPL:1d": [drawing("a")] };
+    expect(drawingContextsToDelete(["binance:BTCUSDT:1h", "yahoo:AAPL:1d", "demo:DEMO-BTC:15m"], local)).toEqual(["binance:BTCUSDT:1h"]);
   });
 });
 

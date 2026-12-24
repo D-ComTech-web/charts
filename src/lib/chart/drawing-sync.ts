@@ -1,4 +1,4 @@
-import type { Drawing, DrawingMap } from "./drawing-catalog";
+import type { Drawing, DrawingMap } from "@/store/chart";
 
 /**
  * Drawings sync per chart context (`provider:symbol:timeframe`), not per
@@ -108,6 +108,15 @@ export function buildDrawingRows(
     });
   }
   return rows.sort((a, b) => a.context_key.localeCompare(b.context_key));
+}
+
+/**
+ * Remote drawing rows to delete after a push: only contexts that exist locally as an explicit empty list
+ * (the user cleared that chart). Contexts this device has never seen are left alone so another device's
+ * drawings are never wiped by a stale local snapshot.
+ */
+export function drawingContextsToDelete(existingRemoteKeys: string[], local: DrawingMap): string[] {
+  return existingRemoteKeys.filter((key) => key in local && (local[key] ?? []).length === 0);
 }
 
 /** Layout rows whose `saved_at` is newer than the last push. */

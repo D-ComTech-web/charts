@@ -22,7 +22,8 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import Link from "next/link";
-import { Copy, Layers, Minus, Plus, RotateCcw, Settings2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Copy, Eye, EyeOff, Layers, Lock, LockOpen, Minus, Plus, RotateCcw, Settings2, Trash2 } from "lucide-react";
 import { BrandMark } from "@/components/brand";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
@@ -244,6 +245,39 @@ function timeAxisLabel(time: number, intraday: boolean, app: Appearance): string
   return formatCrosshairTime(time, intraday, { timeZone: app.timeZone, hourFormat: app.timeFormat });
 }
 
+function CtxMenuButton({
+  icon,
+  label,
+  shortcut,
+  onClick,
+  disabled,
+  danger,
+}: {
+  icon: ReactNode;
+  label: ReactNode;
+  shortcut?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      onClick={onClick}
+      className={cls(
+        "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        danger ? "text-muted hover:bg-down/10 hover:text-down" : "text-muted hover:bg-surface-2 hover:text-ink",
+      )}
+    >
+      <span className="shrink-0 text-faint">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {shortcut ? <span className="ml-auto shrink-0 pl-2 text-[10.5px] text-faint">{shortcut}</span> : null}
+    </button>
+  );
+}
+
 export function PriceChart({
   slot,
   candles: baseCandles,
@@ -266,7 +300,9 @@ export function PriceChart({
   const activeTool = useChart((s) => s.activeTool);
   const magnet = useChart((s) => s.magnet);
   const allDrawings = useChart((s) => s.drawings);
+  const drawingClipboard = useChart((s) => s.drawingClipboard);
   const toolStyles = useChart((s) => s.toolStyles);
+  const router = useRouter();
   const volumeProfile = useChart((s) => s.volumeProfile);
   const smcOptions = useChart((s) => s.smcOptions);
   const live = useLiveMarket(slot.provider, slot.symbol, !replay);
@@ -308,7 +344,9 @@ export function PriceChart({
   const [tick, setTick] = useState(0);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; price: number | null } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<
+    { kind: "chart"; x: number; y: number; price: number | null } | { kind: "drawing"; x: number; y: number; id: string } | null
+  >(null);
   const ctxMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Creation / drag state
@@ -1027,6 +1065,29 @@ export function PriceChart({
         finishDraftRef.current();
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && !typing && isActive && toolRef.current === "cursor") {
+        const k = e.key.toLowerCase();
+        if (k === "c" && selectedRef.current) {
+          e.preventDefault();
+          if (useChart.getState().copyDrawing(slotKeyRef.current, selectedRef.current)) toast("Drawing copied", { kind: "success", message: "Press Ctrl/Cmd+V to paste it on this chart." });
+          return;
+        }
+        if (k === "v" && useChart.getState().drawingClipboard) {
+          e.preventDefault();
+          const id = useChart.getState().pasteDrawing(slotKeyRef.current);
+          if (id) onSelectDrawing(id);
+          return;
+        }
+        if (k === "d" && selectedRef.current) {
+          const d = drawingsRef.current.find((x) => x.id === selectedRef.current);
+          if (d && !d.locked) {
+            e.preventDefault();
+            const id = useChart.getState().duplicateDrawing(slotKeyRef.current, d.id);
+            if (id) onSelectDrawing(id);
+            return;
+          }
+        }
+      }
       if ((e.key === "Delete" || e.key === "Backspace") && !typing && isActive && selectedRef.current) {
         const d = drawingsRef.current.find((x) => x.id === selectedRef.current);
         if (!d) return;
@@ -1350,6 +1411,9 @@ export function PriceChart({
   }
 
   const selected = selectedDrawingId ? drawings.find((d) => d.id === selectedDrawingId) ?? null : null;
+  const ctxDrawing = ctxMenu?.kind === "drawing" ? drawings.find((d) => d.id === ctxMenu.id) ?? null : null;
+  const everyDrawing = Object.values(allDrawings).flat();
+  const allDrawingsHidden = everyDrawing.length > 0 && everyDrawing.every((d) => d.hidden);
   const legendCandle = hoverIndex !== null ? candles[hoverIndex] ?? null : candles[candles.length - 1] ?? null;
   const lastBar = candles[candles.length - 1] ?? null;
   const readouts = useMemo(() => computeIndicatorReadouts(indicators, candles), [indicators, candles]);
@@ -1454,7 +1518,7 @@ export function PriceChart({
           const p = g.built.mainSeries.coordinateToPrice(e.clientY - rect.top);
           if (p !== null && Number.isFinite(Number(p))) price = Number(p);
         }
-        setCtxMenu({ x: e.clientX, y: e.clientY, price });
+        setCtxMenu({ kind: "chart", x: e.clientX, y: e.clientY, price });
       }}
     >
       <div ref={containerRef} className="absolute inset-0" data-chart-canvas={paneIndex} />
@@ -1698,7 +1762,17 @@ export function PriceChart({
               });
               if (!node) return null;
               return (
-                <g key={d.id} opacity={isSel ? 1 : 0.96}>
+                <g
+                  key={d.id}
+                  opacity={isSel ? 1 : 0.96}
+                  onContextMenu={(e) => {
+                    if (!isActive || toolRef.current !== "cursor" || draftRef.current) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onSelectDrawing(d.id);
+                    setCtxMenu({ kind: "drawing", x: e.clientX, y: e.clientY, id: d.id });
+                  }}
+                >
                   {isSel ? <circle cx={px[0]!.x} cy={px[0]!.y} r={9} fill="none" stroke={withAlpha(d.color, 0.35)} strokeWidth={1} style={{ pointerEvents: "none" }} /> : null}
                   {node}
                 </g>
@@ -1831,66 +1905,206 @@ export function PriceChart({
         <div
           ref={ctxMenuRef}
           role="menu"
-          aria-label="Chart context menu"
-          className="fixed z-[85] w-[230px] rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up"
+          aria-label={ctxMenu.kind === "drawing" ? "Drawing context menu" : "Chart context menu"}
+          className="fixed z-[85] w-[238px] rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up"
           style={{
-            left: Math.max(8, Math.min(ctxMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 238)),
-            top: Math.max(8, Math.min(ctxMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 168)),
+            left: Math.max(8, Math.min(ctxMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 246)),
+            top: Math.max(8, Math.min(ctxMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - (ctxMenu.kind === "drawing" ? 410 : 380))),
           }}
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              resetChartView();
-              setCtxMenu(null);
-            }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-          >
-            <RotateCcw size={13} className="text-faint" /> Reset chart view
-            <span className="ml-auto text-[10.5px] text-faint">Alt + R</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={ctxMenu.price === null}
-            onClick={() => {
-              const p = ctxMenu.price;
-              if (p === null) return;
-              const raw = p >= 100 ? p.toFixed(2) : p >= 1 ? p.toFixed(4) : p.toFixed(5);
-              void navigator.clipboard?.writeText(raw).then(
-                () => toast("Price copied", { kind: "success", message: `${fmtPrice(p)} copied to clipboard.` }),
-                () => toast("Copy failed", { kind: "error", message: "Clipboard access was blocked by the browser." }),
+          {ctxMenu.kind === "drawing" && ctxDrawing ? (
+            (() => {
+              const d = ctxDrawing;
+              const label = drawingToolMeta(d.kind).label;
+              const alertPrice = d.points[0]?.price ?? d.points[d.points.length - 1]?.price ?? null;
+              return (
+                <>
+                  <CtxMenuButton
+                    icon={<Copy size={13} />}
+                    label="Clone"
+                    onClick={() => {
+                      const id = useChart.getState().duplicateDrawing(slotKey, d.id);
+                      if (id) onSelectDrawing(id);
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Copy size={13} />}
+                    label="Copy"
+                    shortcut="Ctrl + C"
+                    onClick={() => {
+                      if (useChart.getState().copyDrawing(slotKey, d.id)) toast("Drawing copied", { kind: "success", message: "Press Ctrl/Cmd+V to paste it on this chart." });
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={d.locked ? <Lock size={13} /> : <LockOpen size={13} />}
+                    label={d.locked ? "Unlock" : "Lock"}
+                    onClick={() => {
+                      useChart.getState().updateDrawing(slotKey, d.id, { locked: !d.locked }, true);
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={d.hidden ? <Eye size={13} /> : <EyeOff size={13} />}
+                    label={d.hidden ? "Show" : "Hide"}
+                    onClick={() => {
+                      useChart.getState().updateDrawing(slotKey, d.id, { hidden: !d.hidden }, true);
+                      if (!d.hidden) onSelectDrawing(null);
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <div className="my-1 h-px bg-line" aria-hidden="true" />
+                  <CtxMenuButton
+                    icon={<Layers size={13} />}
+                    label="Bring to front"
+                    onClick={() => {
+                      useChart.getState().reorderDrawing(slotKey, d.id, "front");
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Layers size={13} />}
+                    label="Send to back"
+                    onClick={() => {
+                      useChart.getState().reorderDrawing(slotKey, d.id, "back");
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <div className="my-1 h-px bg-line" aria-hidden="true" />
+                  <CtxMenuButton
+                    icon={<Plus size={13} />}
+                    label={`Add alert on ${label.toLowerCase()}…`}
+                    disabled={alertPrice === null}
+                    onClick={() => {
+                      setCtxMenu(null);
+                      if (alertPrice === null) return;
+                      router.push(
+                        `/alerts?new=1&provider=${slot.provider}&symbol=${encodeURIComponent(slot.symbol)}&timeframe=${slot.timeframe}&conditionType=price_above&threshold=${alertPrice}`,
+                      );
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Layers size={13} />}
+                    label="Object tree"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      onOpenObjects?.();
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Trash2 size={13} />}
+                    label="Remove"
+                    shortcut="Del"
+                    danger
+                    onClick={() => {
+                      useChart.getState().removeDrawing(slotKey, d.id);
+                      if (selectedRef.current === d.id) onSelectDrawing(null);
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Settings2 size={13} />}
+                    label="Settings…"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      onSelectDrawing(d.id);
+                      setDrawingSettingsOpen(true);
+                    }}
+                  />
+                </>
               );
-              setCtxMenu(null);
-            }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Copy size={13} className="text-faint" /> Copy price {ctxMenu.price !== null ? fmtPrice(ctxMenu.price) : ""}
-          </button>
-          <div className="my-1 h-px bg-line" aria-hidden="true" />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setCtxMenu(null);
-              onOpenObjects?.();
-            }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-          >
-            <Layers size={13} className="text-faint" /> Object tree
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setCtxMenu(null);
-              onOpenChartSettings?.();
-            }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-          >
-            <Settings2 size={13} className="text-faint" /> Settings…
-          </button>
+            })()
+          ) : ctxMenu.kind === "chart" ? (
+            <>
+              <CtxMenuButton
+                icon={<RotateCcw size={13} />}
+                label="Reset chart view"
+                shortcut="Alt + R"
+                onClick={() => {
+                  resetChartView();
+                  setCtxMenu(null);
+                }}
+              />
+              <CtxMenuButton
+                icon={<Copy size={13} />}
+                label={`Copy price ${ctxMenu.price !== null ? fmtPrice(ctxMenu.price) : ""}`}
+                disabled={ctxMenu.price === null}
+                onClick={() => {
+                  const p = ctxMenu.price;
+                  if (p === null) return;
+                  const raw = p >= 100 ? p.toFixed(2) : p >= 1 ? p.toFixed(4) : p.toFixed(5);
+                  void navigator.clipboard?.writeText(raw).then(
+                    () => toast("Price copied", { kind: "success", message: `${fmtPrice(p)} copied to clipboard.` }),
+                    () => toast("Copy failed", { kind: "error", message: "Clipboard access was blocked by the browser." }),
+                  );
+                  setCtxMenu(null);
+                }}
+              />
+              <CtxMenuButton
+                icon={<Copy size={13} />}
+                label="Paste"
+                shortcut="Ctrl + V"
+                disabled={!drawingClipboard}
+                onClick={() => {
+                  const id = useChart.getState().pasteDrawing(slotKey);
+                  if (id) onSelectDrawing(id);
+                  setCtxMenu(null);
+                }}
+              />
+              <CtxMenuButton
+                icon={<Plus size={13} />}
+                label={`Add alert on ${display} at ${ctxMenu.price !== null ? fmtPrice(ctxMenu.price) : "price"}…`}
+                disabled={ctxMenu.price === null}
+                onClick={() => {
+                  const p = ctxMenu.price;
+                  setCtxMenu(null);
+                  if (p === null) return;
+                  router.push(
+                    `/alerts?new=1&provider=${slot.provider}&symbol=${encodeURIComponent(slot.symbol)}&timeframe=${slot.timeframe}&conditionType=price_above&threshold=${p}`,
+                  );
+                }}
+              />
+              <div className="my-1 h-px bg-line" aria-hidden="true" />
+              <CtxMenuButton
+                icon={<Layers size={13} />}
+                label="Object tree"
+                onClick={() => {
+                  setCtxMenu(null);
+                  onOpenObjects?.();
+                }}
+              />
+              <CtxMenuButton
+                icon={allDrawingsHidden ? <Eye size={13} /> : <EyeOff size={13} />}
+                label={allDrawingsHidden ? "Show all drawings" : "Hide all drawings"}
+                disabled={everyDrawing.length === 0}
+                onClick={() => {
+                  useChart.getState().patchAllDrawings({ hidden: !allDrawingsHidden });
+                  setCtxMenu(null);
+                }}
+              />
+              <CtxMenuButton
+                icon={<Trash2 size={13} />}
+                label={`Remove ${drawings.length} drawing${drawings.length === 1 ? "" : "s"}`}
+                disabled={drawings.length === 0}
+                danger
+                onClick={() => {
+                  useChart.getState().clearContextDrawings(slotKey);
+                  onSelectDrawing(null);
+                  setCtxMenu(null);
+                }}
+              />
+              <div className="my-1 h-px bg-line" aria-hidden="true" />
+              <CtxMenuButton
+                icon={<Settings2 size={13} />}
+                label="Settings…"
+                onClick={() => {
+                  setCtxMenu(null);
+                  onOpenChartSettings?.();
+                }}
+              />
+            </>
+          ) : null}
         </div>
       ) : null}
 

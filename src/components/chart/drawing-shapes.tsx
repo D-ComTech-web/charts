@@ -6,7 +6,6 @@ import { withAlpha, type ChartPalette } from "./palette";
 import { fmtPrice } from "@/lib/format";
 import {
   FIB_EXTENSION_RATIOS,
-  FIB_RETRACEMENT_RATIOS,
   GANN_BOX_RATIOS,
   abcdRatios,
   anchoredVwapSeries,
@@ -24,6 +23,14 @@ import {
   smoothPath,
 } from "@/lib/drawing-geometry";
 import { computeVolumeProfile } from "@/lib/volume-profile";
+import {
+  fibLevelColor,
+  fibLevelFraction,
+  fibLevelPrice,
+  formatFibLabel,
+  resolveFibSettings,
+  resolvePositionStyle,
+} from "@/lib/chart/drawing-settings";
 import type { Candle } from "@/lib/types";
 
 export interface PxPoint {
@@ -248,12 +255,104 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
       );
     }
 
-    case "fib":
+    case "fib": {
+      if (pts.length < 2) return null;
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      const fib = resolveFibSettings(d);
+      const active = fib.levels.filter((l) => l.enabled).sort((a, b) => a.value - b.value);
+      const xLeft = fib.extendLeft ? 0 : Math.max(0, Math.min(p0.x, p1.x));
+      const xRight = fib.extendRight ? W - 4 : Math.min(W, Math.max(p0.x, p1.x));
+      if (xRight - xLeft < 8) return null;
+      const yFor = (ratio: number) => p0.y + (p1.y - p0.y) * fibLevelFraction(ratio, fib.reverse);
+      const priceFor = (ratio: number) => fibLevelPrice(p0.price, p1.price, ratio, fib.reverse);
+      const opacity = fib.backgroundOpacity / 100;
+      let yMin = Math.min(p0.y, p1.y);
+      let yMax = Math.max(p0.y, p1.y);
+      for (const l of active) {
+        const y = yFor(l.value);
+        yMin = Math.min(yMin, y);
+        yMax = Math.max(yMax, y);
+      }
+      const labelX = fib.labelsAcross === "left" ? xLeft + 4 : fib.labelsAcross === "center" ? (xLeft + xRight) / 2 : xRight - 4;
+      const labelAnchor = fib.labelsAcross === "left" ? "start" : fib.labelsAcross === "center" ? "middle" : "end";
+      const trendStroke = fib.singleColor ?? color;
+      return (
+        <g key={d.id}>
+          {fib.background
+            ? active.slice(1).map((level, i) => {
+                const lower = active[i]!;
+                const yA = yFor(lower.value);
+                const yB = yFor(level.value);
+                return (
+                  <rect
+                    key={`band-${level.value}`}
+                    x={xLeft}
+                    y={Math.min(yA, yB)}
+                    width={xRight - xLeft}
+                    height={Math.max(0, Math.abs(yB - yA))}
+                    fill={withAlpha(fibLevelColor(level, fib), opacity)}
+                    style={{ pointerEvents: "none" }}
+                  />
+                );
+              })
+            : null}
+          {active.map((level) => {
+            const y = yFor(level.value);
+            if (y < -60 || y > H + 60) return null;
+            const levelColor = fibLevelColor(level, fib);
+            const label = formatFibLabel(level, priceFor(level.value), fib, fmtPrice);
+            const labelY = y + (fib.labelsVertical === "top" ? -4 : fib.labelsVertical === "middle" ? fib.fontSize * 0.35 : fib.fontSize + 3);
+            return (
+              <g key={level.value}>
+                <line
+                  x1={xLeft}
+                  y1={y}
+                  x2={xRight}
+                  y2={y}
+                  stroke={levelColor}
+                  strokeWidth={fib.levelsLineWidth}
+                  strokeDasharray={dashArray(fib.levelsLineStyle)}
+                  style={{ pointerEvents: "none" }}
+                />
+                {label ? (
+                  <Label
+                    x={labelX}
+                    y={labelY}
+                    text={label}
+                    color={levelColor}
+                    anchor={labelAnchor}
+                    bg={pal.bg}
+                    size={fib.fontSize}
+                    weight={level.value === 0.618 || level.value === 0.5 || level.value === 1 ? 700 : 500}
+                  />
+                ) : null}
+              </g>
+            );
+          })}
+          {fib.trendLine ? (
+            <line
+              x1={p0.x}
+              y1={p0.y}
+              x2={p1.x}
+              y2={p1.y}
+              stroke={trendStroke}
+              strokeWidth={fib.trendLineWidth}
+              strokeDasharray={dashArray(fib.trendLineStyle)}
+              style={{ pointerEvents: "none" }}
+            />
+          ) : null}
+          {fib.trendLine || active.length > 0 ? <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} {...hitProps} /> : null}
+          <rect x={xLeft} y={Math.max(0, yMin)} width={xRight - xLeft} height={Math.max(4, Math.min(H, yMax) - Math.max(0, yMin))} {...allHit} />
+        </g>
+      );
+    }
+
     case "fibExt": {
       if (pts.length < 2) return null;
       const p0 = pts[0]!;
       const p1 = pts[1]!;
-      const ratios = d.kind === "fib" ? FIB_RETRACEMENT_RATIOS : FIB_EXTENSION_RATIOS;
+      const ratios = FIB_EXTENSION_RATIOS;
       const xLeft = Math.max(0, Math.min(p0.x, p1.x));
       const xRight = W - 4;
       if (xRight - xLeft < 8) return null;
@@ -448,8 +547,9 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
       xMin = Math.max(0, xMin);
       xMax = Math.min(W, xMax);
       if (xMax - xMin < 6) return null;
-      const up = pal.up;
-      const down = pal.down;
+      const pos = resolvePositionStyle(d);
+      const up = pos.targetColor;
+      const down = pos.stopColor;
       const targetPrice = isLong ? entry + rr * Math.abs(entry - stop) : entry - rr * Math.abs(entry - stop);
       const stopPct = entry !== 0 ? ((stop - entry) / entry) * 100 : 0;
       const targetPct = entry !== 0 ? ((targetPrice - entry) / entry) * 100 : 0;
@@ -464,10 +564,16 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
           {/* loss zone */}
           <rect x={xMin} y={Math.min(yE, yS)} width={xMax - xMin} height={Math.abs(yS - yE)} fill={withAlpha(down, 0.15)} stroke={withAlpha(down, 0.6)} strokeWidth={0.9} strokeDasharray="4 3" style={{ pointerEvents: "none" }} />
           <line x1={xMin} y1={yE} x2={xMax} y2={yE} stroke={pal.text} strokeWidth={1} strokeDasharray={dash} style={{ pointerEvents: "none" }} />
-          <Label x={labelX} y={clampLabelY(yE - 4)} text={`${isLong ? "LONG" : "SHORT"} · Entry ${fmtPrice(entry)}`} color={pal.text} bg={pal.bg} />
-          <Label x={labelX} y={clampLabelY(midStopY + 3)} text={`Stop ${fmtPrice(stop)} (${stopPct >= 0 ? "+" : ""}${stopPct.toFixed(2)}%)`} color={down} bg={pal.bg} />
-          <Label x={labelX} y={clampLabelY(midTargetY + 3)} text={`Target ${fmtPrice(targetPrice)} (${targetPct >= 0 ? "+" : ""}${targetPct.toFixed(2)}%)`} color={up} bg={pal.bg} />
-          <Label x={labelX} y={clampLabelY(Math.max(yE, yS, yT) + 13)} text={`R:R ${rr.toFixed(2)}${wrongSide ? " · ⚠ stop on wrong side" : ""}`} color={wrongSide ? pal.warn : selected ? pal.accent : pal.muted} bg={pal.bg} size={9.5} />
+          {pos.showPriceLabels ? (
+            <>
+              <Label x={labelX} y={clampLabelY(yE - 4)} text={`${isLong ? "LONG" : "SHORT"} · Entry ${fmtPrice(entry)}`} color={pal.text} bg={pal.bg} />
+              <Label x={labelX} y={clampLabelY(midStopY + 3)} text={`Stop ${fmtPrice(stop)} (${stopPct >= 0 ? "+" : ""}${stopPct.toFixed(2)}%)`} color={down} bg={pal.bg} />
+              <Label x={labelX} y={clampLabelY(midTargetY + 3)} text={`Target ${fmtPrice(targetPrice)} (${targetPct >= 0 ? "+" : ""}${targetPct.toFixed(2)}%)`} color={up} bg={pal.bg} />
+            </>
+          ) : null}
+          {pos.showStats ? (
+            <Label x={labelX} y={clampLabelY(Math.max(yE, yS, yT) + 13)} text={`R:R ${rr.toFixed(2)}${wrongSide ? " · ⚠ stop on wrong side" : ""}`} color={wrongSide ? pal.warn : selected ? pal.accent : pal.muted} bg={pal.bg} size={9.5} />
+          ) : null}
           <rect x={xMin} y={Math.min(yE, yS, yT, H)} width={xMax - xMin} height={Math.max(8, Math.min(H, Math.max(yE, yS, yT)) - Math.min(yE, yS, yT))} {...allHit} />
         </g>
       );
