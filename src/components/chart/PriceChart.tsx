@@ -34,6 +34,7 @@ import {
 } from "lightweight-charts";
 import { ChevronsRight, Crosshair, Lock, LockOpen, Minus, Plus, RotateCcw } from "lucide-react";
 import { InstrumentIcon } from "@/components/instrument-icon";
+import { MarketStatusBadge } from "@/components/market-status-badge";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
 import { registerChartControls, registerChartSnapshot } from "@/lib/client/chart-registry";
 import { fmtPrice, fmtPct, cls } from "@/lib/format";
@@ -54,7 +55,9 @@ import { computeCustomIndicator, parseCustomIndicator, type CustomIndicatorScrip
 import { computeVolumeProfile, resolveVolumeProfileIndices, volumeProfileRangeMode } from "@/lib/chart/volume-profile";
 import { analyzeStructure, type StructureResult } from "@/lib/structure";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
+import { diffCandles } from "@/lib/market/quality";
 import { providerInfo, timeframeLabel, type Candle } from "@/lib/types";
+import { defaultConnectionState, useMarketStatusEntry } from "@/store/market-status";
 import {
   structureOptionsFromSmc,
   useChart,
@@ -202,6 +205,7 @@ export function PriceChart({
 
   const pal = getChartPalette(theme);
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
+  const feedStatus = useMarketStatusEntry(slotKey);
   const drawings = allDrawings[slotKey] ?? EMPTY_DRAWINGS;
   const clipId = `vt-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const sourceId = `chart-${paneIndex}`;
@@ -220,6 +224,7 @@ export function PriceChart({
   magnetRef.current = magnet;
   const suppressCrosshairRef = useRef(false);
   const applyDataRef = useRef<(fit: boolean) => void>(() => {});
+  const appliedDataRef = useRef<{ chart: IChartApi; slotKey: string; kind: ChartType; candles: Candle[] } | null>(null);
   const selectedIds = selectedDrawingIds ?? EMPTY_SELECTION;
   const selectedRef = useRef<string[]>(selectedIds);
   selectedRef.current = selectedIds;
@@ -639,7 +644,10 @@ export function PriceChart({
       priceScaleLocked: view.priceScaleLocked,
     });
     applyMainSeriesOptions(built.mainSeries, built.kind, app, candlesRef.current[0]?.close ?? 0);
-    if (built.volumeSeries) applyDataRef.current(false);
+    if (built.volumeSeries) {
+      appliedDataRef.current = null;
+      applyDataRef.current(false);
+    }
     setTick((v) => v + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appearanceSig, theme, autoScale, priceScaleLocked]);
@@ -700,22 +708,55 @@ export function PriceChart({
     if (list.length === 0) return;
     const t = (c: Candle) => c.time as UTCTimestamp;
     const kind = built.kind;
-    if (isOhlcChartType(kind)) {
-      const source = chartSourceCandles(list, kind);
-      built.mainSeries.setData(source.map((c) => ({ time: t(c), open: c.open, high: c.high, low: c.low, close: c.close })));
-    } else {
-      built.mainSeries.setData(list.map((c) => ({ time: t(c), value: c.close })));
+    const app = useChart.getState().appearance;
+    const volumeAvailableFor = (c: Candle) => c.volumeAvailable !== false;
+    const volumePoint = (c: Candle) => ({
+      time: t(c),
+      value: volumeAvailableFor(c) ? c.volume : 0,
+      color: withAlpha(c.close >= c.open ? app.upColor : app.downColor, 0.3),
+    });
+
+    // Incremental updates: live ticks/polls only touch the tail bar(s), so update the
+    // existing series instead of repainting the whole dataset (which resets state).
+    const prev = appliedDataRef.current;
+    const canIncrement =
+      !fit &&
+      prev !== null &&
+      prev.chart === built.chart &&
+      prev.slotKey === slotKey &&
+      prev.kind === kind &&
+      kind !== "heikinAshi" &&
+      kind !== "renko";
+
+    let appliedIncrementally = false;
+    if (canIncrement && prev) {
+      const diff = diffCandles(prev.candles, list);
+      if (!diff.reset) {
+        for (const c of diff.updates) {
+          if (isOhlcChartType(kind)) {
+            built.mainSeries.update({ time: t(c), open: c.open, high: c.high, low: c.low, close: c.close });
+          } else {
+            built.mainSeries.update({ time: t(c), value: c.close });
+          }
+          built.volumeSeries?.update(volumePoint(c));
+        }
+        appliedIncrementally = true;
+      }
     }
-    if (built.volumeSeries) {
-      const app = useChart.getState().appearance;
-      built.volumeSeries.setData(
-        list.map((c) => ({
-          time: t(c),
-          value: c.volume,
-          color: withAlpha(c.close >= c.open ? app.upColor : app.downColor, 0.3),
-        })),
-      );
+
+    if (!appliedIncrementally) {
+      if (isOhlcChartType(kind)) {
+        const source = chartSourceCandles(list, kind);
+        built.mainSeries.setData(source.map((c) => ({ time: t(c), open: c.open, high: c.high, low: c.low, close: c.close })));
+      } else {
+        built.mainSeries.setData(list.map((c) => ({ time: t(c), value: c.close })));
+      }
+      if (built.volumeSeries) {
+        built.volumeSeries.setData(list.map(volumePoint));
+      }
     }
+    appliedDataRef.current = { chart: built.chart, slotKey, kind, candles: list };
+
     const indicatorContext: IndicatorContext | undefined = info?.assetClass ? { assetClass: info.assetClass } : undefined;
     const scripts = useChart.getState().customScripts;
     for (const ind of built.indicatorSeries) {
@@ -1475,17 +1516,13 @@ export function PriceChart({
           <span className="text-faint">·</span>
           <span className="font-medium text-muted">{timeframeLabel(slot.timeframe)}</span>
           <span className="text-faint">·</span>
-          <span className="text-muted">{providerMeta.label}</span>
-          <span
-            className="ml-0.5 inline-flex items-center gap-1 text-[11px] font-medium"
-            style={{ color: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
-          >
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ background: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
-            />
-            {providerMeta.status === "live" ? "Live" : providerMeta.status === "delayed" ? "Delayed" : "Sample"}
-          </span>
+          <MarketStatusBadge
+            state={feedStatus?.state ?? defaultConnectionState(slot.provider)}
+            provider={feedStatus?.provider ?? slot.provider}
+            lastUpdate={feedStatus?.lastUpdate ?? null}
+            note={feedStatus?.routingReason ?? feedStatus?.error ?? feedStatus?.sessionNote ?? null}
+            compact
+          />
           {replay ? (
             <span
               className="ml-0.5 inline-flex items-center rounded-[4px] border px-1 py-px text-[9px] font-bold uppercase tracking-wide"

@@ -1,11 +1,19 @@
 import { NextResponse } from "next/server";
 import { cached } from "@/lib/market/cache";
 import { instrumentsForProvider } from "@/lib/market/instruments";
+import { ROUTING_POLICY } from "@/lib/market/router";
 import { scanSymbols } from "@/lib/scanner";
-import { isProvider, isTimeframe, providerInfo } from "@/lib/types";
+import { isProvider, isTimeframe, providerInfo, type DataStatus, type ProviderId } from "@/lib/types";
 import { clientIp, jsonError, rateLimit, rateLimitResponse } from "@/lib/server/http";
 
 export const dynamic = "force-dynamic";
+
+function summarizeStatus(results: Array<{ dataStatus: DataStatus }>): DataStatus {
+  if (results.length === 0) return "live";
+  if (results.every((r) => r.dataStatus === "live")) return "live";
+  if (results.every((r) => r.dataStatus === "sample")) return "sample";
+  return "delayed";
+}
 
 export async function GET(req: Request) {
   const rl = rateLimit(`scanner:${clientIp(req)}`, 30, 60_000);
@@ -34,16 +42,19 @@ export async function GET(req: Request) {
         Math.abs(r.score) >= minScore &&
         (bias === "all" || (bias === "bullish" ? r.score > 0 : bias === "bearish" ? r.score < 0 : r.score === 0)),
     );
+    const sourceProviders = [...new Set(results.map((r) => r.sourceProvider ?? providerParam))] as ProviderId[];
     return NextResponse.json(
       {
         provider: providerParam,
+        sourceProviders,
         timeframe: timeframeParam,
         bias,
         minScore,
-        status: providerInfo(providerParam).status,
-        source: providerInfo(providerParam).label,
+        status: summarizeStatus(results),
+        source: sourceProviders.map((p) => providerInfo(p).label).join(" + "),
         scanned: selected.length,
         generatedAt: new Date().toISOString(),
+        routingPolicy: ROUTING_POLICY,
         methodology:
           "Deterministic additive checklist: structure event, trend, SMA20/50, RSI(14), active FVGs, premium/discount and recent liquidity sweeps. Technical screen only — not a prediction or investment advice.",
         results: filtered,

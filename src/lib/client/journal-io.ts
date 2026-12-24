@@ -1,7 +1,7 @@
 "use client";
 
 import type { JournalTrade, TradeDirection, TradeStatus } from "@/lib/performance";
-import type { ProviderId } from "@/lib/types";
+import { isProvider, type ProviderId } from "@/lib/types";
 
 export type ImportedTrade = Omit<JournalTrade, "id" | "createdAt" | "updatedAt"> & { id?: string };
 
@@ -127,7 +127,7 @@ export function parseJournalImport(text: string): { ok: true; trades: ImportedTr
     const target = num(r.takeProfit);
     const fees = num(r.fees);
     const providerRaw = str(r.provider);
-    const provider = providerRaw === "binance" || providerRaw === "yahoo" || providerRaw === "demo" ? (providerRaw as ProviderId) : undefined;
+    const provider = isProvider(providerRaw) ? providerRaw : undefined;
     const id = str(r.id) || undefined;
     trades.push({
       id,

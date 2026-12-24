@@ -720,7 +720,7 @@ export function IntelligenceClient() {
                 <CardHeader title="Data provenance" subtitle="Quality and source of everything on this page" icon={<Layers size={16} />} />
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 p-4 text-xs sm:p-5">
                   <Metric label="Provider" value={meta.label} />
-                  <Metric label="Status" value={status === "live" ? "Live" : status === "delayed" ? "Delayed" : "Sample data"} />
+                  <Metric label="Status" value={status === "live" ? "Real-time source" : status === "delayed" ? "Delayed" : "DEMO sample"} />
                   <Metric label="Source" value={data?.source ?? meta.label} />
                   <Metric label="Timeframe" value={timeframeLabel(slot.timeframe)} />
                   <Metric label="Bars loaded" value={String(candles.length)} />

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { INSTRUMENTS, instrumentsForProvider, searchInstruments } from "@/lib/market/instruments";
-import { isProvider, PROVIDERS } from "@/lib/types";
+import { isProvider, PROVIDER_IDS, PROVIDERS } from "@/lib/types";
+import { providerCapabilities } from "@/lib/market/capabilities";
+import { providerConfiguration } from "@/lib/market/config";
+import { ROUTING_POLICY } from "@/lib/market/router";
 import { jsonError, rateLimit, rateLimitResponse, clientIp } from "@/lib/server/http";
 
 export const dynamic = "force-dynamic";
@@ -10,9 +13,11 @@ export async function GET(req: Request) {
   if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
   const url = new URL(req.url);
   const providerParam = url.searchParams.get("provider");
-  let provider: "all" | "binance" | "yahoo" | "demo" = "all";
+  let provider: "all" | (typeof PROVIDER_IDS)[number] = "all";
   if (providerParam && providerParam !== "all") {
-    if (!isProvider(providerParam)) return jsonError("Unknown provider. Use binance, yahoo, demo or all.", 400);
+    if (!isProvider(providerParam)) {
+      return jsonError("Unknown provider. Use binance, twelvedata, deriv, yahoo, demo or all.", 400);
+    }
     provider = providerParam;
   }
   const q = url.searchParams.get("q") ?? "";
@@ -22,5 +27,12 @@ export async function GET(req: Request) {
     instruments,
     total: provider === "all" ? INSTRUMENTS.length : instrumentsForProvider(provider).length,
     providers: PROVIDERS,
+    providerStatus: PROVIDER_IDS.map((id) => ({
+      id,
+      configured: providerConfiguration(id).configured,
+      missingEnv: providerConfiguration(id).missingEnv,
+      capabilities: providerCapabilities(id),
+    })),
+    routingPolicy: ROUTING_POLICY,
   });
 }

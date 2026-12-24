@@ -1,5 +1,7 @@
 "use client";
 
+import { isProvider } from "@/lib/types";
+
 import { useEffect, useRef } from "react";
 import { useAuth } from "@/components/auth-provider";
 import {
@@ -79,7 +81,7 @@ function applyRemote(snap: CloudSnapshot) {
     const cur = usePreferences.getState();
     const patch: Record<string, unknown> = {};
     if (src.theme === "dark" || src.theme === "light") patch.theme = src.theme;
-    if (src.defaultProvider === "binance" || src.defaultProvider === "yahoo" || src.defaultProvider === "demo") patch.defaultProvider = src.defaultProvider;
+    if (isProvider(src.defaultProvider)) patch.defaultProvider = src.defaultProvider;
     if (typeof src.defaultSymbol === "string" && src.defaultSymbol) patch.defaultSymbol = src.defaultSymbol;
     if (typeof src.defaultTimeframe === "string") patch.defaultTimeframe = src.defaultTimeframe;
     for (const k of ["quotesPollMs"] as const) {

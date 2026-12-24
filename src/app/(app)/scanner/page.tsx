@@ -164,9 +164,11 @@ export default function ScannerPage() {
         <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
           <Field label="Market universe" className="lg:col-span-3">
             <Select value={provider} onChange={(e) => setProvider(e.target.value as ProviderId)}>
-              <option value="binance">Binance · crypto · live</option>
+              <option value="binance">Binance · crypto · real-time REST scan</option>
+              <option value="twelvedata">Twelve Data · forex, stocks & indices · keys required</option>
+              <option value="deriv">Deriv · synthetic indices · key required</option>
               <option value="yahoo">Yahoo Finance · macro & stocks · delayed</option>
-              <option value="demo">Sample data · synthetic</option>
+              <option value="demo">DEMO · synthetic sample</option>
             </Select>
           </Field>
           <Field label="Timeframe" className="lg:col-span-2">

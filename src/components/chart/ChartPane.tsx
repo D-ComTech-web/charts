@@ -1,5 +1,6 @@
 "use client";
 
+import { useMarketStream } from "@/lib/client/market-stream";
 import { useCandles } from "@/lib/client/queries";
 import { cls } from "@/lib/format";
 import type { ChartSlot } from "@/store/chart";
@@ -33,6 +34,7 @@ export function ChartPane({
 }: ChartPaneProps) {
   const quotesPollMs = usePreferences((s) => s.quotesPollMs);
   const query = useCandles(slot, quotesPollMs);
+  useMarketStream(slot, query);
   const all = query.data?.candles ?? [];
   const replaying = replayIndex > 0;
   const candles = replaying ? all.slice(0, Math.max(1, Math.min(replayIndex, all.length))) : all;

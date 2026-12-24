@@ -43,7 +43,7 @@ import { isSupabaseConfigured } from "@/lib/cloud/supabase";
 import { toast } from "@/lib/client/toast";
 import { cls, fmtDateTime, fmtPrice, toLocalDateKey } from "@/lib/format";
 import { findInstrument, instrumentLabel, INSTRUMENTS } from "@/lib/market/instruments";
-import { isProvider, isTimeframe, providerInfo, TIMEFRAMES, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
+import { isProvider, isTimeframe, providerInfo, TIMEFRAMES, timeframeLabel, type ProviderId, type Timeframe, PROVIDER_IDS } from "@/lib/types";
 import { useAlerts, type AlertRule } from "@/store/alerts";
 import { usePreferences } from "@/store/preferences";
 
@@ -604,7 +604,7 @@ export function AlertsClient() {
                 <strong className="text-ink">Missing data never triggers.</strong> If candles or the quote are unavailable, the rule simply waits and reports “Price or threshold unavailable.”
               </li>
               <li>
-                <strong className="text-ink">Data quality matters.</strong> Delayed Yahoo data and synthetic sample series behave differently from live Binance prices; each rule shows its provider status.
+                <strong className="text-ink">Data quality matters.</strong> Delayed Yahoo data and DEMO sample series behave differently from real-time Binance prices; each rule shows its provider status. Scans use REST polling, which is never labelled LIVE.
               </li>
             </ul>
             <p className="border-t border-line px-4 py-2.5 text-[11px] leading-relaxed text-faint sm:px-5">
@@ -657,11 +657,11 @@ export function AlertsClient() {
                     updateField("symbol", sym);
                   }}
                 >
-                  {(["binance", "yahoo", "demo"] as ProviderId[]).map((p) => {
+                  {PROVIDER_IDS.map((p) => {
                     const list = groupedInstruments.get(p) ?? [];
                     if (list.length === 0) return null;
                     return (
-                      <optgroup key={p} label={`${providerInfo(p).label} · ${providerInfo(p).status === "live" ? "live" : providerInfo(p).status === "delayed" ? "delayed" : "sample"}`}>
+                      <optgroup key={p} label={`${providerInfo(p).label} · ${providerInfo(p).status === "live" ? "real-time provider" : providerInfo(p).status === "delayed" ? "delayed" : "DEMO"}`}>
                         {list.map((inst) => (
                           <option key={`${p}:${inst.symbol}`} value={`${p}:${inst.symbol}`}>
                             {instrumentLabel(p, inst.symbol)} — {inst.name}

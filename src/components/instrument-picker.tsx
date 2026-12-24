@@ -5,8 +5,9 @@ import { Search } from "lucide-react";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { Badge, Input, Modal } from "@/components/ui";
 import { cls } from "@/lib/format";
+import { useProviderStatus } from "@/lib/client/queries";
 import { ASSET_CLASS_LABEL, instrumentLabel, searchInstruments } from "@/lib/market/instruments";
-import { providerInfo, statusLabel, type ProviderId } from "@/lib/types";
+import { PROVIDER_IDS, providerInfo, statusLabel, type ProviderId } from "@/lib/types";
 
 export interface InstrumentPickerModalProps {
   open: boolean;
@@ -29,22 +30,31 @@ export function InstrumentPickerModal({
   current,
   onSelect,
   title = "Choose an instrument",
-  subtitle = "Crypto pairs stream live from Binance. Yahoo Finance covers forex, stocks, indices and commodities with delayed data. Sample series are synthetic development data.",
+  subtitle = "Binance crypto streams over a public WebSocket. Twelve Data (forex, metals, commodities, stocks, indices) and Deriv (synthetic indices) require server-side credentials — if unconfigured, Twelve Data instruments fall back to delayed Yahoo Finance for the same instrument where available. DEMO series are synthetic development data, never real prices.",
   allowedProviders,
 }: InstrumentPickerModalProps) {
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState<ProviderId | "all">("all");
+  const providerStatus = useProviderStatus();
 
   const results = useMemo(() => {
     const list = searchInstruments(provider, query, 200);
     return allowedProviders ? list.filter((i) => allowedProviders.includes(i.provider)) : list;
   }, [provider, query, allowedProviders]);
 
+  const statusById = useMemo(() => {
+    const map = new Map<ProviderId, { configured: boolean; missingEnv: string[] }>();
+    for (const p of providerStatus.data?.providers ?? []) map.set(p.id, { configured: p.configured, missingEnv: p.missingEnv });
+    return map;
+  }, [providerStatus.data]);
+
   const allFilters: Array<{ id: ProviderId | "all"; label: string }> = [
     { id: "all", label: "All" },
-    { id: "binance", label: "Binance · live" },
+    { id: "binance", label: "Binance · stream" },
+    { id: "twelvedata", label: "Twelve Data" },
+    { id: "deriv", label: "Deriv" },
     { id: "yahoo", label: "Yahoo · delayed" },
-    { id: "demo", label: "Sample" },
+    { id: "demo", label: "DEMO" },
   ];
   const filters = allowedProviders ? allFilters.filter((f) => f.id === "all" || allowedProviders.includes(f.id as ProviderId)) : allFilters;
 
@@ -87,6 +97,8 @@ export function InstrumentPickerModal({
               {results.map((inst) => {
                 const active = current?.provider === inst.provider && current?.symbol === inst.symbol;
                 const meta = providerInfo(inst.provider);
+                const cfg = statusById.get(inst.provider);
+                const needsCredentials = PROVIDER_IDS.includes(inst.provider) && (inst.provider === "twelvedata" || inst.provider === "deriv");
                 return (
                   <li key={`${inst.provider}:${inst.symbol}`}>
                     <button
@@ -111,7 +123,13 @@ export function InstrumentPickerModal({
                       </span>
                       <span className="flex shrink-0 items-center gap-2">
                         <span className="hidden text-[11px] text-faint sm:inline">{meta.label}</span>
-                        <Badge tone={meta.status === "live" ? "up" : meta.status === "delayed" ? "warn" : "purple"}>{statusLabel(meta.status)}</Badge>
+                        {needsCredentials && cfg && !cfg.configured ? (
+                          <Badge tone="warn">Not configured</Badge>
+                        ) : needsCredentials && !cfg ? (
+                          <Badge tone="warn">Needs server key</Badge>
+                        ) : (
+                          <Badge tone={meta.status === "live" ? "up" : meta.status === "delayed" ? "warn" : "purple"}>{statusLabel(meta.status)}</Badge>
+                        )}
                       </span>
                     </button>
                   </li>

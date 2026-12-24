@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   ArrowUpRight,
   BellRing,
   BrickWall,
@@ -59,13 +60,15 @@ import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/ch
 import { DrawingToolbar, MobileDrawingMenu, toolIconFor } from "@/components/chart/drawing-toolbar";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
+import { MarketStatusBadge } from "@/components/market-status-badge";
 import { Button, Field, Input, Modal, Segmented, Select, Toggle } from "@/components/ui";
 import { getChartControls, takeChartSnapshot } from "@/lib/client/chart-registry";
 import { useCandles, useQuotes } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
 import { clamp, cls, fmtCompact, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
 import { instrumentLabel, searchInstruments } from "@/lib/market/instruments";
-import { isProvider, isTimeframe, providerInfo, statusLabel, TIMEFRAMES, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
+import { isProvider, isTimeframe, providerInfo, TIMEFRAMES, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
+import { defaultConnectionState, slotStatusKey, useMarketStatusEntry } from "@/store/market-status";
 import { useAlerts } from "@/store/alerts";
 import {
   CHART_TIMEZONES,
@@ -146,6 +149,7 @@ const PANEL_TABS: Array<{ id: PanelTab; label: string; icon: LucideIcon }> = [
   { id: "objects", label: "Object tree", icon: Layers },
   { id: "structure", label: "Structure", icon: TrendingUp },
   { id: "indicators", label: "Indicators", icon: SlidersHorizontal },
+  { id: "data", label: "Data feed", icon: Activity },
   { id: "ai", label: "AI analyst", icon: Sparkles },
 ];
 
@@ -154,6 +158,10 @@ const FEED_ALIASES: Record<string, ProviderId> = {
   forex: "yahoo",
   yahoo: "yahoo",
   binance: "binance",
+  twelvedata: "twelvedata",
+  td: "twelvedata",
+  deriv: "deriv",
+  synthetic: "deriv",
   demo: "demo",
   sample: "demo",
 };
@@ -351,7 +359,8 @@ export function ChartPageClient() {
   // Quote ticker for the active chart
   const quoteQuery = useQuotes(active.provider, [active.symbol], quotesPollMs);
   const quote = quoteQuery.data?.quotes.find((q) => q.symbol === active.symbol);
-  const quoteStatus = quoteQuery.data?.status ?? providerInfo(active.provider).status;
+  const feedStatus = useMarketStatusEntry(slotStatusKey(active));
+  const feedState = feedStatus?.state ?? defaultConnectionState(active.provider);
   const quoteUp = quote ? quote.changePercent >= 0 : true;
 
   // Replay playback
@@ -906,17 +915,16 @@ export function ChartPageClient() {
                 <span className="tabular truncate text-[13px] font-semibold text-ink">{fmtPrice(quote.price)}</span>
                 <span className={cls("tabular text-[11px] font-semibold", quoteUp ? "text-up" : "text-down")}>{fmtPct(quote.changePercent)}</span>
               </div>
-              <div className="mt-1 flex items-center gap-1 text-[10px] leading-none text-faint">
-                <span
-                  className={cls(
-                    "inline-block h-1.5 w-1.5 rounded-full",
-                    quoteStatus === "live" ? "bg-up animate-dot" : quoteStatus === "delayed" ? "bg-warn" : "bg-purple",
-                  )}
+              <div className="mt-1 flex min-w-0 items-center gap-1 text-[10px] leading-none text-faint">
+                <MarketStatusBadge
+                  state={feedState}
+                  provider={feedStatus?.provider ?? active.provider}
+                  lastUpdate={feedStatus?.lastUpdate ?? (quote ? quote.time * 1000 : null)}
+                  note={feedStatus?.routingReason ?? feedStatus?.error ?? null}
+                  compact
+                  showTime={false}
                 />
-                <span className="truncate">
-                  {statusLabel(quoteStatus)}
-                  {quote.volume !== undefined ? ` · Vol ${fmtCompact(quote.volume, compactNumbers)}` : ""}
-                </span>
+                {quote.volume !== undefined ? <span className="truncate">· Vol {fmtCompact(quote.volume, compactNumbers)}</span> : null}
               </div>
             </>
           ) : (
@@ -1442,6 +1450,7 @@ export function ChartPageClient() {
           <ChartSidePanel
             slot={active}
             candles={visibleCandles}
+            marketData={activeQuery.data}
             selectedDrawingIds={selectedDrawingIds}
             onSelectDrawings={setSelectedDrawingIds}
             tab={panelTab}

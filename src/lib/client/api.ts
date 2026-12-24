@@ -1,7 +1,9 @@
 "use client";
 
-import type { Candle, DataStatus, Instrument, ProviderId, Quote, Timeframe } from "@/lib/types";
+import type { Candle, DataStatus, Instrument, ProviderId, Quote, Tick, Timeframe } from "@/lib/types";
 import type { ScanResult } from "@/lib/scanner";
+import type { ProviderCapabilities } from "@/lib/market/capabilities";
+import type { DataQualityReport } from "@/lib/market/quality";
 
 export class ApiError extends Error {
   status: number;
@@ -38,17 +40,43 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return body as T;
 }
 
+export interface RoutingInfo {
+  requestedProvider: ProviderId;
+  provider: ProviderId;
+  fallback: boolean;
+  skips: Array<{ provider: ProviderId; reason: string; code?: string }>;
+  reason: string | null;
+  policy?: string;
+}
+
+export interface MarketSessionInfo {
+  open: boolean;
+  session: string;
+  note: string;
+  checkedAt: string;
+}
+
 export interface CandleResponse {
   provider: ProviderId;
+  requestedProvider?: ProviderId;
   symbol: string;
+  requestedSymbol?: string;
   display: string;
   name: string;
   assetClass: Instrument["assetClass"];
   timeframe: Timeframe;
   limit: number;
   status: DataStatus;
+  delayed?: boolean;
+  synthetic?: boolean;
   source: string;
   fetchedAt: string;
+  lastUpdate?: string;
+  streaming?: { available: boolean; note: string };
+  volume?: string;
+  marketStatus?: MarketSessionInfo;
+  routing?: RoutingInfo;
+  quality?: DataQualityReport;
   candles: Candle[];
 }
 
@@ -57,18 +85,85 @@ export function fetchCandles(provider: ProviderId, symbol: string, timeframe: Ti
   return getJson<CandleResponse>(`/api/market/candles?${q.toString()}`, signal);
 }
 
+export interface QuoteUnavailable {
+  symbol: string;
+  error: string;
+  code?: string;
+  missingEnv?: string[];
+}
+
 export interface QuotesResponse {
   provider: ProviderId;
+  requestedProvider?: ProviderId;
+  providers?: ProviderId[];
   status: DataStatus;
   source: string;
   fetchedAt: string;
   quotes: Quote[];
   rejected: string[];
+  unavailable?: QuoteUnavailable[];
+  routing?: {
+    policy: string;
+    fallback: boolean;
+    skips: Array<{ provider: ProviderId; reason: string; code?: string }>;
+    reasons: string[];
+  };
 }
 
 export function fetchQuotes(provider: ProviderId, symbols: string[], signal?: AbortSignal): Promise<QuotesResponse> {
   const q = new URLSearchParams({ provider, symbols: symbols.join(",") });
   return getJson<QuotesResponse>(`/api/market/quotes?${q.toString()}`, signal);
+}
+
+export interface ProviderStatusEntry {
+  id: ProviderId;
+  label: string;
+  status: DataStatus;
+  note: string;
+  configured: boolean;
+  missingEnv: string[];
+  requiresCredentials: string[];
+  capabilities: ProviderCapabilities;
+}
+
+export interface ProvidersResponse {
+  providers: ProviderStatusEntry[];
+  routingPolicy: string;
+  generatedAt: string;
+}
+
+export function fetchProviderStatus(signal?: AbortSignal): Promise<ProvidersResponse> {
+  return getJson<ProvidersResponse>("/api/market/providers", signal);
+}
+
+export interface LookupResponse {
+  provider: ProviderId | "all";
+  configured?: boolean;
+  missingEnv?: string[];
+  results: Instrument[];
+  total: number;
+  source?: string;
+  note?: string;
+}
+
+export function fetchSymbolLookup(provider: ProviderId | "all", query: string, signal?: AbortSignal): Promise<LookupResponse> {
+  const q = new URLSearchParams({ provider, q: query, limit: "30" });
+  return getJson<LookupResponse>(`/api/market/lookup?${q.toString()}`, signal);
+}
+
+export interface TicksResponse {
+  provider: ProviderId;
+  symbol: string;
+  requestedProvider: ProviderId;
+  requestedSymbol: string;
+  count: number;
+  ticks: Tick[];
+  fetchedAt: string;
+}
+
+export function fetchTicks(provider: ProviderId, symbol: string, count = 100, signal?: AbortSignal): Promise<TicksResponse> {
+  const q = new URLSearchParams({ provider, symbol, count: String(count) });
+  return getJson<TicksResponse>(`/api/market/ticks?${q.toString()}`, signal);
 }
 
 export interface InstrumentsResponse {
@@ -83,6 +178,7 @@ export function fetchInstruments(provider: ProviderId | "all" = "all", query = "
 
 export interface ScannerResponse {
   provider: ProviderId;
+  sourceProviders?: ProviderId[];
   timeframe: Timeframe;
   bias: string;
   minScore: number;

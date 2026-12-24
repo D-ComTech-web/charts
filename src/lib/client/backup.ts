@@ -8,7 +8,7 @@ import { useAlerts, type AlertEvent, type AlertRule } from "@/store/alerts";
 import { useScannerPresets, type ScannerPreset } from "@/store/scanner";
 import { useAi, type AiConversation } from "@/store/ai";
 import type { JournalTrade } from "@/lib/performance";
-import type { ProviderId, Timeframe } from "@/lib/types";
+import { isProvider, type ProviderId, type Timeframe } from "@/lib/types";
 
 export interface PreferencesBackup {
   theme: ThemeMode;
@@ -201,7 +201,7 @@ export function applyBackup(backup: VantickBackup): void {
   const p = backup.preferences;
   usePreferences.getState().update({
     theme: p.theme === "light" ? "light" : "dark",
-    defaultProvider: (p.defaultProvider === "yahoo" || p.defaultProvider === "demo" ? p.defaultProvider : "binance") as ProviderId,
+    defaultProvider: (isProvider(p.defaultProvider) ? p.defaultProvider : "binance") as ProviderId,
     defaultSymbol: p.defaultSymbol,
     defaultTimeframe: p.defaultTimeframe as Timeframe,
     quotesPollMs: p.quotesPollMs,

@@ -143,13 +143,13 @@ export function Badge({ tone = "neutral", className, children }: { tone?: Tone; 
 
 export function StatusPill({ status, label, className }: { status: DataStatus; label?: string; className?: string }) {
   const tone: Tone = status === "live" ? "up" : status === "delayed" ? "warn" : "purple";
-  const text = label ?? (status === "live" ? "Live" : status === "delayed" ? "Delayed" : "Sample data");
+  const text = label ?? (status === "live" ? "Real-time" : status === "delayed" ? "Delayed" : "DEMO");
   const title =
     status === "live"
-      ? "Live public market data streamed/polled from the exchange."
+      ? "Real-time provider source. Polling is never labelled LIVE — see the chart legend or Data feed panel for the live connection state."
       : status === "delayed"
         ? "Delayed / unofficial market data. May lag the live market."
-        : "Sample synthetic data for development. Not real market prices.";
+        : "DEMO sample data for development. Not real market prices.";
   return (
     <span
       title={title}

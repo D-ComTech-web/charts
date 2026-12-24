@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
@@ -32,9 +33,11 @@ import {
 } from "lucide-react";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
+import { MarketStatusBadge } from "@/components/market-status-badge";
 import { Badge, Button, EmptyState, Field, Input, Select, Toggle } from "@/components/ui";
-import { fetchAiStatus, streamAi } from "@/lib/client/api";
-import { useQuotes } from "@/lib/client/queries";
+import { fetchAiStatus, fetchQuotes, streamAi, type CandleResponse, type QuotesResponse } from "@/lib/client/api";
+import { useBinanceMiniTickers } from "@/lib/client/market-stream";
+import { quoteRefetchMs, quotesQueryKey, useProviderStatus, useQuotes } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
 import { buildAnalysisContext } from "@/lib/ai-context";
 import { ALERT_CONDITIONS, alertConditionDef, type AlertConditionType } from "@/lib/alerts";
@@ -42,7 +45,7 @@ import { cls, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
 import { latestIndicatorSnapshot } from "@/lib/indicators";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { analyzeStructure } from "@/lib/structure";
-import { providerInfo, timeframeLabel, type Candle, type ProviderId } from "@/lib/types";
+import { PROVIDER_IDS, providerInfo, timeframeLabel, type Candle, type ConnectionState, type ProviderId } from "@/lib/types";
 import { useAi } from "@/store/ai";
 import { useAlerts } from "@/store/alerts";
 import {
@@ -62,9 +65,11 @@ import {
   type DrawingStyle,
 } from "@/store/chart";
 import { usePreferences } from "@/store/preferences";
+import { useMarketStatusEntry } from "@/store/market-status";
 import { useWatchlist } from "@/store/watchlist";
+import { MarketDataPanel } from "./MarketDataPanel";
 
-export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "alerts" | "ai";
+export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "data" | "alerts" | "ai";
 
 const EMPTY: Drawing[] = [];
 
@@ -76,6 +81,14 @@ export { IndicatorManager };
 // Watchlist dock panel (real quotes + CRUD through the shared watchlist store)
 // ---------------------------------------------------------------------------
 
+const PROVIDER_SHORT: Record<ProviderId, string> = {
+  binance: "BN",
+  twelvedata: "TD",
+  deriv: "DV",
+  yahoo: "YF",
+  demo: "DEMO",
+};
+
 function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelectInstrument?: (provider: ProviderId, symbol: string) => void }) {
   const lists = useWatchlist((s) => s.lists);
   const activeListId = useWatchlist((s) => s.activeListId);
@@ -84,6 +97,8 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
   const addItem = useWatchlist((s) => s.addItem);
   const removeItem = useWatchlist((s) => s.removeItem);
   const quotesPollMs = usePreferences((s) => s.quotesPollMs);
+  const binanceTicker = useMarketStatusEntry("watchlist:tickers:binance");
+  const providersQ = useProviderStatus();
 
   const activeList = lists.find((l) => l.id === activeListId) ?? lists[0];
   const items = activeList?.items ?? [];
@@ -108,32 +123,88 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
   }, [menuOpen]);
 
   const symbolsByProvider = useMemo(() => {
-    const groups: Record<ProviderId, string[]> = { binance: [], yahoo: [], demo: [] };
-    for (const it of items) groups[it.provider].push(it.symbol);
+    const groups: Record<ProviderId, string[]> = { binance: [], twelvedata: [], deriv: [], yahoo: [], demo: [] };
+    for (const it of items) groups[it.provider]?.push(it.symbol);
     return groups;
   }, [items]);
 
-  const binanceQ = useQuotes("binance", symbolsByProvider.binance, quotesPollMs);
-  const yahooQ = useQuotes("yahoo", symbolsByProvider.yahoo, quotesPollMs);
-  const demoQ = useQuotes("demo", symbolsByProvider.demo, quotesPollMs);
+  const groups = useMemo(
+    () => PROVIDER_IDS.filter((id) => (symbolsByProvider[id]?.length ?? 0) > 0).map((id) => ({ provider: id, symbols: symbolsByProvider[id]! })),
+    [symbolsByProvider],
+  );
+
+  // Binance watchlist quotes stream live over the public WebSocket (fallback: REST polling).
+  useBinanceMiniTickers(symbolsByProvider.binance);
+
+  const results = useQueries({
+    queries: groups.map((g) => ({
+      queryKey: quotesQueryKey(g.provider, g.symbols),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchQuotes(g.provider, g.symbols, signal),
+      staleTime: 3000,
+      refetchInterval: quoteRefetchMs(g.provider, quotesPollMs),
+      refetchIntervalInBackground: false,
+      retry: 1,
+    })),
+  });
 
   const quoteMap = useMemo(() => {
     const map = new Map<string, { price: number; changePercent: number; status: string }>();
-    for (const [provider, q] of [
-      ["binance", binanceQ.data],
-      ["yahoo", yahooQ.data],
-      ["demo", demoQ.data],
-    ] as const) {
-      for (const quote of q?.quotes ?? []) map.set(`${provider}:${quote.symbol}`, quote);
-    }
+    results.forEach((r, i) => {
+      const g = groups[i];
+      const data = r.data as QuotesResponse | undefined;
+      if (!g || !data) return;
+      for (const quote of data.quotes) map.set(`${g.provider}:${quote.symbol}`, quote);
+    });
     return map;
-  }, [binanceQ.data, yahooQ.data, demoQ.data]);
+  }, [results, groups]);
 
-  const anyLoading = binanceQ.isFetching || yahooQ.isFetching || demoQ.isFetching;
-  const allError = items.length > 0 && binanceQ.isError && yahooQ.isError && demoQ.isError;
-  const hasYahoo = symbolsByProvider.yahoo.length > 0;
-  const hasBinance = symbolsByProvider.binance.length > 0;
-  const hasDemo = symbolsByProvider.demo.length > 0;
+  const anyLoading = results.some((r) => r.isFetching);
+  const allError = items.length > 0 && results.length > 0 && results.every((r) => r.isError);
+
+  const feedChips = useMemo(() => {
+    const chips: Array<{ key: string; provider: ProviderId; state: ConnectionState; lastUpdate: number | null; note: string | null }> = [];
+    groups.forEach((g, i) => {
+      const res = results[i];
+      const data = res?.data as QuotesResponse | undefined;
+      const err = res?.isError ? (res.error instanceof Error ? res.error.message : "Quote request failed.") : null;
+      const errCode = res?.isError && res.error && typeof res.error === "object" && "code" in res.error ? (res.error as { code?: string }).code : undefined;
+      const fallbackUpdated = data ? Date.parse(data.fetchedAt) || null : (res?.dataUpdatedAt ?? null);
+      if (g.provider === "binance") {
+        if (binanceTicker) {
+          chips.push({ key: "binance-ws", provider: binanceTicker.provider, state: binanceTicker.state, lastUpdate: binanceTicker.lastUpdate ?? fallbackUpdated, note: binanceTicker.error });
+        } else {
+          chips.push({
+            key: "binance-poll",
+            provider: "binance",
+            state: res?.isError ? "offline" : data ? "polling" : "connecting",
+            lastUpdate: fallbackUpdated,
+            note: err,
+          });
+        }
+        return;
+      }
+      if (g.provider === "yahoo") {
+        const actual = data?.providers?.[0] ?? "yahoo";
+        const cfg = providersQ.data?.providers.find((p) => p.id === actual);
+        if (res?.isError) chips.push({ key: "yahoo", provider: "yahoo", state: "offline", lastUpdate: fallbackUpdated, note: err });
+        else if (actual !== "yahoo") chips.push({ key: "yahoo", provider: actual, state: data?.status === "live" ? "polling" : "delayed", lastUpdate: fallbackUpdated, note: null });
+        else chips.push({ key: "yahoo", provider: "yahoo", state: "delayed", lastUpdate: fallbackUpdated, note: cfg?.configured === false ? null : null });
+        return;
+      }
+      if (g.provider === "demo") {
+        chips.push({ key: "demo", provider: "demo", state: "demo", lastUpdate: fallbackUpdated, note: "DEMO sample data" });
+        return;
+      }
+      // Twelve Data / Deriv watchlist quotes are polled; route fallback may have served delayed Yahoo data.
+      const actual = data?.provider ?? g.provider;
+      let state: ConnectionState = "polling";
+      if (res?.isError) state = errCode === "not_configured" ? "not_configured" : "offline";
+      else if (!data) state = "connecting";
+      else if (data.status === "delayed" || actual === "yahoo") state = "delayed";
+      chips.push({ key: `${g.provider}-${actual}`, provider: actual, state, lastUpdate: fallbackUpdated, note: err });
+    });
+    return chips;
+  }, [groups, results, binanceTicker, providersQ.data]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -211,7 +282,7 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
       {items.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 text-center">
           <p className="text-[13px] font-medium text-ink">No symbols in this list</p>
-          <p className="mt-1 text-[11px] leading-relaxed text-muted">Add a market to start tracking live quotes next to your chart.</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted">Add a market to track quotes next to your chart.</p>
           <Button variant="primary" size="sm" icon={<Plus size={14} />} className="mt-3" onClick={() => setAddOpen(true)}>
             Add symbol
           </Button>
@@ -233,7 +304,7 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
                     <InstrumentIcon provider={item.provider} symbol={item.symbol} size={16} />
                     <span className={cls("truncate text-[13px] font-medium", isCurrent ? "text-ink" : "text-ink/90")}>{instrumentLabel(item.provider, item.symbol)}</span>
-                    <span className="hidden text-[9px] uppercase tracking-wide text-faint xl:inline">{item.provider === "yahoo" ? "YF" : item.provider === "binance" ? "BN" : "SMP"}</span>
+                    <span className="hidden text-[9px] uppercase tracking-wide text-faint xl:inline">{PROVIDER_SHORT[item.provider]}</span>
                   </span>
                   <span className="tabular w-[64px] shrink-0 text-right text-[12.5px] text-ink">{q ? fmtPrice(q.price) : "—"}</span>
                   <span className={cls("tabular w-[60px] shrink-0 text-right text-[12px] font-medium", q ? (up ? "text-up" : "text-down") : "text-faint")}>
@@ -257,17 +328,15 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
         </ul>
       )}
 
-      <div className="flex shrink-0 items-center gap-1.5 border-t border-line px-3 py-2 text-[10.5px] text-faint">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-line px-3 py-2 text-[10.5px] text-faint">
         {allError ? (
           <span className="text-down">Quotes unavailable — retrying automatically</span>
+        ) : feedChips.length === 0 ? (
+          <span>{providerInfo(slot.provider).label}</span>
         ) : (
-          <>
-            <span className={cls("h-1.5 w-1.5 rounded-full", hasBinance ? "bg-up animate-dot" : hasYahoo ? "bg-warn" : hasDemo ? "bg-purple" : "bg-faint")} />
-            <span>
-              {hasBinance ? "Live · Binance" : hasYahoo ? "Delayed · Yahoo Finance" : hasDemo ? "Sample data" : providerInfo(slot.provider).label}
-              {hasBinance && hasYahoo ? " + Yahoo" : ""}
-            </span>
-          </>
+          feedChips.map((chip) => (
+            <MarketStatusBadge key={chip.key} state={chip.state} provider={chip.provider} lastUpdate={chip.lastUpdate} note={chip.note} compact />
+          ))
         )}
       </div>
 
@@ -1505,6 +1574,7 @@ const TAB_TITLES: Record<PanelTab, string> = {
   objects: "Object tree",
   indicators: "Indicators",
   structure: "Structure",
+  data: "Data feed",
   alerts: "Alerts",
   ai: "AI analyst",
 };
@@ -1514,6 +1584,7 @@ const TAB_ICONS: Record<PanelTab, LucideIcon> = {
   objects: Layers,
   indicators: SlidersHorizontal,
   structure: TrendingUp,
+  data: Activity,
   alerts: BellRing,
   ai: Sparkles,
 };
@@ -1521,6 +1592,7 @@ const TAB_ICONS: Record<PanelTab, LucideIcon> = {
 export function ChartSidePanel({
   slot,
   candles,
+  marketData,
   selectedDrawingIds,
   onSelectDrawings,
   tab,
@@ -1531,6 +1603,7 @@ export function ChartSidePanel({
 }: {
   slot: ChartSlot;
   candles: Candle[];
+  marketData?: CandleResponse;
   selectedDrawingIds: string[];
   onSelectDrawings: (ids: string[]) => void;
   tab: PanelTab;
@@ -1546,6 +1619,7 @@ export function ChartSidePanel({
   else if (tab === "objects") body = <ObjectsPanel slotKey={slotKey} selectedIds={selectedDrawingIds} onSelectDrawings={onSelectDrawings} />;
   else if (tab === "indicators") body = <IndicatorManager />;
   else if (tab === "structure") body = <StructurePanel slot={slot} candles={candles} />;
+  else if (tab === "data") body = <MarketDataPanel slot={slot} marketData={marketData} />;
   else if (tab === "alerts") body = <AlertsPanel slot={slot} candles={candles} />;
   else body = <AiPanel slot={slot} candles={candles} />;
 

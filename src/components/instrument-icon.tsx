@@ -323,6 +323,7 @@ function inferAssetClass(provider: ProviderId, text: string): AssetClass {
   const clean = normalize(text);
   if (parsePair(clean)) return "forex";
   if (provider === "binance") return "crypto";
+  if (provider === "deriv") return "synthetic";
   if (COMMODITIES[clean]) return "commodities";
   if (INDICES[clean]) return "indices";
   if (STOCKS[clean]) return "stocks";
@@ -357,6 +358,10 @@ export function InstrumentIcon({ provider, symbol, display, size = 22, className
         </span>
       </span>
     );
+  }
+
+  if (assetClass === "synthetic") {
+    return <GenericBadge text={provider === "deriv" ? "DX" : clean.slice(0, 2)} size={size} className={className} />;
   }
 
   if (assetClass === "crypto") {
