@@ -2,84 +2,131 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
-  Activity,
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
   BellRing,
-  BrickWall,
+  BookOpen,
+  CalendarRange,
+  Calculator,
   Camera,
-  CandlestickChart,
   ChartArea,
   ChartCandlestick,
   ChartColumn,
   ChartLine,
   ChartNoAxesCombined,
-  ChartSpline,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsRight,
+  Circle,
+  Clock,
   Columns3,
   Ellipsis,
   FolderOpen,
+  GitBranch,
+  GitFork,
   History,
-  Keyboard,
   Layers,
   LogOut,
+  Magnet,
   Maximize2,
+  MessageSquareText,
   Minimize2,
+  Minus,
   MousePointer2,
   PanelRight,
-  PanelRightClose,
   Pause,
+  Pencil,
   Play,
   Plus,
   Redo2,
   RotateCcw,
+  Ruler,
   Save,
   Settings,
   Settings2,
+  Shapes,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
   Sparkles,
+  Split,
+  Square,
   Star,
   Sun,
   Trash2,
   TrendingUp,
+  Triangle,
+  Type,
   Undo2,
   UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
+import {
+  Activity,
+  Anchor,
+  ArrowBigDown,
+  ArrowBigUp,
+  Blocks,
+  Bolt,
+  ChartSpline,
+  Crosshair,
+  Dot,
+  DraftingCompass,
+  Eraser,
+  Eye,
+  EyeOff,
+  Fan,
+  Flag,
+  Grid3x3,
+  Highlighter,
+  Info,
+  Lock,
+  Milestone,
+  MoveRight,
+  Network,
+  PanelBottom,
+  PanelTop,
+  Route,
+  Scan,
+  Spline,
+  SquareDashed,
+  StickyNote,
+  Tag,
+  Waypoints,
+} from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
-import { BrandMark } from "@/components/brand";
 import { ChartPane } from "@/components/chart/ChartPane";
+import { AppearanceModal } from "@/components/chart/ChartSettingsModal";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
-import { DrawingToolbar, MobileDrawingMenu, toolIconFor } from "@/components/chart/drawing-toolbar";
-import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
-import { MarketStatusBadge } from "@/components/market-status-badge";
-import { Button, Field, Input, Modal, Segmented, Select, Toggle } from "@/components/ui";
-import { getChartControls, takeChartSnapshot } from "@/lib/client/chart-registry";
-import { useCandles, useQuotes } from "@/lib/client/queries";
+import { Button, Field, Input, Modal, Select, Toggle } from "@/components/ui";
+import { DEFAULT_STRUCTURE_OPTIONS } from "@/lib/structure";
+import { DIRECT_TOOLS, ICON_TOOL_GLYPHS, TOOL_CATEGORIES, categoryOfTool, toolDisplayLabel } from "@/lib/drawing-tool-catalog";
+import { takeChartSnapshot } from "@/lib/client/chart-registry";
+import { useCandles } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
-import { clamp, cls, fmtCompact, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
+import { clamp, cls, fmtDateTime, fmtPrice } from "@/lib/format";
 import { instrumentLabel, searchInstruments } from "@/lib/market/instruments";
-import { isProvider, isTimeframe, providerInfo, TIMEFRAMES, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
-import { defaultConnectionState, slotStatusKey, useMarketStatusEntry } from "@/store/market-status";
+import { isProvider, isTimeframe, providerInfo, TIMEFRAMES, TIMEFRAME_GROUPS, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
 import { useAlerts } from "@/store/alerts";
 import {
-  CHART_TIMEZONES,
-  PRICE_PRECISION_OPTIONS,
-  SMC_TIMEZONES,
+  DRAWING_TOOLS,
   useChart,
   type ChartSlot,
   type ChartType,
+  type DrawingKind,
+  type DrawingTool,
   type LayoutCount,
 } from "@/store/chart";
-import { getChartPalette } from "./palette";
 import { usePreferences } from "@/store/preferences";
 import { useWatchlist } from "@/store/watchlist";
 
@@ -87,51 +134,76 @@ import { useWatchlist } from "@/store/watchlist";
 // Static maps
 // ---------------------------------------------------------------------------
 
+const TOOL_ICONS: Record<DrawingTool, LucideIcon> = {
+  cursor: MousePointer2,
+  eraser: Eraser,
+  trend: TrendingUp,
+  ray: ArrowUpRight,
+  infoLine: Info,
+  extended: ChevronsRight,
+  trendAngle: DraftingCompass,
+  horizontal: Minus,
+  horizontalRay: MoveRight,
+  vertical: Columns3,
+  crossLine: Crosshair,
+  channel: Layers,
+  regressionTrend: ChartNoAxesCombined,
+  flatTopBottom: PanelTop,
+  disjointChannel: PanelBottom,
+  pitchfork: GitFork,
+  schiffPitchfork: Network,
+  fib: GitBranch,
+  fibExt: Split,
+  fibChannel: BookOpen,
+  fibTimeZone: Clock,
+  gannBox: Grid3x3,
+  gannFan: Fan,
+  xabcd: Waypoints,
+  headShoulders: Activity,
+  abcd: Shapes,
+  trianglePattern: Scan,
+  threeDrives: Bolt,
+  elliottImpulse: ChartSpline,
+  elliottCorrection: ChartLine,
+  long: ArrowUp,
+  short: ArrowDown,
+  anchoredVwap: Anchor,
+  fixedRangeVolumeProfile: ChartColumn,
+  anchoredVolumeProfile: ChartArea,
+  priceRange: ArrowUpDown,
+  dateRange: CalendarRange,
+  datePriceRange: SquareDashed,
+  measure: Ruler,
+  brush: Pencil,
+  highlighter: Highlighter,
+  arrowMarker: Dot,
+  arrow: ArrowRight,
+  arrowUp: ArrowBigUp,
+  arrowDown: ArrowBigDown,
+  rect: Square,
+  rotatedRect: Blocks,
+  path: Route,
+  circle: Circle,
+  ellipse: Circle,
+  polyline: Milestone,
+  triangle: Triangle,
+  arc: Spline,
+  curve: Spline,
+  text: Type,
+  note: StickyNote,
+  priceNote: MessageSquareText,
+  callout: MessageSquareText,
+  priceLabel: Tag,
+  flagMark: Flag,
+  icon: Star,
+};
+
 const CHART_TYPES: Array<{ value: ChartType; label: string; icon: LucideIcon }> = [
   { value: "candles", label: "Candlesticks", icon: ChartCandlestick },
-  { value: "hollow", label: "Hollow candles", icon: CandlestickChart },
-  { value: "heikinAshi", label: "Heikin Ashi", icon: ChartSpline },
   { value: "bars", label: "OHLC bars", icon: ChartColumn },
   { value: "line", label: "Line", icon: ChartLine },
   { value: "area", label: "Area", icon: ChartArea },
   { value: "baseline", label: "Baseline", icon: ChartNoAxesCombined },
-  { value: "renko", label: "Renko bricks", icon: BrickWall },
-];
-
-const CHART_SHORTCUTS: Array<{ group: string; items: Array<{ keys: string; label: string }> }> = [
-  {
-    group: "Chart view",
-    items: [
-      { keys: "+ / -", label: "Zoom in / out" },
-      { keys: "0", label: "Fit content (reset view)" },
-      { keys: "End", label: "Go to latest bars" },
-      { keys: "A", label: "Toggle auto scale" },
-      { keys: "L", label: "Toggle price scale lock" },
-      { keys: "C", label: "Toggle crosshair" },
-    ],
-  },
-  {
-    group: "Drawings",
-    items: [
-      { keys: "M", label: "Toggle magnet snap" },
-      { keys: "Esc", label: "Cancel drawing / back to pointer" },
-      { keys: "Enter", label: "Finish a polyline" },
-      { keys: "Shift + Click", label: "Add to / remove from selection" },
-      { keys: "Delete", label: "Remove selected drawings" },
-      { keys: "Ctrl/⌘ + D", label: "Duplicate selected drawings" },
-      { keys: "Double-click", label: "Edit text on a selected text drawing" },
-      { keys: "Ctrl/⌘ + Z", label: "Undo drawing change" },
-      { keys: "Ctrl/⌘ + Y", label: "Redo drawing change" },
-    ],
-  },
-  {
-    group: "Workspace",
-    items: [
-      { keys: "H", label: "Show / hide side panel" },
-      { keys: "F", label: "Enter / exit fullscreen" },
-      { keys: "?", label: "Open this shortcut help" },
-    ],
-  },
 ];
 
 const INLINE_TIMEFRAMES: Timeframe[] = ["5m", "15m", "1h", "4h", "1d"];
@@ -146,11 +218,11 @@ const GRID_CLASS: Record<LayoutCount, string> = {
 const PANEL_TABS: Array<{ id: PanelTab; label: string; icon: LucideIcon }> = [
   { id: "watchlist", label: "Watchlist", icon: Star },
   { id: "alerts", label: "Alerts", icon: BellRing },
-  { id: "objects", label: "Object tree", icon: Layers },
   { id: "structure", label: "Structure", icon: TrendingUp },
   { id: "indicators", label: "Indicators", icon: SlidersHorizontal },
-  { id: "data", label: "Data feed", icon: Activity },
   { id: "ai", label: "AI analyst", icon: Sparkles },
+  { id: "lots", label: "Lot size", icon: Calculator },
+  { id: "objects", label: "Object tree", icon: Layers },
 ];
 
 const FEED_ALIASES: Record<string, ProviderId> = {
@@ -158,17 +230,13 @@ const FEED_ALIASES: Record<string, ProviderId> = {
   forex: "yahoo",
   yahoo: "yahoo",
   binance: "binance",
-  twelvedata: "twelvedata",
-  td: "twelvedata",
-  deriv: "deriv",
-  synthetic: "deriv",
   demo: "demo",
   sample: "demo",
 };
 
-type ToolbarMenu = "timeframes" | "chartType" | "layout" | "user" | null;
+type ToolbarMenu = "timeframes" | "chartType" | "user" | null;
 type MobileMenu = "tf" | "tools" | "more" | null;
-type ModalId = "symbols" | "indicators" | "smc" | "appearance" | "layouts" | "shortcuts" | null;
+type ModalId = "symbols" | "indicators" | "smc" | "appearance" | "layouts" | null;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -247,6 +315,48 @@ const TEXT_BTN =
   "focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2 text-[13px] font-normal text-muted transition-colors hover:bg-surface-2 hover:text-ink";
 const POP_MENU = "absolute z-50 rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up";
 
+function TimeframeMenu({
+  active,
+  onSelect,
+  className,
+  title = "All timeframes",
+}: {
+  active: Timeframe;
+  onSelect: (tf: Timeframe) => void;
+  className?: string;
+  title?: string;
+}) {
+  return (
+    <div role="menu" aria-label={title} className={cls(POP_MENU, "w-[236px] p-2", className)}>
+      <p className="px-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">{title}</p>
+      <div className="max-h-[min(58vh,340px)] space-y-2 overflow-y-auto pr-0.5">
+        {TIMEFRAME_GROUPS.map((group) => (
+          <div key={group.label}>
+            <p className="px-1 pb-1 text-[9.5px] font-semibold uppercase tracking-wide text-faint">{group.label}</p>
+            <div className="grid grid-cols-4 gap-1">
+              {group.items.map((tf) => (
+                <button
+                  key={tf.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active === tf.id}
+                  onClick={() => onSelect(tf.id)}
+                  className={cls(
+                    "focus-ring h-8 cursor-pointer rounded-md text-[12px] font-semibold transition-colors",
+                    active === tf.id ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  {tf.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Chart workspace
 // ---------------------------------------------------------------------------
@@ -263,7 +373,11 @@ export function ChartPageClient() {
   const chartType = useChart((s) => s.appearance.chartType);
   const activeTool = useChart((s) => s.activeTool);
   const magnet = useChart((s) => s.magnet);
+  const magnetStrength = useChart((s) => s.magnetStrength);
   const keepDrawing = useChart((s) => s.keepDrawing);
+  const favouriteTools = useChart((s) => s.favouriteTools);
+  const activeIcon = useChart((s) => s.activeIcon);
+  const allDrawingsMap = useChart((s) => s.drawings);
   const canUndo = useChart((s) => s.past.length > 0);
   const canRedo = useChart((s) => s.future.length > 0);
   const indicators = useChart((s) => s.indicators);
@@ -272,7 +386,6 @@ export function ChartPageClient() {
   const theme = usePreferences((s) => s.theme);
   const setTheme = usePreferences((s) => s.setTheme);
   const quotesPollMs = usePreferences((s) => s.quotesPollMs);
-  const compactNumbers = usePreferences((s) => s.compactNumbers);
 
   const alertEvents = useAlerts((s) => s.events);
   const recentAlerts = alertEvents.filter((e) => Date.now() - new Date(e.triggeredAt).getTime() < 24 * 3600 * 1000).length;
@@ -281,19 +394,89 @@ export function ChartPageClient() {
   const active: ChartSlot = slots[activeSlot] ?? slots[0] ?? { provider: "binance", symbol: "BTCUSDT", timeframe: "1h" };
   const slotKey = `${active.provider}:${active.symbol}:${active.timeframe}`;
   const display = instrumentLabel(active.provider, active.symbol);
+  const totalDrawings = Object.values(allDrawingsMap).reduce((n, list) => n + list.length, 0);
+  const allDrawingList = Object.values(allDrawingsMap).flat();
+  const allLocked = totalDrawings > 0 && allDrawingList.every((d) => d.locked);
+  const allHidden = totalDrawings > 0 && allDrawingList.every((d) => d.hidden);
+  const activeDrawingsCount = (allDrawingsMap[slotKey] ?? []).length;
 
-  const [selectedDrawingIds, setSelectedDrawingIds] = useState<string[]>([]);
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalId>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState<PanelTab>("watchlist");
+  const [railOpen, setRailOpen] = useState(true);
+  const [openFlyout, setOpenFlyout] = useState<{ id: string; top: number } | null>(null);
+  const [lastToolByCategory, setLastToolByCategory] = useState<Record<string, DrawingTool>>({});
+  const railMenuRef = useRef<HTMLDivElement | null>(null);
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
   const [toolbarMenu, setToolbarMenu] = useState<ToolbarMenu>(null);
   const [mobileMenu, setMobileMenu] = useState<MobileMenu>(null);
   const [addOpen, setAddOpen] = useState(false);
 
   const tfMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "timeframes", () => setToolbarMenu(null));
   const typeMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "chartType", () => setToolbarMenu(null));
-  const layoutMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "layout", () => setToolbarMenu(null));
   const userMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "user", () => setToolbarMenu(null));
+
+  useEffect(() => {
+    const category = categoryOfTool(activeTool);
+    if (!category) return;
+    setLastToolByCategory((prev) => (prev[category.id] === activeTool ? prev : { ...prev, [category.id]: activeTool }));
+  }, [activeTool]);
+
+  useEffect(() => {
+    if (!openFlyout) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (railMenuRef.current?.contains(target) || flyoutRef.current?.contains(target)) return;
+      setOpenFlyout(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenFlyout(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [openFlyout]);
+
+  function toggleFlyout(id: string, el: HTMLElement) {
+    const rect = el.getBoundingClientRect();
+    setOpenFlyout((prev) =>
+      prev?.id === id ? null : { id, top: Math.max(8, Math.min(rect.top - 6, typeof window !== "undefined" ? window.innerHeight - 360 : rect.top)) },
+    );
+  }
+
+  function pickTool(tool: DrawingTool, categoryId?: string) {
+    useChart.getState().setActiveTool(tool);
+    if (tool === "cursor") setSelectedDrawingId(null);
+    if (categoryId) setLastToolByCategory((prev) => ({ ...prev, [categoryId]: tool }));
+    setOpenFlyout(null);
+  }
+
+  function pickIconGlyph(glyph: string) {
+    useChart.getState().setActiveIcon(glyph);
+    pickTool("icon", "icons");
+  }
+
+  function pickMagnetStrength(strength: "weak" | "strong") {
+    useChart.getState().setMagnetStrength(strength);
+    useChart.getState().setMagnet(true);
+    setOpenFlyout(null);
+  }
+
+  function removeDrawings(mode: "chart" | "all") {
+    const count = mode === "chart" ? activeDrawingsCount : totalDrawings;
+    if (count === 0) return;
+    const what = mode === "chart" ? `all ${count} drawing${count === 1 ? "" : "s"} on this chart` : `all ${count} drawings across every chart`;
+    if (typeof window !== "undefined" && !window.confirm(`Remove ${what}? You can undo with Ctrl+Z or the Undo button.`)) return;
+    if (mode === "chart") useChart.getState().clearContextDrawings(slotKey);
+    else useChart.getState().clearAllDrawings();
+    setSelectedDrawingId(null);
+    setOpenFlyout(null);
+  }
+
   const mobileTfRef = useDismiss<HTMLDivElement>(mobileMenu === "tf", () => setMobileMenu(null));
   const mobileToolsRef = useDismiss<HTMLDivElement>(mobileMenu === "tools", () => setMobileMenu(null));
   const mobileMoreRef = useDismiss<HTMLDivElement>(mobileMenu === "more", () => setMobileMenu(null));
@@ -341,7 +524,7 @@ export function ChartPageClient() {
 
   // Reset per-chart transient state when the active chart changes
   useEffect(() => {
-    setSelectedDrawingIds([]);
+    setSelectedDrawingId(null);
     setReplayOn(false);
     setPlaying(false);
     setMobileMenu(null);
@@ -355,13 +538,6 @@ export function ChartPageClient() {
     () => (replayOn ? allActive.slice(0, Math.max(1, Math.min(replayIdx, allActive.length || 1))) : allActive),
     [allActive, replayOn, replayIdx],
   );
-
-  // Quote ticker for the active chart
-  const quoteQuery = useQuotes(active.provider, [active.symbol], quotesPollMs);
-  const quote = quoteQuery.data?.quotes.find((q) => q.symbol === active.symbol);
-  const feedStatus = useMarketStatusEntry(slotStatusKey(active));
-  const feedState = feedStatus?.state ?? defaultConnectionState(active.provider);
-  const quoteUp = quote ? quote.changePercent >= 0 : true;
 
   // Replay playback
   useEffect(() => {
@@ -407,79 +583,6 @@ export function ChartPageClient() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
-  // Chart workspace shortcuts (ignored while typing or when a dialog is open).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-      const key = e.key;
-      if (key === "?") {
-        if (modal) return;
-        e.preventDefault();
-        openModal("shortcuts");
-        return;
-      }
-      if (modal) return;
-      const state = useChart.getState();
-      const controls = getChartControls(state.activeSlot);
-      const toggle = (fn: () => void) => {
-        if (e.repeat) return;
-        e.preventDefault();
-        fn();
-      };
-      switch (key) {
-        case "+":
-        case "=":
-          e.preventDefault();
-          controls?.zoomIn();
-          break;
-        case "-":
-        case "_":
-          e.preventDefault();
-          controls?.zoomOut();
-          break;
-        case "0":
-          e.preventDefault();
-          controls?.fitContent();
-          break;
-        case "End":
-          e.preventDefault();
-          controls?.goToLatest();
-          break;
-        case "a":
-        case "A":
-          toggle(() => state.setAutoScale(!state.autoScale));
-          break;
-        case "l":
-        case "L":
-          toggle(() => state.setPriceScaleLocked(!state.priceScaleLocked));
-          break;
-        case "c":
-        case "C":
-          toggle(() => state.updateAppearance({ crosshair: !state.appearance.crosshair }));
-          break;
-        case "m":
-        case "M":
-          if (!replayOn) toggle(() => state.setMagnet(!state.magnet));
-          break;
-        case "h":
-        case "H":
-          toggle(() => setPanelOpen((v) => !v));
-          break;
-        case "f":
-        case "F":
-          toggle(() => toggleFullscreen());
-          break;
-        default:
-          break;
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modal, replayOn]);
 
   function selectInstrument(provider: ProviderId, symbol: string) {
     useChart.getState().setSlotInstrument(activeSlot, provider, symbol);
@@ -533,8 +636,8 @@ export function ChartPageClient() {
       return;
     }
     const store = useChart.getState();
-    store.setActiveTool("pointer");
-    setSelectedDrawingIds([]);
+    store.setActiveTool("cursor");
+    setSelectedDrawingId(null);
     setReplayIdx(Math.max(2, n - 90));
     setReplayOn(true);
     setPlaying(false);
@@ -613,7 +716,7 @@ export function ChartPageClient() {
   const rBar = replayOn ? allActive[rIdx - 1] : undefined;
 
   const ChartTypeIcon = CHART_TYPES.find((c) => c.value === chartType)?.icon ?? ChartCandlestick;
-  const activeToolIcon = toolIconFor(activeTool);
+  const activeToolIcon = TOOL_ICONS[activeTool];
   const ActiveToolIcon = activeToolIcon ?? MousePointer2;
   const initials = initialsOf(displayName || user?.email || "V");
 
@@ -631,16 +734,7 @@ export function ChartPageClient() {
       {/* ------------------------------------------------------------------ */}
       {/* Top tab bar (36px)                                                  */}
       {/* ------------------------------------------------------------------ */}
-      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line bg-[var(--chart-bar)] px-2">
-        <Link
-          href="/dashboard"
-          title="Vantick dashboard"
-          aria-label="Vantick dashboard"
-          className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-        >
-          <BrandMark size={20} />
-        </Link>
-
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line bg-[var(--chart-bar)] px-2">
         {/* Slot tabs — desktop / tablet */}
         <div className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden">
           {visibleSlots.map((slot, i) => {
@@ -654,13 +748,12 @@ export function ChartPageClient() {
                 title={`Chart ${i + 1}: ${instrumentLabel(slot.provider, slot.symbol)} · ${timeframeLabel(slot.timeframe)} · ${providerInfo(slot.provider).label}`}
                 onClick={() => useChart.getState().setActiveSlot(i)}
                 className={cls(
-                  "focus-ring flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-semibold transition-colors",
+                  "focus-ring flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 text-[13px] transition-colors",
                   isActive ? "bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]" : "text-muted hover:bg-[var(--chart-active)] hover:text-ink",
                 )}
               >
-                <InstrumentIcon provider={slot.provider} symbol={slot.symbol} size={16} />
-                <span className="max-w-[130px] truncate">{instrumentLabel(slot.provider, slot.symbol)}</span>
-                <span className={cls("font-medium", isActive ? "text-muted" : "text-faint")}>{timeframeLabel(slot.timeframe)}</span>
+                <span className={cls("max-w-[130px] truncate", isActive ? "font-semibold" : "font-medium")}>{instrumentLabel(slot.provider, slot.symbol)}</span>
+                <span className={cls("font-medium", isActive ? "text-ink/60" : "text-faint")}>{timeframeLabel(slot.timeframe)}</span>
               </button>
             );
           })}
@@ -708,7 +801,7 @@ export function ChartPageClient() {
       {/* ------------------------------------------------------------------ */}
       {/* Main toolbar (46px desktop; wraps at tablet; hidden on mobile)      */}
       {/* ------------------------------------------------------------------ */}
-      <div className="hidden min-h-[46px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line bg-surface px-3 py-1.5 min-[1360px]:flex-nowrap md:flex">
+      <div className="hidden h-[46px] shrink-0 items-center gap-2 border-b border-line bg-surface px-3 md:flex">
         {/* Symbol picker */}
         <button
           type="button"
@@ -737,36 +830,39 @@ export function ChartPageClient() {
         <button
           type="button"
           title={replayOn ? "Exit bar replay mode" : "Bar-by-bar replay on loaded history"}
+          aria-label={replayOn ? "Exit bar replay" : "Bar replay"}
           aria-pressed={replayOn}
           onClick={() => (replayOn ? exitReplay() : startReplay())}
           className={cls(TEXT_BTN, replayOn && "bg-accent/10 text-accent hover:bg-accent/15 hover:text-accent")}
         >
           <History size={15} />
-          <span>Bar replay</span>
+          <span className="hidden xl:inline">Bar replay</span>
         </button>
 
         {/* Indicators */}
         <button
           type="button"
           title={`Indicators & parameters (${indicators.filter((i) => i.visible).length} visible on this chart)`}
+          aria-label="Indicators"
           onClick={() => openModal("indicators")}
           className={TEXT_BTN}
         >
           <SlidersHorizontal size={15} />
-          <span>Indicators</span>
+          <span className="hidden xl:inline">Indicators</span>
         </button>
 
         {/* Save layout */}
         <button
           type="button"
           title={`Save or restore layouts (${savedLayouts.length} saved)`}
+          aria-label="Save layout"
           onClick={() => openModal("layouts")}
           className="focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-line bg-surface px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-surface-2"
         >
           <Save size={15} className="text-muted" />
-          <span>Save layout</span>
+          <span className="hidden xl:inline">Save layout</span>
           {savedLayouts.length > 0 ? (
-            <span className="rounded-full bg-surface-2 px-1.5 text-[10px] font-semibold leading-4 text-muted">{savedLayouts.length}</span>
+            <span className="hidden rounded-full bg-surface-2 px-1.5 text-[10px] font-semibold leading-4 text-muted xl:inline">{savedLayouts.length}</span>
           ) : null}
         </button>
 
@@ -828,7 +924,7 @@ export function ChartPageClient() {
               </Link>
               <Link
                 href="/signup"
-                className="focus-ring inline-flex h-8 items-center whitespace-nowrap rounded-[7px] bg-ink px-3.5 text-[12.5px] font-semibold text-surface transition-opacity hover:opacity-90"
+                className="focus-ring inline-flex h-9 items-center whitespace-nowrap rounded-[10px] bg-ink px-4 text-[13px] font-semibold text-surface transition-opacity hover:opacity-90"
               >
                 Create free account
               </Link>
@@ -849,21 +945,23 @@ export function ChartPageClient() {
 
         {/* Inline timeframes + All timeframes */}
         <div className="flex shrink-0 items-center gap-0.5">
-          {INLINE_TIMEFRAMES.map((tf) => (
-            <button
-              key={tf}
-              type="button"
-              role="tab"
-              aria-selected={active.timeframe === tf}
-              onClick={() => setSlotTimeframe(tf)}
-              className={cls(
-                "focus-ring h-[34px] min-w-[33px] cursor-pointer rounded-[8px] px-1.5 text-[12.5px] font-semibold transition-colors",
-                active.timeframe === tf ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-              )}
-            >
-              {timeframeLabel(tf)}
-            </button>
-          ))}
+          <div className="hidden items-center gap-0.5 lg:flex">
+            {INLINE_TIMEFRAMES.map((tf) => (
+              <button
+                key={tf}
+                type="button"
+                role="tab"
+                aria-selected={active.timeframe === tf}
+                onClick={() => setSlotTimeframe(tf)}
+                className={cls(
+                  "focus-ring h-[34px] min-w-[33px] cursor-pointer rounded-[8px] px-1.5 text-[12.5px] font-semibold transition-colors",
+                  active.timeframe === tf ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                )}
+              >
+                {timeframeLabel(tf)}
+              </button>
+            ))}
+          </div>
           <div ref={tfMenuRef} className="relative">
             <button
               type="button"
@@ -873,33 +971,15 @@ export function ChartPageClient() {
               aria-expanded={toolbarMenu === "timeframes"}
               onClick={() => setToolbarMenu((m) => (m === "timeframes" ? null : "timeframes"))}
               className={cls(
-                "focus-ring flex h-[34px] w-8 cursor-pointer items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-surface-2 hover:text-ink",
+                "focus-ring flex h-[34px] cursor-pointer items-center justify-center gap-1 rounded-[8px] px-2 text-muted transition-colors hover:bg-surface-2 hover:text-ink lg:w-8 lg:px-0",
                 toolbarMenu === "timeframes" && "bg-[var(--chart-active)] text-ink",
               )}
             >
+              <span className="text-[12.5px] font-semibold text-ink lg:hidden">{timeframeLabel(active.timeframe)}</span>
               <ChevronDown size={15} />
             </button>
             {toolbarMenu === "timeframes" ? (
-              <div role="menu" className={cls(POP_MENU, "right-0 top-full mt-1.5 w-[204px] p-2")}>
-                <p className="px-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">All timeframes</p>
-                <div className="grid grid-cols-3 gap-1">
-                  {TIMEFRAMES.map((tf) => (
-                    <button
-                      key={tf.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={active.timeframe === tf.id}
-                      onClick={() => setSlotTimeframe(tf.id)}
-                      className={cls(
-                        "focus-ring h-8 cursor-pointer rounded-md text-[12.5px] font-semibold transition-colors",
-                        active.timeframe === tf.id ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                      )}
-                    >
-                      {tf.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <TimeframeMenu active={active.timeframe} onSelect={setSlotTimeframe} className="right-0 top-full mt-1.5" />
             ) : null}
           </div>
         </div>
@@ -907,104 +987,8 @@ export function ChartPageClient() {
         {/* Flexible spacer */}
         <div className="min-w-0 flex-1" />
 
-        {/* Quote ticker (only when the single-row toolbar has room) */}
-        <div className="hidden w-[108px] shrink-0 flex-col justify-center min-[1420px]:flex" title={providerInfo(active.provider).note}>
-          {quote ? (
-            <>
-              <div className="flex items-baseline gap-1.5 leading-none">
-                <span className="tabular truncate text-[13px] font-semibold text-ink">{fmtPrice(quote.price)}</span>
-                <span className={cls("tabular text-[11px] font-semibold", quoteUp ? "text-up" : "text-down")}>{fmtPct(quote.changePercent)}</span>
-              </div>
-              <div className="mt-1 flex min-w-0 items-center gap-1 text-[10px] leading-none text-faint">
-                <MarketStatusBadge
-                  state={feedState}
-                  provider={feedStatus?.provider ?? active.provider}
-                  lastUpdate={feedStatus?.lastUpdate ?? (quote ? quote.time * 1000 : null)}
-                  note={feedStatus?.routingReason ?? feedStatus?.error ?? null}
-                  compact
-                  showTime={false}
-                />
-                {quote.volume !== undefined ? <span className="truncate">· Vol {fmtCompact(quote.volume, compactNumbers)}</span> : null}
-              </div>
-            </>
-          ) : (
-            <span className="truncate text-[11px] text-faint">{quoteQuery.isError ? "Quote unavailable" : "Loading quote…"}</span>
-          )}
-        </div>
-
         {/* Utility icon cluster */}
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <div ref={layoutMenuRef} className="relative">
-            <button
-              type="button"
-              title="Chart layout"
-              aria-label="Chart layout"
-              aria-haspopup="menu"
-              aria-expanded={toolbarMenu === "layout"}
-              onClick={() => setToolbarMenu((m) => (m === "layout" ? null : "layout"))}
-              className={cls(ICON_BTN, toolbarMenu === "layout" && "bg-surface-2 text-ink")}
-            >
-              <Columns3 size={17} />
-            </button>
-            {toolbarMenu === "layout" ? (
-              <div role="menu" className={cls(POP_MENU, "right-0 top-full mt-1.5 w-[246px]")}>
-                <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Chart layout</p>
-                {([1, 2, 3, 4] as LayoutCount[]).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={layout === n}
-                    onClick={() => {
-                      useChart.getState().setLayout(n);
-                      setToolbarMenu(null);
-                    }}
-                    className={cls(
-                      "flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-[13px] transition-colors",
-                      layout === n ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                    )}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <LayoutGlyph n={n} />
-                      {n === 1 ? "Single chart" : `${n} charts`}
-                    </span>
-                    {layout === n ? <Check size={13} className="text-accent" /> : null}
-                  </button>
-                ))}
-                <div className="my-1 h-px bg-line" />
-                {savedLayouts.length > 0 ? (
-                  <>
-                    <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Saved layouts</p>
-                    {savedLayouts.slice(0, 4).map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        onClick={() => {
-                          useChart.getState().restoreLayout(l.id);
-                          toast("Layout restored", { kind: "success", message: `“${l.name}” is now active.` });
-                          setToolbarMenu(null);
-                        }}
-                        className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-                      >
-                        <FolderOpen size={13} className="shrink-0 text-accent" />
-                        <span className="truncate">{l.name}</span>
-                      </button>
-                    ))}
-                    <div className="my-1 h-px bg-line" />
-                  </>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => openModal("layouts")}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-2"
-                >
-                  <Save size={13} className="text-muted" />
-                  {savedLayouts.length > 0 ? "Manage saved layouts…" : "Save current layout…"}
-                </button>
-              </div>
-            ) : null}
-          </div>
-
+        <div className="flex shrink-0 items-center gap-0.5">
           <div ref={typeMenuRef} className="relative">
             <button
               type="button"
@@ -1058,30 +1042,44 @@ export function ChartPageClient() {
           >
             {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
           </button>
+          <button
+            type="button"
+            title={panelOpen ? "Hide side panel" : "Show side panel"}
+            aria-label={panelOpen ? "Hide side panel" : "Show side panel"}
+            aria-pressed={panelOpen}
+            onClick={() => setPanelOpen((v) => !v)}
+            className={cls(
+              "focus-ring hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink md:flex lg:hidden",
+              panelOpen && "bg-surface-2 text-ink",
+            )}
+          >
+            <PanelRight size={17} />
+          </button>
         </div>
 
         <span className="mx-1 hidden h-5 w-px shrink-0 bg-line lg:block" />
 
-        {/* Panels & keyboard help (undo/redo live in the drawing rail and mobile bar) */}
+        {/* Undo / redo */}
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            title={panelOpen ? "Hide side panel (H)" : "Show side panel (H)"}
-            aria-label={panelOpen ? "Hide side panel" : "Show side panel"}
-            aria-pressed={panelOpen}
-            onClick={() => setPanelOpen((v) => !v)}
-            className={cls(ICON_BTN, panelOpen && "bg-surface-2 text-ink")}
+            title="Undo drawing change (Ctrl+Z)"
+            aria-label="Undo drawing change"
+            disabled={!canUndo}
+            onClick={() => useChart.getState().undoDrawings()}
+            className={ICON_BTN}
           >
-            {panelOpen ? <PanelRightClose size={17} /> : <PanelRight size={17} />}
+            <Undo2 size={16} />
           </button>
           <button
             type="button"
-            title="Keyboard shortcuts (?)"
-            aria-label="Keyboard shortcuts"
-            onClick={() => openModal("shortcuts")}
+            title="Redo drawing change (Ctrl+Y)"
+            aria-label="Redo drawing change"
+            disabled={!canRedo}
+            onClick={() => useChart.getState().redoDrawings()}
             className={ICON_BTN}
           >
-            <Keyboard size={17} />
+            <Redo2 size={16} />
           </button>
         </div>
       </div>
@@ -1090,25 +1088,221 @@ export function ChartPageClient() {
       {/* Workspace body: rail + charts + dock + right rail                   */}
       {/* ------------------------------------------------------------------ */}
       <div className="flex min-h-0 flex-1">
-        {/* Left drawing toolbar: cursor group, favourites, grouped tool flyouts and management */}
-        <DrawingToolbar
-          slotKey={slotKey}
-          replayOn={replayOn}
-          selectedIds={selectedDrawingIds}
-          onSelectDrawings={setSelectedDrawingIds}
-          onOpenObjects={() => {
-            setPanelOpen(true);
-            setPanelTab("objects");
-          }}
-          onClearAll={() => {
-            const count = (useChart.getState().drawings[slotKey] ?? []).length;
-            if (count === 0) return;
-            if (window.confirm(`Remove all ${count} drawings from this chart? You can undo with Ctrl+Z or the Undo button.`)) {
-              useChart.getState().clearContextDrawings(slotKey);
-              setSelectedDrawingIds([]);
-            }
-          }}
-        />
+        {/* Left drawing rail (48px) */}
+        {railOpen ? (
+          <div ref={railMenuRef} className="hidden w-12 shrink-0 flex-col border-r border-line bg-surface md:flex">
+            <div
+              className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              role="toolbar"
+              aria-label="Drawing tools"
+              aria-orientation="vertical"
+            >
+              {TOOL_CATEGORIES.map((category) => {
+                const current = lastToolByCategory[category.id];
+                const displayTool = current ?? (category.tools.includes(activeTool) ? activeTool : category.primary);
+                const Icon = TOOL_ICONS[displayTool];
+                const label = toolDisplayLabel(displayTool);
+                const active = category.tools.includes(activeTool);
+                const open = openFlyout?.id === category.id;
+                const meta = displayTool === "cursor" || displayTool === "eraser" ? null : DRAWING_TOOLS.find((t) => t.kind === displayTool);
+                return (
+                  <div key={category.id} className="relative h-9 w-9 shrink-0">
+                    <button
+                      type="button"
+                      title={meta ? `${label} — ${meta.hint}${replayOn ? " (disabled during replay)" : ""}` : label}
+                      aria-label={label}
+                      aria-pressed={active}
+                      disabled={replayOn && displayTool !== "cursor"}
+                      onClick={() => pickTool(displayTool, category.id)}
+                      className={cls(
+                        "focus-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                        active ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                      )}
+                    >
+                      <Icon size={17} />
+                    </button>
+                    <button
+                      type="button"
+                      data-tool-flyout-trigger
+                      title={`${category.label} — choose tool`}
+                      aria-label={category.label}
+                      aria-haspopup="menu"
+                      aria-expanded={open}
+                      onClick={(e) => toggleFlyout(category.id, e.currentTarget)}
+                      className={cls(
+                        "focus-ring absolute bottom-0 right-0 flex h-4 w-4 cursor-pointer items-center justify-center rounded-[3px] text-faint transition-colors hover:bg-surface-3 hover:text-ink",
+                        open && "bg-surface-3 text-ink",
+                      )}
+                    >
+                      <ChevronRight size={9} strokeWidth={2.6} />
+                    </button>
+                  </div>
+                );
+              })}
+              {DIRECT_TOOLS.map((tool) => {
+                const Icon = TOOL_ICONS[tool];
+                const label = toolDisplayLabel(tool);
+                const isActive = activeTool === tool;
+                return (
+                  <button
+                    key={tool}
+                    type="button"
+                    title={`${label} — click start and end to measure move, %, and bars`}
+                    aria-label={label}
+                    aria-pressed={isActive}
+                    disabled={replayOn}
+                    onClick={() => pickTool(tool)}
+                    className={cls(
+                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                      isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                    )}
+                  >
+                    <Icon size={17} />
+                  </button>
+                );
+              })}
+              {favouriteTools.length > 0 ? (
+                <div className="flex flex-col items-center gap-0.5">
+                  <div className="my-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
+                  {favouriteTools.map((tool) => {
+                    const Icon = TOOL_ICONS[tool];
+                    const label = toolDisplayLabel(tool);
+                    const isActive = activeTool === tool;
+                    return (
+                      <button
+                        key={tool}
+                        type="button"
+                        title={`${label} (favourite)`}
+                        aria-label={`${label} (favourite)`}
+                        aria-pressed={isActive}
+                        disabled={replayOn}
+                        onClick={() => pickTool(tool, categoryOfTool(tool)?.id)}
+                        className={cls(
+                          "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                          isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                        )}
+                      >
+                        <Icon size={17} />
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <div className="mt-auto flex flex-col items-center gap-0.5 pt-1.5">
+                <div className="mb-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
+                <div className="relative h-9 w-9 shrink-0">
+                  <button
+                    type="button"
+                    title={magnet ? `${magnetStrength === "strong" ? "Strong" : "Weak"} magnet on — click to turn off` : "Magnet off — click to turn on"}
+                    aria-label={magnet ? `${magnetStrength === "strong" ? "Strong" : "Weak"} magnet on` : "Magnet off"}
+                    aria-pressed={magnet}
+                    disabled={replayOn}
+                    onClick={() => useChart.getState().setMagnet(!magnet)}
+                    className={cls(
+                      "focus-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                      magnet ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                    )}
+                  >
+                    <Magnet size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    data-tool-flyout-trigger
+                    title="Magnet options"
+                    aria-label="Magnet options"
+                    aria-haspopup="menu"
+                    aria-expanded={openFlyout?.id === "magnet"}
+                    onClick={(e) => toggleFlyout("magnet", e.currentTarget)}
+                    className={cls(
+                      "focus-ring absolute bottom-0 right-0 flex h-4 w-4 cursor-pointer items-center justify-center rounded-[3px] text-faint transition-colors hover:bg-surface-3 hover:text-ink",
+                      openFlyout?.id === "magnet" && "bg-surface-3 text-ink",
+                    )}
+                  >
+                    <ChevronRight size={9} strokeWidth={2.6} />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  title="Keep drawing: stay on the selected tool after placing a drawing"
+                  aria-label="Toggle keep drawing mode"
+                  aria-pressed={keepDrawing}
+                  disabled={replayOn}
+                  onClick={() => useChart.getState().setKeepDrawing(!keepDrawing)}
+                  className={cls(
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  <CheckCheck size={16} />
+                </button>
+                <button
+                  type="button"
+                  title={allLocked ? "Unlock all drawings" : "Lock all drawings"}
+                  aria-label={allLocked ? "Unlock all drawings" : "Lock all drawings"}
+                  aria-pressed={allLocked}
+                  disabled={totalDrawings === 0}
+                  onClick={() => useChart.getState().patchAllDrawings({ locked: !allLocked })}
+                  className={cls(
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    allLocked ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  <Lock size={16} />
+                </button>
+                <button
+                  type="button"
+                  title={allHidden ? "Show all drawings" : "Hide all drawings"}
+                  aria-label={allHidden ? "Show all drawings" : "Hide all drawings"}
+                  aria-pressed={allHidden}
+                  disabled={totalDrawings === 0}
+                  onClick={() => useChart.getState().patchAllDrawings({ hidden: !allHidden })}
+                  className={cls(
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    allHidden ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  {allHidden ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+                <button
+                  type="button"
+                  title="Remove drawings"
+                  aria-label="Remove drawings"
+                  aria-haspopup="menu"
+                  aria-expanded={openFlyout?.id === "remove"}
+                  disabled={totalDrawings === 0}
+                  onClick={(e) => toggleFlyout("remove", e.currentTarget)}
+                  className={cls(
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    openFlyout?.id === "remove" ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              title="Hide drawing tools"
+              aria-label="Hide drawing tools"
+              onClick={() => setRailOpen(false)}
+              className="focus-ring mx-auto flex h-8 w-9 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              <ChevronLeft size={14} />
+            </button>
+          </div>
+        ) : (
+          <div className="hidden w-7 shrink-0 flex-col items-center justify-end border-r border-line bg-surface pb-1.5 md:flex">
+            <button
+              type="button"
+              title="Show drawing tools"
+              aria-label="Show drawing tools"
+              onClick={() => setRailOpen(true)}
+              className="focus-ring flex h-8 w-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        )}
 
         {/* Chart column */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1125,13 +1319,18 @@ export function ChartPageClient() {
                       onActivate={() => {
                         if (i !== activeSlot) useChart.getState().setActiveSlot(i);
                       }}
-                      selectedDrawingIds={selectedDrawingIds}
-                      onSelectDrawings={(ids) => {
-                        setSelectedDrawingIds(ids);
-                        if (ids.length > 0) setPanelTab("objects");
+                      selectedDrawingId={selectedDrawingId}
+                      onSelectDrawing={(id) => {
+                        setSelectedDrawingId(id);
+                        if (id) setPanelTab("objects");
                       }}
                       replayIndex={replayOn && i === activeSlot ? replayIdx : 0}
                       activeRing={layout > 1}
+                      onOpenObjects={() => {
+                        setPanelTab("objects");
+                        setPanelOpen(true);
+                      }}
+                      onOpenChartSettings={() => openModal("appearance")}
                     />
                   </div>
                 );
@@ -1286,26 +1485,7 @@ export function ChartPageClient() {
                   </span>
                 </button>
                 {mobileMenu === "tf" ? (
-                  <div role="menu" className={cls(POP_MENU, "bottom-[calc(100%+10px)] left-0 w-[204px] p-2")}>
-                    <p className="px-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Timeframes</p>
-                    <div className="grid grid-cols-3 gap-1">
-                      {TIMEFRAMES.map((tf) => (
-                        <button
-                          key={tf.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active.timeframe === tf.id}
-                          onClick={() => setSlotTimeframe(tf.id)}
-                          className={cls(
-                            "focus-ring h-9 cursor-pointer rounded-md text-[12.5px] font-semibold transition-colors",
-                            active.timeframe === tf.id ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                          )}
-                        >
-                          {tf.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <TimeframeMenu active={active.timeframe} onSelect={setSlotTimeframe} title="All timeframes" className="bottom-[calc(100%+10px)] left-0" />
                 ) : null}
               </div>
 
@@ -1323,8 +1503,101 @@ export function ChartPageClient() {
                     <ActiveToolIcon size={18} />
                   </button>
                   {mobileMenu === "tools" ? (
-                    <div role="menu" className={cls(POP_MENU, "bottom-[calc(100%+10px)] left-1/2 -translate-x-1/2 p-0")}>
-                      <MobileDrawingMenu replayOn={replayOn} onClose={() => setMobileMenu(null)} />
+                    <div role="menu" className={cls(POP_MENU, "bottom-[calc(100%+10px)] left-1/2 w-[min(88vw,304px)] -translate-x-1/2 p-2")}>
+                      <p className="px-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">
+                        Drawing tools {replayOn ? "· disabled during replay" : ""}
+                      </p>
+                      <div className="max-h-[48vh] space-y-2 overflow-y-auto pr-0.5">
+                        {TOOL_CATEGORIES.map((category) => (
+                          <div key={category.id}>
+                            <p className="px-1 pb-1 text-[9.5px] font-semibold uppercase tracking-wide text-faint">{category.label}</p>
+                            <div className="grid grid-cols-6 gap-1">
+                              {category.tools.map((tool) => {
+                                const Icon = TOOL_ICONS[tool];
+                                const label = toolDisplayLabel(tool);
+                                const disabled = replayOn && tool !== "cursor";
+                                return (
+                                  <button
+                                    key={tool}
+                                    type="button"
+                                    title={replayOn && tool !== "cursor" ? `${label} (disabled during replay)` : label}
+                                    aria-label={label}
+                                    aria-pressed={activeTool === tool}
+                                    disabled={disabled}
+                                    onClick={() => {
+                                      pickTool(tool, category.id);
+                                      setMobileMenu(null);
+                                    }}
+                                    className={cls(
+                                      "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                                      activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                                    )}
+                                  >
+                                    <Icon size={16} />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                        <div>
+                          <p className="px-1 pb-1 text-[9.5px] font-semibold uppercase tracking-wide text-faint">Direct</p>
+                          <div className="grid grid-cols-6 gap-1">
+                            {DIRECT_TOOLS.map((tool) => {
+                              const Icon = TOOL_ICONS[tool];
+                              const label = toolDisplayLabel(tool);
+                              return (
+                                <button
+                                  key={tool}
+                                  type="button"
+                                  title={label}
+                                  aria-label={label}
+                                  aria-pressed={activeTool === tool}
+                                  disabled={replayOn}
+                                  onClick={() => {
+                                    pickTool(tool);
+                                    setMobileMenu(null);
+                                  }}
+                                  className={cls(
+                                    "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                                    activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                                  )}
+                                >
+                                  <Icon size={16} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1 border-t border-line pt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            useChart.getState().setMagnet(!magnet);
+                          }}
+                          disabled={replayOn}
+                          className={cls(
+                            "focus-ring flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                            magnet ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                          )}
+                        >
+                          <Magnet size={14} /> Magnet
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            useChart.getState().setKeepDrawing(!keepDrawing);
+                          }}
+                          disabled={replayOn}
+                          className={cls(
+                            "focus-ring flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                            keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                          )}
+                        >
+                          <CheckCheck size={14} /> Keep drawing
+                        </button>
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -1382,15 +1655,6 @@ export function ChartPageClient() {
                           { label: "Chart snapshot", icon: Camera, onSelect: () => void handleSnapshot() },
                           { label: "Chart settings", icon: Settings2, onSelect: () => openModal("appearance") },
                           { label: "Structure overlays", icon: Layers, onSelect: () => openModal("smc") },
-                          {
-                            label: panelOpen ? "Hide side panel" : "Show side panel",
-                            icon: PanelRight,
-                            onSelect: () => {
-                              setPanelOpen((v) => !v);
-                              setMobileMenu(null);
-                            },
-                          },
-                          { label: "Keyboard shortcuts", icon: Keyboard, onSelect: () => openModal("shortcuts") },
                           { label: isFullscreen ? "Exit fullscreen" : "Fullscreen", icon: isFullscreen ? Minimize2 : Maximize2, onSelect: toggleFullscreen },
                           {
                             label: theme === "dark" ? "Light theme" : "Dark theme",
@@ -1450,9 +1714,8 @@ export function ChartPageClient() {
           <ChartSidePanel
             slot={active}
             candles={visibleCandles}
-            marketData={activeQuery.data}
-            selectedDrawingIds={selectedDrawingIds}
-            onSelectDrawings={setSelectedDrawingIds}
+            selectedDrawingId={selectedDrawingId}
+            onSelectDrawing={setSelectedDrawingId}
             tab={panelTab}
             onTab={setPanelTab}
             onClose={() => setPanelOpen(false)}
@@ -1462,7 +1725,7 @@ export function ChartPageClient() {
         ) : null}
 
         {/* Right icon rail (40px) */}
-        <aside className="hidden w-10 shrink-0 flex-col items-center gap-1 border-l border-line bg-surface py-1.5 lg:flex" aria-label="Chart panels">
+        <aside className="hidden w-10 shrink-0 flex-col items-center gap-1 border-l border-line bg-surface py-1.5 md:flex" aria-label="Chart panels">
           {PANEL_TABS.map((t) => {
             const Icon = t.icon;
             const activeTab = panelOpen && panelTab === t.id;
@@ -1470,8 +1733,8 @@ export function ChartPageClient() {
               <button
                 key={t.id}
                 type="button"
-                title={t.label}
-                aria-label={t.label}
+                title={t.id === "objects" ? "Object tree and data window" : t.label}
+                aria-label={t.id === "objects" ? "Object tree and data window" : t.label}
                 aria-pressed={activeTab}
                 onClick={() => togglePanelTab(t.id)}
                 className={cls(
@@ -1488,6 +1751,162 @@ export function ChartPageClient() {
           })}
         </aside>
       </div>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Tool flyouts (fixed so they are not clipped by the rail scroll)     */}
+      {/* ------------------------------------------------------------------ */}
+      {openFlyout
+        ? (() => {
+            const category = TOOL_CATEGORIES.find((c) => c.id === openFlyout.id);
+            const style = { top: openFlyout.top, left: 56 };
+            const shell = "fixed z-[70] max-h-[70vh] overflow-y-auto rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up";
+            if (openFlyout.id === "magnet") {
+              return (
+                <div ref={flyoutRef} role="menu" aria-label="Magnet options" className={cls(shell, "w-[226px]")} style={style}>
+                  <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Magnet options</p>
+                  {(
+                    [
+                      { value: "weak", label: "Weak magnet", hint: "Snaps to nearest O / H / L / C" },
+                      { value: "strong", label: "Strong magnet", hint: "Snaps to the candle high or low" },
+                    ] as const
+                  ).map((opt) => {
+                    const checked = magnet && magnetStrength === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={checked}
+                        onClick={() => pickMagnetStrength(opt.value)}
+                        className={cls(
+                          "flex w-full cursor-pointer items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors",
+                          checked ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                        )}
+                      >
+                        <span>
+                          <span className="block">{opt.label}</span>
+                          <span className="block text-[10px] text-faint">{opt.hint}</span>
+                        </span>
+                        {checked ? <Check size={13} className="mt-0.5 shrink-0 text-accent" /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            }
+            if (openFlyout.id === "remove") {
+              return (
+                <div ref={flyoutRef} role="menu" aria-label="Remove drawings" className={cls(shell, "w-[248px]")} style={style}>
+                  <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Remove drawings</p>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={activeDrawingsCount === 0}
+                    onClick={() => removeDrawings("chart")}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-down/10 hover:text-down disabled:cursor-not-allowed disabled:opacity-35"
+                  >
+                    Remove drawings on this chart <span className="tabular text-[10.5px] text-faint">{activeDrawingsCount}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={totalDrawings === 0}
+                    onClick={() => removeDrawings("all")}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-down/10 hover:text-down disabled:cursor-not-allowed disabled:opacity-35"
+                  >
+                    Remove all drawings <span className="tabular text-[10.5px] text-faint">{totalDrawings}</span>
+                  </button>
+                </div>
+              );
+            }
+            if (category?.id === "icons") {
+              const fav = favouriteTools.includes("icon");
+              return (
+                <div ref={flyoutRef} role="dialog" aria-label="Emojis and icons" className={cls(shell, "w-[252px]")} style={style}>
+                  <div className="flex items-center justify-between gap-2 px-2 py-1">
+                    <p className="truncate text-[10.5px] font-semibold uppercase tracking-wide text-faint">Emojis and icons</p>
+                    <button
+                      type="button"
+                      title={fav ? "Remove Icons from favourites" : "Add Icons to favourites"}
+                      aria-label={fav ? "Remove Icons from favourites" : "Add Icons to favourites"}
+                      onClick={() => useChart.getState().toggleFavouriteTool("icon")}
+                      className={cls("focus-ring flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-surface-2", fav ? "text-warn" : "text-faint hover:text-ink")}
+                    >
+                      <Star size={12} fill={fav ? "currentColor" : "none"} />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1 px-1 pb-1">
+                    {ICON_TOOL_GLYPHS.map(({ glyph, label }) => {
+                      const selected = activeTool === "icon" && activeIcon === glyph;
+                      return (
+                        <button
+                          key={glyph}
+                          type="button"
+                          title={label}
+                          aria-label={`${label} marker`}
+                          aria-pressed={selected}
+                          onClick={() => pickIconGlyph(glyph)}
+                          className={cls(
+                            "focus-ring flex h-9 cursor-pointer items-center justify-center rounded-md border text-[16px] leading-none transition-colors",
+                            selected ? "border-accent/40 bg-accent/10 text-accent" : "border-line bg-surface text-ink hover:bg-surface-2",
+                          )}
+                        >
+                          {glyph}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="px-2 py-1.5 text-[10.5px] leading-relaxed text-muted">Pick a marker glyph, then click the chart to place it. Edit the glyph later in the object tree.</p>
+                </div>
+              );
+            }
+            if (category) {
+              return (
+                <div ref={flyoutRef} role="menu" aria-label={category.label} className={cls(shell, "w-[262px]")} style={style}>
+                  <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">{category.label}</p>
+                  {category.tools.map((tool) => {
+                    const Icon = TOOL_ICONS[tool];
+                    const selected = activeTool === tool;
+                    const label = toolDisplayLabel(tool);
+                    const fav = tool !== "cursor" && tool !== "eraser" && favouriteTools.includes(tool as DrawingKind);
+                    return (
+                      <div key={tool} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                        disabled={replayOn}
+                          onClick={() => pickTool(tool, category.id)}
+                          className={cls(
+                            "flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                            selected ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                          )}
+                        >
+                          <Icon size={15} className={selected ? "shrink-0 text-accent" : "shrink-0 text-muted"} />
+                          <span className="truncate">{label}</span>
+                        </button>
+                        {tool !== "cursor" && tool !== "eraser" ? (
+                          <button
+                            type="button"
+                            title={fav ? "Remove from favourites" : "Add to favourites"}
+                            aria-label={fav ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
+                            onClick={() => useChart.getState().toggleFavouriteTool(tool)}
+                            className={cls("focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-surface-2", fav ? "text-warn" : "text-faint hover:text-ink")}
+                          >
+                            <Star size={13} fill={fav ? "currentColor" : "none"} />
+                          </button>
+                        ) : (
+                          <span className="w-7" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            }
+            return null;
+          })()
+        : null}
 
       {/* ------------------------------------------------------------------ */}
       {/* Modals                                                              */}
@@ -1507,7 +1926,6 @@ export function ChartPageClient() {
       <SmcModal open={modal === "smc"} onClose={() => setModal(null)} />
       <AppearanceModal open={modal === "appearance"} onClose={() => setModal(null)} onOpenSmc={() => setModal("smc")} />
       <LayoutsModal open={modal === "layouts"} onClose={() => setModal(null)} />
-      <ShortcutsModal open={modal === "shortcuts"} onClose={() => setModal(null)} />
     </div>
   );
 }
@@ -1525,82 +1943,21 @@ function MoonIcon() {
 // SMC overlay settings
 // ---------------------------------------------------------------------------
 
-type SmcToggleKey =
-  | "swings"
-  | "labels"
-  | "events"
-  | "internalStructure"
-  | "fvg"
-  | "fvgMidpoint"
-  | "orderBlocks"
-  | "mitigationBlocks"
-  | "supplyDemand"
-  | "liquidityVoids"
-  | "liquidity"
-  | "displacement"
-  | "inducement"
-  | "dealingRange"
-  | "ote"
-  | "killZones"
-  | "openingRanges"
-  | "previousLevels"
-  | "sessionLevels";
-
-const SMC_TOGGLE_GROUPS: Array<{ title: string; items: Array<{ key: SmcToggleKey; label: string; description: string }> }> = [
-  {
-    title: "Structure",
-    items: [
-      { key: "swings", label: "External swing points", description: "Causal confirmed pivots (swing length setting), drawn as HH / HL / LH / LL markers." },
-      { key: "labels", label: "Labels", description: "Text labels and tags across the overlay (swing labels, zone names, level prices)." },
-      { key: "events", label: "BOS & CHoCH", description: "Close-based Break of Structure and Change of Character against confirmed external swings." },
-      { key: "internalStructure", label: "Internal structure", description: "Minor swings and internal BOS / CHoCH from the internal swing length setting." },
-    ],
-  },
-  {
-    title: "Zones & imbalances",
-    items: [
-      { key: "fvg", label: "Fair value gaps", description: "Active and partially mitigated three-candle imbalances, including inverse FVGs after a close-through." },
-      { key: "fvgMidpoint", label: "FVG midpoint (consequent encroachment)", description: "50% level of each drawn gap — the level price often reacts to on rebalance." },
-      { key: "orderBlocks", label: "Order blocks & breakers", description: "Last opposing candle before a break plus failed blocks that flip into breakers (with retest counts)." },
-      { key: "mitigationBlocks", label: "Mitigation block tags", description: "Tag mitigated order blocks that subsequently produced a break in their own direction." },
-      { key: "supplyDemand", label: "Supply & demand zones", description: "Opposing candle before a displacement candle, independent of a structural break." },
-      { key: "liquidityVoids", label: "Liquidity voids", description: "Gaps whose height is at least the void ATR multiple — large displacement imbalances." },
-      { key: "liquidity", label: "Liquidity pools & sweeps", description: "Buy-side / sell-side swing liquidity, equal-high/low clusters and recent wick sweeps." },
-    ],
-  },
-  {
-    title: "ICT concepts",
-    items: [
-      { key: "displacement", label: "Displacement candles", description: "Candles whose body is at least the displacement ATR multiple of the prior ATR(14)." },
-      { key: "inducement", label: "Inducement", description: "Minor internal liquidity swept before price reaches an order block." },
-      { key: "dealingRange", label: "Dealing range (premium / discount)", description: "Shaded premium and discount zones around equilibrium for the lookback dealing range." },
-      { key: "ote", label: "OTE zone", description: "62–79% optimal trade entry band of the dealing range in the direction of the last external break." },
-    ],
-  },
-  {
-    title: "Sessions & previous periods",
-    items: [
-      { key: "killZones", label: "Kill zones", description: "Asia, London, NY AM and NY PM session bands with session highs and lows." },
-      { key: "openingRanges", label: "Opening ranges", description: "High/low of the first bars of each session day (window configured below)." },
-      { key: "previousLevels", label: "Previous day / week / month levels", description: "PDH/PDL, PWH/PWL and PMH/PML projected across the current period." },
-      { key: "sessionLevels", label: "Previous session highs / lows", description: "Last completed kill-zone session high and low for each session." },
-    ],
-  },
-];
-
 function SmcModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const smc = useChart((s) => s.smc);
   const update = useChart((s) => s.updateSmc);
-  const reset = useChart((s) => s.resetSmc);
-  const theme = usePreferences((s) => s.theme);
-  const pal = getChartPalette(theme);
-
-  const setOption = (key: keyof typeof smc.options, value: number | string) => update({ options: { ...smc.options, [key]: value } });
-  const toggleTimeframe = (tf: Timeframe) => {
-    const next = smc.timeframes.includes(tf) ? smc.timeframes.filter((t) => t !== tf) : [...smc.timeframes, tf];
-    update({ timeframes: next });
-  };
-
+  const smcOptions = useChart((s) => s.smcOptions);
+  const updateSmcOptions = useChart((s) => s.updateSmcOptions);
+  const items: Array<{ key: keyof typeof smc; label: string; description: string }> = [
+    { key: "swings", label: "Swing points", description: "Confirmed pivots marked at the pivot high/low (HH / HL / LH / LL)." },
+    { key: "labels", label: "Swing labels", description: "Text labels beside pivots, including EQH / EQL for equal highs and lows." },
+    { key: "events", label: "BOS & CHoCH", description: "Close-based Break of Structure / Change of Character with the origin swing level and break marker." },
+    { key: "fvg", label: "Fair value gaps", description: "Fresh and partially filled 3-candle imbalances, including inverse FVGs. Fill % is shown as the zone fills." },
+    { key: "orderBlocks", label: "Order blocks & breakers", description: "Active (untested) order blocks; failed blocks flip to breakers on a close through the far edge." },
+    { key: "liquidity", label: "Liquidity pools & sweeps", description: "Resting EQH / EQL and swing liquidity, with recent wick sweeps marked by an ×." },
+    { key: "dealingRange", label: "Dealing range (premium / discount)", description: "Shaded premium and discount zones with equilibrium for the active dealing range." },
+  ];
+  const resetOptions = () => updateSmcOptions({ ...DEFAULT_STRUCTURE_OPTIONS });
   return (
     <Modal
       open={open}
@@ -1608,532 +1965,106 @@ function SmcModal({ open, onClose }: { open: boolean; onClose: () => void }) {
       title="Smart-money structure overlays"
       subtitle="Deterministic, causal calculations from the loaded candles — no AI involved. Settings apply to every chart slot and persist in this browser."
       size="lg"
-    >
-      <div className="space-y-5">
-        {SMC_TOGGLE_GROUPS.map((group) => (
-          <section key={group.title} className="space-y-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">{group.title}</p>
-            {group.items.map((item) => (
-              <Toggle key={item.key} checked={Boolean(smc[item.key])} onChange={(v) => update({ [item.key]: v })} label={item.label} description={item.description} />
-            ))}
-          </section>
-        ))}
-
-        <section className="space-y-3 border-t border-line pt-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Detection options</p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <SmcNumberField label="External swing length" hint="Bars on each side of a confirmed external pivot." value={smc.options.swingLength} min={1} max={50} step={1} onCommit={(v) => setOption("swingLength", v)} />
-            <SmcNumberField label="Internal swing length" hint="Shorter pivot length for internal structure." value={smc.options.internalSwingLength} min={1} max={25} step={1} onCommit={(v) => setOption("internalSwingLength", v)} />
-            <SmcNumberField label="Equal high/low tolerance (%)" hint="Relative price difference that still counts as equal." value={smc.options.equalTolerancePct} min={0} max={5} step={0.05} onCommit={(v) => setOption("equalTolerancePct", v)} />
-            <SmcNumberField label="Dealing range lookback (bars)" hint="Window used for premium / discount and OTE." value={smc.options.rangeLookback} min={5} max={1000} step={10} onCommit={(v) => setOption("rangeLookback", v)} />
-            <SmcNumberField label="Displacement (× ATR 14)" hint="Minimum candle body relative to the prior ATR(14)." value={smc.options.displacementAtr} min={0.2} max={10} step={0.1} onCommit={(v) => setOption("displacementAtr", v)} />
-            <SmcNumberField label="Liquidity void (× ATR 14)" hint="Minimum gap height relative to the prior ATR(14)." value={smc.options.voidAtrMultiple} min={0.5} max={20} step={0.25} onCommit={(v) => setOption("voidAtrMultiple", v)} />
-            <SmcNumberField label="Opening range (minutes)" hint="Window from the session day open; bars longer than the window are skipped." value={smc.options.openingRangeMinutes} min={5} max={240} step={5} onCommit={(v) => setOption("openingRangeMinutes", v)} />
-            <SmcNumberField label="Historical depth (bars)" hint="Only draw entities formed within the last N bars. 0 = all loaded bars." value={smc.options.historicalDepth} min={0} max={5000} step={25} onCommit={(v) => setOption("historicalDepth", v)} />
-          </div>
-          <Field label="Session timezone" hint="Used for kill zones, sessions, opening ranges and previous-period boundaries.">
-            <Select value={smc.options.sessionTimezone} onChange={(e) => setOption("sessionTimezone", e.target.value)}>
-              {SMC_TIMEZONES.map((z) => (
-                <option key={z.value} value={z.value}>{z.label}</option>
-              ))}
-            </Select>
-          </Field>
-        </section>
-
-        <section className="space-y-3 border-t border-line pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Timeframe filter</p>
-            <button
-              type="button"
-              onClick={() => update({ timeframes: [] })}
-              disabled={smc.timeframes.length === 0}
-              className="focus-ring rounded-md border border-line px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-default disabled:opacity-50"
-            >
-              All timeframes
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Timeframes where structure overlays are shown">
-            {TIMEFRAMES.map((tf) => {
-              const active = smc.timeframes.length === 0 || smc.timeframes.includes(tf.id);
-              return (
-                <button
-                  key={tf.id}
-                  type="button"
-                  aria-pressed={smc.timeframes.includes(tf.id)}
-                  onClick={() => toggleTimeframe(tf.id)}
-                  className={cls(
-                    "focus-ring rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
-                    active ? "border-accent/50 bg-accent/10 text-ink" : "border-line bg-surface text-faint hover:text-ink",
-                  )}
-                >
-                  {tf.label}
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[11px] leading-relaxed text-muted">
-            {smc.timeframes.length === 0
-              ? "Overlays show on every timeframe. Selecting one or more timeframes limits overlays and the structure dock panel to those charts."
-              : `Overlays are limited to: ${smc.timeframes.join(", ")}. Charts on other timeframes hide the overlay and the structure dock shows a filter notice.`}
-          </p>
-        </section>
-
-        <section className="space-y-3 border-t border-line pt-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Colours</p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <ThemeColorField label="Bullish zones & structure" value={smc.colors.bullish} fallback={pal.up} onChange={(v) => update({ colors: { ...smc.colors, bullish: v } })} />
-            <ThemeColorField label="Bearish zones & structure" value={smc.colors.bearish} fallback={pal.down} onChange={(v) => update({ colors: { ...smc.colors, bearish: v } })} />
-            <ThemeColorField label="Liquidity & warn accents" value={smc.colors.zone} fallback={pal.warn} onChange={(v) => update({ colors: { ...smc.colors, zone: v } })} />
-            <ThemeColorField label="Neutral levels" value={smc.colors.neutral} fallback={pal.muted} onChange={(v) => update({ colors: { ...smc.colors, neutral: v } })} />
-          </div>
-        </section>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-line bg-surface-2/60 px-3 py-2.5">
-          <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted">
-            Structure is computed independently for each chart slot by the same engine that feeds the Scanner, Intelligence page, alerts and AI context. Pivots confirm
-            swingLength bars later and breaks only count on candle closes — treat overlays as context, not signals.
-          </p>
-          <Button variant="secondary" size="sm" onClick={reset}>Reset structure settings</Button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function SmcNumberField({
-  label,
-  hint,
-  value,
-  min,
-  max,
-  step,
-  onCommit,
-}: {
-  label: string;
-  hint?: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  onCommit: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  function commit() {
-    const n = Number(draft);
-    if (draft.trim() === "" || !Number.isFinite(n)) {
-      setDraft(String(value));
-      return;
-    }
-    const clamped = Math.min(max, Math.max(min, n));
-    setDraft(String(clamped));
-    if (clamped !== value) onCommit(clamped);
-  }
-  return (
-    <Field label={label} hint={hint}>
-      <Input
-        type="number"
-        inputMode="decimal"
-        min={min}
-        max={max}
-        step={step}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit();
-          }
-        }}
-      />
-    </Field>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Appearance
-// ---------------------------------------------------------------------------
-
-function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <Field label={label}>
-      <div className="flex items-center gap-2">
-        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="h-8 w-10 cursor-pointer rounded-lg border border-line bg-surface p-1" aria-label={`${label} colour`} />
-        <Input value={value} onChange={(e) => onChange(e.target.value)} className="h-8 font-mono text-xs" aria-label={`${label} value`} />
-      </div>
-    </Field>
-  );
-}
-
-/** Colour field whose empty value follows the active theme palette. */
-function ThemeColorField({
-  label,
-  value,
-  fallback,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  fallback: string;
-  onChange: (v: string) => void;
-}) {
-  const active = value.trim() !== "";
-  return (
-    <Field label={label}>
-      <div className="flex items-center gap-2">
-        <input
-          type="color"
-          value={active ? value : fallback}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-8 w-10 shrink-0 cursor-pointer rounded-lg border border-line bg-surface p-1"
-          aria-label={`${label} colour`}
-        />
-        <Input
-          value={active ? value : fallback}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-8 font-mono text-xs"
-          aria-label={`${label} value`}
-        />
-        <button
-          type="button"
-          title={active ? "Follow the active theme colour" : "Following the active theme colour"}
-          aria-label={`Use theme colour for ${label}`}
-          disabled={!active}
-          onClick={() => onChange("")}
-          className="focus-ring h-8 shrink-0 rounded-md border border-line px-2 text-[11px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
-        >
-          Theme
-        </button>
-      </div>
-    </Field>
-  );
-}
-
-type AppearanceTab = "chart" | "appearance" | "scales" | "time";
-
-function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; onClose: () => void; onOpenSmc: () => void }) {
-  const appearance = useChart((s) => s.appearance);
-  const update = useChart((s) => s.updateAppearance);
-  const reset = useChart((s) => s.resetAppearance);
-  const autoScale = useChart((s) => s.autoScale);
-  const setAutoScale = useChart((s) => s.setAutoScale);
-  const priceScaleLocked = useChart((s) => s.priceScaleLocked);
-  const setPriceScaleLocked = useChart((s) => s.setPriceScaleLocked);
-  const theme = usePreferences((s) => s.theme);
-  const pal = getChartPalette(theme);
-  const [tab, setTab] = useState<AppearanceTab>("chart");
-
-  const type = appearance.chartType;
-  const isCandle = type === "candles" || type === "hollow" || type === "heikinAshi" || type === "renko";
-  const isBars = type === "bars";
-  const isBaseline = type === "baseline";
-  const isLine = type === "line" || type === "area";
-  const showWick = type === "candles" || type === "hollow" || type === "heikinAshi";
-  const showBorder = type === "candles" || type === "heikinAshi" || type === "renko";
-  const showAreaFill = type === "area";
-  const showBodyColors = isCandle || isBars || isBaseline;
-  const showBorderColors = showBorder || type === "hollow";
-  const bodyUpLabel = isBaseline ? "Bullish colour" : type === "heikinAshi" ? "Up HA candles" : isBars ? "Up bars" : type === "hollow" ? "Up outline" : "Up candles";
-  const bodyDownLabel = isBaseline ? "Bearish colour" : type === "heikinAshi" ? "Down HA candles" : isBars ? "Down bars" : "Down candles";
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Chart settings"
-      subtitle="Appearance and scale options apply to every chart slot and are stored per browser."
-      size="lg"
       footer={
         <>
-          <Button
-            variant="ghost"
-            icon={<Layers size={14} />}
-            onClick={() => {
-              onClose();
-              onOpenSmc();
-            }}
-          >
-            Structure overlays
-          </Button>
           <div className="flex-1" />
-          <Button
-            variant="ghost"
-            icon={<RotateCcw size={14} />}
-            onClick={() => {
-              reset();
-              setAutoScale(true);
-              setPriceScaleLocked(false);
-            }}
-          >
-            Reset defaults
-          </Button>
           <Button variant="primary" onClick={onClose}>
             Done
           </Button>
         </>
       }
     >
-      <Segmented<AppearanceTab>
-        className="mb-4"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: "chart", label: "Chart" },
-          { value: "appearance", label: "Appearance" },
-          { value: "scales", label: "Scales" },
-          { value: "time", label: "Time" },
-        ]}
-      />
-
-      {tab === "chart" ? (
-        <div className="space-y-4">
-          <Field label="Chart type">
-            <Select value={type} onChange={(e) => update({ chartType: e.target.value as ChartType })}>
-              {CHART_TYPES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <p className="text-[11px] leading-relaxed text-muted">
-            {type === "heikinAshi"
-              ? "Heikin Ashi averages each candle with the prior HA open/close to smooth trends."
-              : type === "hollow"
-                ? "Hollow candles draw up candles as outlines and fill down candles."
-                : type === "renko"
-                  ? "Renko builds wick-less bricks from close moves of one ATR(14)-derived brick size."
-                  : "Candle, bar and line styles can be customised below."}
-          </p>
-
-          {showBodyColors ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <ColorField label={bodyUpLabel} value={appearance.upColor} onChange={(v) => update({ upColor: v })} />
-              <ColorField label={bodyDownLabel} value={appearance.downColor} onChange={(v) => update({ downColor: v })} />
-              {showWick ? (
-                <>
-                  <ColorField label="Up wicks" value={appearance.wickUpColor} onChange={(v) => update({ wickUpColor: v })} />
-                  <ColorField label="Down wicks" value={appearance.wickDownColor} onChange={(v) => update({ wickDownColor: v })} />
-                </>
-              ) : null}
-            </div>
-          ) : null}
-
-          {showBorderColors ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <ColorField label="Border up" value={appearance.borderUpColor} onChange={(v) => update({ borderUpColor: v })} />
-              <ColorField label="Border down" value={appearance.borderDownColor} onChange={(v) => update({ borderDownColor: v })} />
-            </div>
-          ) : null}
-
-          {(showWick || showBorder) && type !== "renko" ? (
-            <div className="space-y-3 border-t border-line pt-3">
-              {showWick ? (
-                <Toggle checked={appearance.wickVisible} onChange={(v) => update({ wickVisible: v })} label="Show wicks" description="Draw high/low wicks on candle bodies." />
-              ) : null}
-              {showBorder ? (
-                <Toggle checked={appearance.candleBorder} onChange={(v) => update({ candleBorder: v })} label="Candle body borders" description="Outline candle bodies with the border colours." />
-              ) : null}
-            </div>
-          ) : null}
-
-          {isLine ? (
-            <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
-              <ColorField label="Line colour" value={appearance.lineColor} onChange={(v) => update({ lineColor: v })} />
-              {showAreaFill ? (
-                <>
-                  <Field label="Area top / fill">
-                    <Input value={appearance.areaTopColor} onChange={(e) => update({ areaTopColor: e.target.value })} className="h-8 font-mono text-xs" aria-label="Area top fill colour" />
-                  </Field>
-                  <Field label="Area bottom / fade">
-                    <Input value={appearance.areaBottomColor} onChange={(e) => update({ areaBottomColor: e.target.value })} className="h-8 font-mono text-xs" aria-label="Area bottom fill colour" />
-                  </Field>
-                </>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {tab === "appearance" ? (
-        <div className="space-y-4">
-          <div className="rounded-[10px] border border-line bg-surface-2/50 p-3">
-            <Toggle
-              checked={appearance.backgroundColor !== ""}
-              onChange={(v) => update({ backgroundColor: v ? (theme === "dark" ? "#0d1117" : "#ffffff") : "" })}
-              label="Custom chart background"
-              description={`Off follows the ${theme} theme canvas (${pal.bg}).`}
-            />
-            {appearance.backgroundColor !== "" ? (
-              <div className="mt-3">
-                <ColorField label="Background colour" value={appearance.backgroundColor} onChange={(v) => update({ backgroundColor: v })} />
-              </div>
-            ) : null}
+      <div className="space-y-4">
+        <section className="rounded-[10px] border border-line bg-surface">
+          <div className="flex items-center justify-between border-b border-line px-3 py-2">
+            <p className="text-xs font-semibold text-ink">Chart overlays</p>
+            <span className="text-[10.5px] text-faint">
+              {Object.values(smc).filter(Boolean).length} of {Object.keys(smc).length} active
+            </span>
           </div>
+          <div className="space-y-3.5 px-3 py-3">
+            {items.map((item) => (
+              <Toggle key={item.key} checked={Boolean(smc[item.key])} onChange={(v) => update({ [item.key]: v })} label={item.label} description={item.description} />
+            ))}
+          </div>
+        </section>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <ThemeColorField label="Horizontal grid colour" value={appearance.gridHorizontalColor} fallback={pal.grid} onChange={(v) => update({ gridHorizontalColor: v })} />
-            <ThemeColorField label="Vertical grid colour" value={appearance.gridVerticalColor} fallback={pal.grid} onChange={(v) => update({ gridVerticalColor: v })} />
+        <section className="rounded-[10px] border border-line bg-surface">
+          <div className="flex items-center justify-between border-b border-line px-3 py-2">
+            <p className="text-xs font-semibold text-ink">Detection settings</p>
+            <button
+              type="button"
+              onClick={resetOptions}
+              className="focus-ring inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+            >
+              <RotateCcw size={11} /> Reset
+            </button>
           </div>
-          <div className="space-y-3 border-t border-line pt-3">
-            <Toggle checked={appearance.grid} onChange={(v) => update({ grid: v })} label="Grid lines" description="Master switch for chart guide lines." />
-            <Toggle
-              checked={appearance.grid && appearance.gridHorizontal}
-              disabled={!appearance.grid}
-              onChange={(v) => update({ gridHorizontal: v })}
-              label="Horizontal grid lines"
-              description="Price-level guide lines."
-            />
-            <Toggle
-              checked={appearance.grid && appearance.gridVertical}
-              disabled={!appearance.grid}
-              onChange={(v) => update({ gridVertical: v })}
-              label="Vertical grid lines"
-              description="Time-axis guide lines."
-            />
-          </div>
-
-          <div className="space-y-3 border-t border-line pt-3">
-            <Toggle checked={appearance.crosshair} onChange={(v) => update({ crosshair: v })} label="Crosshair" description="Crosshair with price and time labels, mirrored across layout slots." />
-            {appearance.crosshair ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <ThemeColorField label="Crosshair colour" value={appearance.crosshairColor} fallback={pal.accent} onChange={(v) => update({ crosshairColor: v })} />
-                <Field label="Crosshair line style">
-                  <Select value={appearance.crosshairStyle} onChange={(e) => update({ crosshairStyle: e.target.value as "solid" | "dashed" | "dotted" })}>
-                    <option value="solid">Solid</option>
-                    <option value="dashed">Dashed</option>
-                    <option value="dotted">Dotted</option>
-                  </Select>
-                </Field>
-              </div>
-            ) : null}
-          </div>
-
-          <div className="space-y-3 border-t border-line pt-3">
-            <Toggle checked={appearance.showVolume} onChange={(v) => update({ showVolume: v })} label="Volume histogram" description="Overlay at the bottom of the price pane." />
-            <Toggle checked={appearance.legend} onChange={(v) => update({ legend: v })} label="Legend" description="Symbol, OHLC, change and indicator readouts in the top-left corner." />
-            <Toggle checked={appearance.watermark} onChange={(v) => update({ watermark: v })} label="Instrument watermark" description="Large faded symbol and timeframe behind the chart." />
-            <Toggle checked={appearance.lastPriceLabel} onChange={(v) => update({ lastPriceLabel: v })} label="Last price label" description="Shows the latest value on the price scale." />
-            <Toggle checked={appearance.lastPriceLine} onChange={(v) => update({ lastPriceLine: v })} label="Last price line" description="Draws a horizontal line from the latest bar to the price scale." />
-          </div>
-        </div>
-      ) : null}
-
-      {tab === "scales" ? (
-        <div className="space-y-4">
-          <div className="space-y-3">
-            <Toggle
-              checked={autoScale}
-              onChange={setAutoScale}
-              label="Auto scale price axis"
-              description="Keep the visible bars fitted to the price axis (A). Turn off to fix the scale range manually."
-            />
-            <Toggle
-              checked={priceScaleLocked}
-              onChange={setPriceScaleLocked}
-              label="Lock price scale"
-              description="Prevent drag-resizing the price axis with the pointer (L)."
-            />
-          </div>
-          <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
-            <Field label="Top margin (%)" hint="Shown as a fraction of the pane height (0–50).">
+          <div className="grid gap-3 px-3 py-3 sm:grid-cols-3">
+            <Field label="Swing length" hint="Bars each side to confirm a pivot.">
+              <Input
+                type="number"
+                min={1}
+                max={20}
+                step={1}
+                value={smcOptions.swingLength}
+                aria-label="Swing length"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateSmcOptions({ swingLength: v });
+                }}
+                className="h-8 text-xs"
+              />
+            </Field>
+            <Field label="Equal tolerance %" hint="Distance for EQH / EQL.">
               <Input
                 type="number"
                 min={0}
-                max={50}
-                step={1}
-                value={Math.round(appearance.scaleTop * 100)}
-                onChange={(e) => update({ scaleTop: clamp(Number(e.target.value) / 100, 0, 0.5) })}
-                aria-label="Top price scale margin percent"
+                max={2}
+                step={0.05}
+                value={smcOptions.equalTolerancePct}
+                aria-label="Equal high/low tolerance percent"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateSmcOptions({ equalTolerancePct: v });
+                }}
+                className="h-8 text-xs"
               />
             </Field>
-            <Field label="Bottom margin (%)" hint={appearance.showVolume ? "Volume overlay needs at least 24% at the bottom." : "Shown as a fraction of the pane height (0–50)."}>
+            <Field label="Range lookback" hint="Bars in the dealing range.">
               <Input
                 type="number"
-                min={0}
-                max={50}
-                step={1}
-                value={Math.round(appearance.scaleBottom * 100)}
-                onChange={(e) => update({ scaleBottom: clamp(Number(e.target.value) / 100, 0, 0.5) })}
-                aria-label="Bottom price scale margin percent"
+                min={10}
+                max={500}
+                step={10}
+                value={smcOptions.rangeLookback}
+                aria-label="Dealing range lookback bars"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateSmcOptions({ rangeLookback: v });
+                }}
+                className="h-8 text-xs"
               />
             </Field>
-            <Field label="Price precision" className="sm:col-span-2" hint="Auto picks decimals from the instrument price magnitude.">
-              <Select
-                value={String(appearance.pricePrecision)}
-                onChange={(e) => update({ pricePrecision: e.target.value === "auto" ? "auto" : Number(e.target.value) })}
-                aria-label="Price precision"
-              >
-                {PRICE_PRECISION_OPTIONS.map((o) => (
-                  <option key={String(o.value)} value={String(o.value)}>
-                    {o.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
           </div>
-        </div>
-      ) : null}
-
-      {tab === "time" ? (
-        <div className="space-y-4">
-          <Field label="Chart timezone" hint="Applied to the time axis, crosshair labels, legend time and session markers.">
-            <Select value={appearance.timezone} onChange={(e) => update({ timezone: e.target.value })} aria-label="Chart timezone">
-              {CHART_TIMEZONES.map((z) => (
-                <option key={z.value} value={z.value}>
-                  {z.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Toggle
-            checked={appearance.sessions}
-            onChange={(v) => update({ sessions: v })}
-            label="Session markers"
-            description="Draw day/session boundaries and date labels on intraday charts, using the selected timezone."
-          />
-          <p className="text-[11px] leading-relaxed text-faint">
-            Session markers are shown on intraday timeframes (1m–4H). Daily and higher timeframes already sit on a calendar grid.
+          <p className="border-t border-line px-3 py-2 text-[10.5px] leading-relaxed text-muted">
+            Changes recalculate the overlay and the Structure panel immediately. Larger swing length means fewer, more significant pivots.
           </p>
-        </div>
-      ) : null}
-    </Modal>
-  );
-}
+        </section>
 
-function ShortcutsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Keyboard shortcuts"
-      subtitle="Shortcuts work while the chart workspace is focused and are ignored while typing in a field."
-      size="lg"
-      footer={
-        <Button variant="primary" onClick={onClose}>
-          Done
-        </Button>
-      }
-    >
-      <div className="grid gap-5 sm:grid-cols-2">
-        {CHART_SHORTCUTS.map((group) => (
-          <section key={group.group}>
-            <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-faint">{group.group}</h4>
-            <ul className="space-y-1.5">
-              {group.items.map((item) => (
-                <li key={item.keys} className="flex items-center justify-between gap-3 text-[13px]">
-                  <span className="text-muted">{item.label}</span>
-                  <kbd className="shrink-0 rounded-md border border-line bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-ink">{item.keys}</kbd>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        <div className="rounded-[10px] border border-line bg-surface-2/60 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
+          Each zone carries a causal lifecycle: FVG fresh → partial fill % → filled, order block active → tested → invalidated / breaker, liquidity resting → wick
+          sweep → broken on close. Swing pivots are only confirmed after the swing length elapses, and BOS / CHoCH count only on candle closes — overlays are context,
+          not signals.
+        </div>
       </div>
     </Modal>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Appearance
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Saved layouts
@@ -2168,6 +2099,26 @@ function LayoutsModal({ open, onClose }: { open: boolean; onClose: () => void })
       size="lg"
     >
       <div className="space-y-5">
+        <div>
+          <p className="mb-2 text-xs font-semibold text-ink">Chart layout</p>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="group" aria-label="Chart layout">
+            {([1, 2, 3, 4] as LayoutCount[]).map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={layout === n}
+                onClick={() => useChart.getState().setLayout(n)}
+                className={cls(
+                  "focus-ring flex h-9 items-center justify-center gap-2 rounded-[8px] border text-[12.5px] font-medium transition-colors",
+                  layout === n ? "border-accent/40 bg-accent/10 text-accent" : "border-line bg-surface text-muted hover:bg-surface-2 hover:text-ink",
+                )}
+              >
+                <LayoutGlyph n={n} />
+                {n === 1 ? "Single" : `${n} charts`}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="rounded-[10px] border border-line bg-surface-2/60 p-3">
           <p className="text-xs font-semibold text-ink">Save current workspace</p>
           <p className="mt-1 text-[11px] leading-relaxed text-muted">

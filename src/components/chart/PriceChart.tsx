@@ -1,138 +1,87 @@
 "use client";
 
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   AreaSeries,
   BarSeries,
   BaselineSeries,
   CandlestickSeries,
+  ColorType,
+  CrosshairMode,
   HistogramSeries,
   LineSeries,
   LineStyle,
   createChart,
-  type AreaStyleOptions,
-  type BarStyleOptions,
-  type BaselineStyleOptions,
-  type CandlestickStyleOptions,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
-  type LineStyleOptions,
   type Logical,
   type MouseEventParams,
+  type TickMarkType,
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { ChevronsRight, Crosshair, Lock, LockOpen, Minus, Plus, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { Copy, Layers, Minus, Plus, RotateCcw, Settings2 } from "lucide-react";
+import { BrandMark } from "@/components/brand";
 import { InstrumentIcon } from "@/components/instrument-icon";
-import { MarketStatusBadge } from "@/components/market-status-badge";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
-import { registerChartControls, registerChartSnapshot } from "@/lib/client/chart-registry";
-import { fmtPrice, fmtPct, cls } from "@/lib/format";
-import { buildIndicatorReadouts, readoutAt } from "@/lib/chart/readouts";
-import { formatCrosshairTime, sessionMarkers } from "@/lib/chart/time";
-import { chartSourceCandles, isOhlcChartType } from "@/lib/chart/transform";
-import {
-  computeIndicator,
-  defaultIndicatorParams,
-  indicatorDef,
-  type IndicatorContext,
-  type IndicatorResult,
-  type IndicatorSeries,
-  type IndicatorType,
-} from "@/lib/indicators";
-import { colorWithOpacity, isPlotVisible, normalizeIndicatorStyle, plotColor, type IndicatorLineStyle } from "@/lib/indicator-style";
-import { computeCustomIndicator, parseCustomIndicator, type CustomIndicatorScript } from "@/lib/indicator-dsl";
-import { computeVolumeProfile, resolveVolumeProfileIndices, volumeProfileRangeMode } from "@/lib/chart/volume-profile";
+import { registerChartSnapshot } from "@/lib/client/chart-registry";
+import { toast } from "@/lib/client/toast";
+import { useLiveMarket } from "@/lib/client/use-live-market";
+import { mergeLiveTick } from "@/lib/live";
+import { BarCloseTimer, BookQuote, UtcClock } from "./LiveStatus";
+import { DrawingSelectionToolbar } from "./DrawingSelectionToolbar";
+import { DrawingSettingsModal } from "./ObjectTreeDock";
+import { cls, fmtPrice } from "@/lib/format";
+import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
+import { computeIndicatorReadouts } from "@/lib/indicator-readouts";
+import { computeVolumeProfile, selectProfileCandles, type VolumeProfileResult } from "@/lib/volume-profile";
+import { FREEHAND_TOOLS, VARIABLE_POINT_TOOLS } from "@/lib/drawing-tool-catalog";
+import { VolumeProfileOverlay } from "./volume-profile-overlay";
+import { SmcOverlay } from "./smc-overlay";
 import { analyzeStructure, type StructureResult } from "@/lib/structure";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
-import { diffCandles } from "@/lib/market/quality";
-import { providerInfo, timeframeLabel, type Candle } from "@/lib/types";
-import { defaultConnectionState, useMarketStatusEntry } from "@/store/market-status";
+import { providerInfo, timeframeLabel, timeframeSeconds, type Candle } from "@/lib/types";
+import { findSessionBreaks, formatCrosshairTime, formatTickMark } from "@/lib/chart-format";
+import type { LineStyleKind } from "@/lib/drawing-geometry";
 import {
-  structureOptionsFromSmc,
+  drawingToolMeta,
   useChart,
+  type Appearance,
   type ChartSlot,
   type ChartType,
   type Drawing,
   type DrawingKind,
   type DrawingPoint,
+  type DrawingTool,
 } from "@/store/chart";
 import { usePreferences } from "@/store/preferences";
-import { drawingToolMeta, isCursorTool, resolveToolStyle, toolPointCount, type DrawingStyle } from "@/lib/chart/drawing-catalog";
-import {
-  boundsFromPoints,
-  clampCandleIndex,
-  drawingPixelBounds,
-  moveAnchor,
-  nearestCandleIndex,
-  rectsIntersect,
-  snapPriceToCandle,
-  translateBodyPoints,
-} from "@/lib/chart/drawing-geometry";
-import { getChartPalette, defaultDrawingColor, withAlpha, type ChartPalette } from "./palette";
+import { getChartPalette, defaultDrawingColor, indicatorColors, withAlpha, type ChartPalette } from "./palette";
 import { renderDrawingShape, type PxPoint } from "./drawing-shapes";
-import { VolumeProfileOverlay } from "./volume-profile-overlay";
-import { SmcOverlay } from "./smc-overlay";
-import { applyChartOptions, applyMainSeriesOptions, buildChartOptions, mainSeriesOptions } from "./chart-options";
 
 // Lightweight Charts v5 series APIs are generic over series type; this component manages
 // heterogeneous series collections, so a permissive alias keeps the plumbing readable.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnySeries = ISeriesApi<any, any>;
 
-interface BuiltPlot {
-  key: string;
-  type: "line" | "histogram";
-  series: AnySeries;
-}
-
 interface BuiltIndicator {
   id: string;
   type: IndicatorType;
   params: Record<string, number>;
   colors: string[];
-  plots: BuiltPlot[];
-}
-
-function lwcLineStyle(style: IndicatorLineStyle): LineStyle {
-  if (style === "dashed") return LineStyle.Dashed;
-  if (style === "dotted") return LineStyle.Dotted;
-  return LineStyle.Solid;
-}
-
-function lwcLineWidth(width: number): 1 | 2 | 3 | 4 {
-  return Math.min(4, Math.max(1, Math.round(width))) as 1 | 2 | 3 | 4;
-}
-
-function applySeriesData(plot: BuiltPlot, src: IndicatorSeries): void {
-  const data =
-    src.type === "histogram"
-      ? src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value, color: p.color ?? src.color }))
-      : src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value }));
-  plot.series.setData(data);
+  series: AnySeries[];
 }
 
 interface Built {
   chart: IChartApi;
+  slotKey: string;
   mainSeries: AnySeries;
   volumeSeries: AnySeries | null;
   kind: ChartType;
   indicatorSeries: BuiltIndicator[];
   priceLines: IPriceLine[];
   paneCount: number;
-  slotKey: string;
-  paneKey: string;
-  intraday: boolean;
   dispose: () => void;
 }
 
@@ -142,76 +91,198 @@ export interface PriceChartProps {
   paneIndex: number;
   isActive: boolean;
   onActivate: () => void;
-  selectedDrawingIds: string[];
-  onSelectDrawings: (ids: string[]) => void;
+  selectedDrawingId: string | null;
+  onSelectDrawing: (id: string | null) => void;
   replay?: boolean;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  onOpenObjects?: () => void;
+  onOpenChartSettings?: () => void;
 }
 
 const EMPTY_DRAWINGS: Drawing[] = [];
-const EMPTY_SELECTION: string[] = [];
-const INLINE_TEXT_KINDS: DrawingKind[] = ["text", "anchoredText", "note", "callout", "priceLabel", "arrowMarker", "priceMarker", "horizontal", "rect"];
-const PROMPT_ON_CREATE: DrawingKind[] = ["text", "note", "callout", "anchoredText"];
-const MAX_HANDLES = 48;
+
+const TOOL_LINE_WIDTH: Partial<Record<DrawingKind, number>> = {
+  trend: 1.8,
+  ray: 1.8,
+  extended: 1.8,
+  arrow: 1.8,
+  measure: 1.8,
+  highlighter: 3.2,
+  arrowMarker: 2,
+  arrowUp: 2.4,
+  arrowDown: 2.4,
+  flagMark: 1.6,
+};
+const TEXT_DEFAULT: Partial<Record<DrawingKind, string>> = { text: "Text note", callout: "Callout", note: "Note" };
+
+function defaultWidthFor(kind: DrawingKind): number {
+  return TOOL_LINE_WIDTH[kind] ?? 1.4;
+}
+
+function fallbackTextFor(kind: DrawingKind): string {
+  if (kind === "callout") return "Callout";
+  if (kind === "note") return "Note";
+  return "Text note";
+}
+
+function isFreehandTool(tool: DrawingTool | null): tool is DrawingKind {
+  return tool !== null && tool !== "cursor" && tool !== "eraser" && FREEHAND_TOOLS.has(tool);
+}
+
+function isVariablePointTool(tool: DrawingTool | null): tool is DrawingKind {
+  return tool !== null && tool !== "cursor" && tool !== "eraser" && VARIABLE_POINT_TOOLS.has(tool);
+}
+
+function nearestHighLow(candle: Candle, price: number): number {
+  return Math.abs(candle.high - price) <= Math.abs(candle.low - price) ? candle.high : candle.low;
+}
+
+function lwLineStyle(style: LineStyleKind): LineStyle {
+  return style === "solid" ? LineStyle.Solid : style === "dashed" ? LineStyle.Dashed : LineStyle.Dotted;
+}
+
+function dashForStyle(style: LineStyleKind): string | undefined {
+  return style === "solid" ? undefined : style === "dashed" ? "5 4" : "2 3";
+}
+
+function styleChartOptions(pal: ChartPalette, app: Appearance, intraday: boolean, scaleMargins: { top: number; bottom: number }) {
+  const textColor = app.scalesTextColor ?? pal.muted;
+  const axisLine = app.scalesLines ? app.scalesLinesColor ?? pal.line : "transparent";
+  const background = app.backgroundOverride ?? pal.bg;
+  const crossColor = app.crosshairColor ?? withAlpha(pal.accent, 0.5);
+  const display = { timeZone: app.timeZone, hourFormat: app.timeFormat };
+  return {
+    layout: {
+      background: { type: ColorType.Solid, color: background },
+      textColor,
+      fontSize: app.scalesTextSize,
+      panes: { separatorColor: pal.line, separatorHoverColor: pal.lineStrong, enableResize: true },
+    },
+    grid: {
+      vertLines: { color: app.gridVertColor ?? pal.grid, visible: app.gridVert },
+      horzLines: { color: app.gridHorzColor ?? pal.grid, visible: app.gridHorz },
+    },
+    crosshair: {
+      mode: app.crosshair ? CrosshairMode.Normal : CrosshairMode.Hidden,
+      vertLine: {
+        color: crossColor,
+        width: app.crosshairWidth,
+        style: lwLineStyle(app.crosshairLineStyle),
+        labelBackgroundColor: pal.surface2,
+      },
+      horzLine: {
+        color: crossColor,
+        width: app.crosshairWidth,
+        style: lwLineStyle(app.crosshairLineStyle),
+        labelBackgroundColor: pal.surface2,
+      },
+    },
+    rightPriceScale: {
+      borderColor: axisLine,
+      invertScale: app.invertScale,
+      ticksVisible: app.scalesLines,
+      scaleMargins,
+    },
+    leftPriceScale: { visible: false, borderColor: axisLine },
+    timeScale: {
+      borderColor: axisLine,
+      ticksVisible: app.scalesLines,
+      timeVisible: intraday,
+      secondsVisible: false,
+      rightOffset: 5,
+      barSpacing: 7,
+      minBarSpacing: 0.4,
+      fixLeftEdge: false,
+      lockVisibleTimeRangeOnResize: true,
+      tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) =>
+        formatTickMark(Number(time), tickMarkType, display),
+    },
+    localization: {
+      priceFormatter: (p: number) => fmtPrice(p),
+      timeFormatter: (time: Time) => formatCrosshairTime(Number(time), intraday, display),
+    },
+  };
+}
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }
 
 function nearestIndex(candles: Candle[], time: number): number {
-  return nearestCandleIndex(candles, time);
+  const n = candles.length;
+  if (n === 0) return -1;
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (candles[mid]!.time < time) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo > 0 && Math.abs(candles[lo - 1]!.time - time) <= Math.abs(candles[lo]!.time - time)) return lo - 1;
+  return lo;
 }
 
 function clampIndex(candles: Candle[], idx: number): number {
-  return clampCandleIndex(candles, idx);
+  return n0(idx, candles.length - 1);
 }
 
-type DragState =
-  | { type: "body"; ids: string[]; leaders: Array<{ id: string; kind: DrawingKind; origin: DrawingPoint[] }>; startPoint: DrawingPoint }
-  | { type: "anchor"; id: string; index: number; origin: DrawingPoint[] };
+function n0(v: number, max: number): number {
+  return Math.max(0, Math.min(max, Math.round(v)));
+}
 
-interface TextEditorState {
-  id: string;
-  value: string;
-  original: string;
-  isNew: boolean;
+function nearestOhlc(candle: Candle, price: number): number {
+  const vals = [candle.open, candle.high, candle.low, candle.close];
+  let best = vals[0]!;
+  for (const v of vals) if (Math.abs(v - price) < Math.abs(best - price)) best = v;
+  return best;
+}
+
+function timeAxisLabel(time: number, intraday: boolean, app: Appearance): string {
+  return formatCrosshairTime(time, intraday, { timeZone: app.timeZone, hourFormat: app.timeFormat });
 }
 
 export function PriceChart({
   slot,
-  candles,
+  candles: baseCandles,
   paneIndex,
   isActive,
   onActivate,
-  selectedDrawingIds,
-  onSelectDrawings,
+  selectedDrawingId,
+  onSelectDrawing,
   replay = false,
   loading = false,
   error = null,
   onRetry,
+  onOpenObjects,
+  onOpenChartSettings,
 }: PriceChartProps) {
   const theme = usePreferences((s) => s.theme);
   const appearance = useChart((s) => s.appearance);
   const smc = useChart((s) => s.smc);
   const indicators = useChart((s) => s.indicators);
-  const customScripts = useChart((s) => s.customScripts);
   const activeTool = useChart((s) => s.activeTool);
   const magnet = useChart((s) => s.magnet);
   const allDrawings = useChart((s) => s.drawings);
-  const autoScale = useChart((s) => s.autoScale);
-  const priceScaleLocked = useChart((s) => s.priceScaleLocked);
+  const toolStyles = useChart((s) => s.toolStyles);
+  const volumeProfile = useChart((s) => s.volumeProfile);
+  const smcOptions = useChart((s) => s.smcOptions);
+  const live = useLiveMarket(slot.provider, slot.symbol, !replay);
+  const candles = useMemo(
+    () => (replay || slot.provider !== "binance" ? baseCandles : mergeLiveTick(baseCandles, { last: live.last, lastTime: live.lastTime }, slot.timeframe)),
+    [baseCandles, replay, slot.provider, slot.timeframe, live.last, live.lastTime],
+  );
 
   const pal = getChartPalette(theme);
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
-  const feedStatus = useMarketStatusEntry(slotKey);
   const drawings = allDrawings[slotKey] ?? EMPTY_DRAWINGS;
   const clipId = `vt-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const sourceId = `chart-${paneIndex}`;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const builtRef = useRef<Built | null>(null);
+  const liveLinesRef = useRef<{ bid: IPriceLine | null; ask: IPriceLine | null; series: AnySeries | null }>({ bid: null, ask: null, series: null });
   const candlesRef = useRef<Candle[]>(candles);
   candlesRef.current = candles;
   const slotKeyRef = useRef(slotKey);
@@ -220,48 +291,41 @@ export function PriceChart({
   drawingsRef.current = drawings;
   const toolRef = useRef(activeTool);
   toolRef.current = activeTool;
+  const magnetStrength = useChart((s) => s.magnetStrength);
+  const activeIconGlyph = useChart((s) => s.activeIcon);
   const magnetRef = useRef(magnet);
   magnetRef.current = magnet;
+  const magnetStrengthRef = useRef(magnetStrength);
+  magnetStrengthRef.current = magnetStrength;
   const suppressCrosshairRef = useRef(false);
   const applyDataRef = useRef<(fit: boolean) => void>(() => {});
-  const appliedDataRef = useRef<{ chart: IChartApi; slotKey: string; kind: ChartType; candles: Candle[] } | null>(null);
-  const selectedIds = selectedDrawingIds ?? EMPTY_SELECTION;
-  const selectedRef = useRef<string[]>(selectedIds);
-  selectedRef.current = selectedIds;
+  const pendingRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const selectedRef = useRef(selectedDrawingId);
+  selectedRef.current = selectedDrawingId;
 
   const [overlaySize, setOverlaySize] = useState({ w: 0, h: 0 });
   const [tick, setTick] = useState(0);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; price: number | null } | null>(null);
+  const ctxMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Creation / drag state
   const [draft, setDraft] = useState<{ tool: DrawingKind; points: DrawingPoint[] } | null>(null);
-  const draftRef = useRef<{ tool: DrawingKind; points: DrawingPoint[] } | null>(null);
+  const draftRef = useRef(draft);
   draftRef.current = draft;
   const [hoverPoint, setHoverPoint] = useState<DrawingPoint | null>(null);
-  const dragRef = useRef<DragState | null>(null);
-  const createDrawingRef = useRef<(kind: DrawingKind, points: DrawingPoint[]) => void>(() => {});
+  const dragRef = useRef<{ id: string; mode: number | "body"; startPoint: DrawingPoint; origin: DrawingPoint[] } | null>(null);
   const [dragTick, setDragTick] = useState(0);
-  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const [editor, setEditor] = useState<TextEditorState | null>(null);
-  const editorRef = useRef<TextEditorState | null>(null);
-  editorRef.current = editor;
-  const editorInputRef = useRef<HTMLInputElement>(null);
-  const brushRef = useRef<{ points: DrawingPoint[]; lastX: number; lastY: number } | null>(null);
-  const editorOpenId = editor?.id ?? null;
-  useEffect(() => {
-    if (!editorOpenId) return;
-    editorInputRef.current?.focus();
-    editorInputRef.current?.select();
-  }, [editorOpenId]);
+  const freehandRef = useRef<{ lastX: number; lastY: number } | null>(null);
+  const finishDraftRef = useRef<() => void>(() => {});
+  const [inlineEdit, setInlineEdit] = useState<{ id: string; value: string; x: number; y: number } | null>(null);
 
-  const structure = useMemo<StructureResult>(
-    () => analyzeStructure(candles, structureOptionsFromSmc(smc, slot.timeframe)),
-    [candles, smc, slot.timeframe],
-  );
+  const structure = useMemo<StructureResult>(() => analyzeStructure(candles, smcOptions), [candles, smcOptions]);
   const structureRef = useRef(structure);
   structureRef.current = structure;
 
-  const intraday = slot.timeframe !== "1d" && slot.timeframe !== "1w" && slot.timeframe !== "1M";
+  const intraday = timeframeSeconds(slot.timeframe) < 86400;
   const info = findInstrument(slot.provider, slot.symbol);
   const display = info?.display ?? instrumentLabel(slot.provider, slot.symbol);
   const providerMeta = providerInfo(slot.provider);
@@ -324,11 +388,6 @@ export function PriceChart({
     return x === null ? null : Number(x);
   }
 
-  function xOfIndex(geom: NonNullable<ReturnType<typeof getGeom>>, idx: number): number | null {
-    const x = geom.chart.timeScale().logicalToCoordinate(idx as unknown as Logical);
-    return x === null ? null : Number(x);
-  }
-
   function yOfPrice(geom: NonNullable<ReturnType<typeof getGeom>>, price: number): number | null {
     const y = geom.built.mainSeries.priceToCoordinate(price);
     return y === null ? null : Number(y);
@@ -349,33 +408,22 @@ export function PriceChart({
     const candle = list[idx]!;
     const rawPrice = geom.built.mainSeries.coordinateToPrice(y);
     if (rawPrice === null) return null;
-    const price = snapPriceToCandle(candle, Number(rawPrice), magnetRef.current);
+    const target = Number(rawPrice);
+    const price = magnetRef.current ? (magnetStrengthRef.current === "strong" ? nearestHighLow(candle, target) : nearestOhlc(candle, target)) : target;
     if (!Number.isFinite(price)) return null;
     return { time: candle.time, price };
   }
 
   // -------------------------------------------------------------------------
-  // Structural build: create chart + series for the slot, chart type and
-  // indicator pane layout. Appearance/indicator-parameter changes are applied
-  // in place (options effect below) and never dispose the chart.
+  // Structural build: create chart + series for current appearance / indicators
   // -------------------------------------------------------------------------
-  const chartType = appearance.chartType;
-  const indicatorStructureSig = indicators
-    .map((i) => {
-      const def = indicatorDef(i.type);
-      const style = normalizeIndicatorStyle(i.style, def.colors);
-      const script = i.type === "custom" ? customScripts.find((s) => s.id === i.scriptId) : undefined;
-      const plotKeys = i.type === "custom" ? (script ? parseCustomIndicator(script.source)?.plots.map((p) => p.key) ?? [] : []) : def.plots.map((p) => p.key);
-      const hidden = plotKeys.filter((key) => !isPlotVisible(style, key)).join(",");
-      const scriptSig = i.type === "custom" ? `${script?.id ?? i.scriptId ?? ""}:${script?.updatedAt ?? ""}` : "";
-      // Fibonacci levels are drawn as price lines created at build time, so their
-      // parameter/style edits must rebuild to refresh those lines in place.
-      const priceLineSig = i.type === "fibonacci" ? `${JSON.stringify(i.params)}:${JSON.stringify(style)}` : "";
-      return `${i.id}:${i.type}:${i.visible ? 1 : 0}:${style.pane}:${hidden}:${scriptSig}:${priceLineSig}`;
-    })
+  const indicatorSig = indicators
+    .map((i) => `${i.id}:${i.type}:${i.visible ? 1 : 0}:${JSON.stringify(i.params)}:${i.color ?? ""}:${i.lineWidth ?? ""}`)
     .join("|");
-  const paneKey = `${slotKey}|${indicatorStructureSig}`;
-  const buildKey = JSON.stringify({ slotKey, chartType, indicatorStructureSig, showVolume: appearance.showVolume, paneIndex });
+  // Only structural changes rebuild the chart. Visual appearance (colours, grid,
+  // crosshair, volume, theme) is applied in place below, so those changes keep
+  // the current viewport and never recreate indicator series.
+  const buildKey = JSON.stringify({ slotKey, chartType: appearance.chartType, indicatorSig, paneIndex });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -383,51 +431,101 @@ export function PriceChart({
     const pal = getChartPalette(usePreferences.getState().theme);
     const app = useChart.getState().appearance;
     const inds = useChart.getState().indicators;
-    const scripts = useChart.getState().customScripts;
-    const indicatorContext: IndicatorContext | undefined = info?.assetClass ? { assetClass: info.assetClass } : undefined;
-    const view = useChart.getState();
     const seedCandles = candlesRef.current;
-    const previous = builtRef.current;
-    // Rebuilds caused by chart-type / indicator-layout changes keep the current
-    // zoom + pan position instead of re-fitting the viewport.
-    const preservedRange = previous && previous.slotKey === slotKey ? previous.chart.timeScale().getVisibleLogicalRange() : null;
 
-    const chart = createChart(
-      container,
-      buildChartOptions(app, pal, { intraday, autoScale: view.autoScale, priceScaleLocked: view.priceScaleLocked }),
-    );
+    const baseStyle = styleChartOptions(pal, app, intraday, app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 });
+    const chart = createChart(container, {
+      autoSize: true,
+      ...baseStyle,
+      layout: {
+        ...baseStyle.layout,
+        fontFamily: 'Geist, "Geist Fallback", Arial, sans-serif',
+        attributionLogo: false,
+      },
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+    });
 
     // Main series
-    const firstClose = seedCandles[0]?.close ?? 0;
     let mainSeries: AnySeries;
-    if (app.chartType === "line") {
+    const firstClose = seedCandles[0]?.close ?? 0;
+    if (app.chartType === "candles") {
       mainSeries = chart.addSeries(
-        LineSeries,
-        mainSeriesOptions("line", app) as Partial<LineStyleOptions>,
-        0,
-      ) as unknown as AnySeries;
-    } else if (app.chartType === "area") {
-      mainSeries = chart.addSeries(
-        AreaSeries,
-        mainSeriesOptions("area", app) as Partial<AreaStyleOptions>,
-        0,
-      ) as unknown as AnySeries;
-    } else if (app.chartType === "baseline") {
-      mainSeries = chart.addSeries(
-        BaselineSeries,
-        mainSeriesOptions("baseline", app, firstClose) as Partial<BaselineStyleOptions>,
+        CandlestickSeries,
+        {
+          upColor: app.upColor,
+          downColor: app.downColor,
+          wickUpColor: app.wickUpColor,
+          wickDownColor: app.wickDownColor,
+          borderVisible: app.borderVisible,
+          borderUpColor: app.borderUpColor,
+          borderDownColor: app.borderDownColor,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
+        },
         0,
       ) as unknown as AnySeries;
     } else if (app.chartType === "bars") {
       mainSeries = chart.addSeries(
         BarSeries,
-        mainSeriesOptions("bars", app) as Partial<BarStyleOptions>,
+        {
+          upColor: app.upColor,
+          downColor: app.downColor,
+          thinBars: false,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
+        },
+        0,
+      ) as unknown as AnySeries;
+    } else if (app.chartType === "line") {
+      mainSeries = chart.addSeries(
+        LineSeries,
+        {
+          color: app.lineColor,
+          lineWidth: 2,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
+        },
+        0,
+      ) as unknown as AnySeries;
+    } else if (app.chartType === "area") {
+      mainSeries = chart.addSeries(
+        AreaSeries,
+        {
+          lineColor: app.lineColor,
+          topColor: app.areaTopColor,
+          bottomColor: app.areaBottomColor,
+          lineWidth: 2,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
+        },
         0,
       ) as unknown as AnySeries;
     } else {
       mainSeries = chart.addSeries(
-        CandlestickSeries,
-        mainSeriesOptions(app.chartType, app, firstClose) as Partial<CandlestickStyleOptions>,
+        BaselineSeries,
+        {
+          baseValue: { type: "price", price: firstClose },
+          topLineColor: app.upColor,
+          topFillColor1: withAlpha(app.upColor, 0.28),
+          topFillColor2: withAlpha(app.upColor, 0.03),
+          bottomLineColor: app.downColor,
+          bottomFillColor1: withAlpha(app.downColor, 0.03),
+          bottomFillColor2: withAlpha(app.downColor, 0.28),
+          lineWidth: 2,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
+        },
         0,
       ) as unknown as AnySeries;
     }
@@ -455,36 +553,28 @@ export function PriceChart({
     // Indicator series + panes
     const builtIndicators: BuiltIndicator[] = [];
     const priceLines: IPriceLine[] = [];
+    const typeCounts = new Map<IndicatorType, number>();
     let nextPane = 1;
 
     for (const ind of inds) {
       if (!ind.visible) continue;
-      // Volume Profile is a price-by-price overlay drawn on the SVG layer (not a line series).
-      if (ind.type === "volumeProfile") continue;
       const def = indicatorDef(ind.type);
       const params = { ...defaultIndicatorParams(ind.type), ...ind.params };
-      const style = normalizeIndicatorStyle(ind.style, def.colors);
-      const colors = def.colors.map((fallback, i) => colorWithOpacity(plotColor(style, i, def.colors), style.opacity));
-      let res: IndicatorResult;
-      if (ind.type === "custom") {
-        const script = scripts.find((s) => s.id === ind.scriptId);
-        if (!script) continue;
-        const computation = computeCustomIndicator(script.source, ind.params, seedCandles, colors);
-        if (!computation.ok) continue;
-        res = { pane: computation.parsed.pane, series: computation.series };
-      } else {
-        res = computeIndicator(ind.type, seedCandles, params, colors, indicatorContext);
-      }
-      const visibleSeries = res.series.filter((s) => isPlotVisible(style, s.key));
-      if (visibleSeries.length === 0 && res.pane === "overlay") {
+      const instanceIdx = typeCounts.get(ind.type) ?? 0;
+      typeCounts.set(ind.type, instanceIdx + 1);
+      const defaults = def.colors;
+      const colors = defaults.length > 1 ? defaults.map((_, i) => indicatorColors(ind.type, i, instanceIdx)) : [indicatorColors(ind.type, 0, instanceIdx)];
+      if (ind.color) colors[0] = ind.color;
+      const res = computeIndicator(ind.type, seedCandles, params, colors);
+      if (res.series.length === 0 && res.pane === "overlay") {
         // Overlay-only indicators such as Fibonacci price levels
         for (const pl of res.priceLines ?? []) {
           priceLines.push(
             mainSeries.createPriceLine({
               price: pl.price,
-              color: colorWithOpacity(pl.color, style.opacity),
-              lineWidth: lwcLineWidth(style.lineWidth),
-              lineStyle: lwcLineStyle(style.lineStyle),
+              color: pl.color,
+              lineWidth: 1,
+              lineStyle: LineStyle.Dashed,
               axisLabelVisible: true,
               title: pl.label,
             }),
@@ -492,15 +582,13 @@ export function PriceChart({
         }
         continue;
       }
-      if (visibleSeries.length === 0) continue;
-      const useOwnPane = style.pane === "own" || (style.pane === "auto" && res.pane === "oscillator");
       let targetPane = 0;
-      if (useOwnPane) {
+      if (res.pane === "oscillator") {
         targetPane = nextPane;
         nextPane += 1;
       }
-      const plots: BuiltPlot[] = [];
-      for (const s of visibleSeries) {
+      const created: AnySeries[] = [];
+      for (const s of res.series) {
         const opts: Record<string, unknown> = {
           color: s.color,
           priceLineVisible: false,
@@ -510,20 +598,18 @@ export function PriceChart({
         if (s.type === "histogram") {
           opts.base = 0;
         } else {
-          opts.lineWidth = style.lineWidth;
-          opts.lineStyle = lwcLineStyle(style.lineStyle);
+          opts.lineWidth = ind.lineWidth ?? s.lineWidth ?? 2;
         }
         if (s.priceFormat) opts.priceFormat = s.priceFormat;
         const series =
           s.type === "histogram"
             ? (chart.addSeries(HistogramSeries, opts, targetPane) as unknown as AnySeries)
             : (chart.addSeries(LineSeries, opts, targetPane) as unknown as AnySeries);
-        plots.push({ key: s.key, type: s.type, series });
+        created.push(series);
       }
-      const firstPlot = plots[0];
-      if (res.pane === "oscillator" && targetPane > 0 && firstPlot) {
+      if (res.pane === "oscillator" && created[0]) {
         for (const level of res.levels ?? []) {
-          firstPlot.series.createPriceLine({
+          created[0].createPriceLine({
             price: level,
             color: withAlpha(pal.muted, 0.45),
             lineWidth: 1,
@@ -533,7 +619,7 @@ export function PriceChart({
           });
         }
         // Top border / label for the oscillator pane
-        firstPlot.series.createPriceLine({
+        created[0].createPriceLine({
           price: res.levels?.[res.levels.length - 1] ?? 100,
           color: "transparent",
           lineWidth: 1,
@@ -542,22 +628,15 @@ export function PriceChart({
           title: "",
         });
       }
-      builtIndicators.push({ id: ind.id, type: ind.type, params, colors, plots });
+      builtIndicators.push({ id: ind.id, type: ind.type, params, colors: res.series.map((s) => s.color), series: created });
     }
 
-    // Distribute panes: restore the user's saved heights for this layout, else
-    // keep the main pane dominant and shrink oscillator panes.
-    const buildPaneKey = paneKey;
+    // Distribute panes: main pane keeps the majority of the height.
     if (nextPane > 1) {
       try {
         const panes = chart.panes();
-        const saved = view.paneStretch[buildPaneKey];
-        if (saved && saved.length === panes.length) {
-          panes.forEach((pane, i) => pane.setStretchFactor(saved[i] ?? 1));
-        } else {
-          panes[0]?.setStretchFactor(1);
-          for (let p = 1; p < panes.length; p++) panes[p]?.setStretchFactor(0.26);
-        }
+        panes[0]?.setStretchFactor(1);
+        for (let p = 1; p < panes.length; p++) panes[p]?.setStretchFactor(0.26);
       } catch {
         /* pane stretching is best-effort */
       }
@@ -566,11 +645,6 @@ export function PriceChart({
     // Crosshair publishing to other layout slots
     const onCrosshair = (param: MouseEventParams<Time>) => {
       if (suppressCrosshairRef.current) return;
-      // Pointer interaction on the price scale (manual scaling) does not emit a
-      // logical-range event, so redraw drawings whenever the pointer is over the
-      // scale or outside the plot area to keep the SVG overlay pixel-aligned.
-      const plotWidth = container.clientWidth - chart.priceScale("right").width();
-      if (!param.point || param.point.x >= plotWidth || param.point.y < 0) setTick((v) => (v + 1) % 1_000_000);
       const t = param.time as number | undefined;
       if (t === undefined || t === null || !param.point || param.point.x < 0 || param.point.y < 0) {
         setHoverIndex((prev) => (prev === null ? prev : null));
@@ -586,24 +660,19 @@ export function PriceChart({
 
     const onRange = () => setTick((v) => (v + 1) % 1_000_000);
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
-    // Plot / price-scale size changes shift the overlay; redraw to match.
-    chart.timeScale().subscribeSizeChange(onRange);
 
     const built: Built = {
       chart,
+      slotKey,
       mainSeries,
       volumeSeries,
       kind: app.chartType,
       indicatorSeries: builtIndicators,
       priceLines,
       paneCount: nextPane,
-      slotKey,
-      paneKey: buildPaneKey,
-      intraday,
       dispose: () => {
         try {
           chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
-          chart.timeScale().unsubscribeSizeChange(onRange);
           chart.unsubscribeCrosshairMove(onCrosshair);
         } catch {
           /* ignore */
@@ -611,73 +680,114 @@ export function PriceChart({
         chart.remove();
       },
     };
-    builtRef.current?.dispose();
+    const previous = builtRef.current;
+    if (previous) {
+      if (previous.slotKey === slotKey) {
+        try {
+          const range = previous.chart.timeScale().getVisibleLogicalRange();
+          pendingRangeRef.current = range ? { from: range.from, to: range.to } : null;
+        } catch {
+          pendingRangeRef.current = null;
+        }
+      } else {
+        pendingRangeRef.current = null;
+      }
+      previous.dispose();
+    }
     builtRef.current = built;
     setHoverIndex(null);
     setOverlaySize({ w: container.clientWidth, h: container.clientHeight });
-    applyDataRef.current(!preservedRange);
-    if (preservedRange) {
-      try {
-        chart.timeScale().setVisibleLogicalRange(preservedRange);
-      } catch {
-        chart.timeScale().fitContent();
-      }
-    }
+    applyDataRef.current(true);
     setTick((v) => v + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buildKey]);
 
   // -------------------------------------------------------------------------
-  // In-place option updates: appearance, theme and view controls never rebuild
-  // the chart, so zoom/pan position is preserved.
+  // Visual appearance: palette, grid, crosshair, series colours and volume.
+  // Applied to the live chart so toggling volume or changing colours keeps the
+  // viewport, indicators and drawings intact.
   // -------------------------------------------------------------------------
-  const appearanceSig = JSON.stringify(appearance);
   useEffect(() => {
     const built = builtRef.current;
     if (!built) return;
-    const app = useChart.getState().appearance;
-    const palNow = getChartPalette(usePreferences.getState().theme);
-    const view = useChart.getState();
-    applyChartOptions(built.chart, app, palNow, {
-      intraday: built.intraday,
-      autoScale: view.autoScale,
-      priceScaleLocked: view.priceScaleLocked,
+    const app = appearance;
+    const pal = getChartPalette(theme);
+    const styled = styleChartOptions(pal, app, intraday, app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 });
+    built.chart.applyOptions({
+      ...styled,
+      layout: {
+        ...styled.layout,
+        fontFamily: 'Geist, "Geist Fallback", Arial, sans-serif',
+        attributionLogo: false,
+      },
     });
-    applyMainSeriesOptions(built.mainSeries, built.kind, app, candlesRef.current[0]?.close ?? 0);
-    if (built.volumeSeries) {
-      appliedDataRef.current = null;
+
+    const commonSeriesStyle = {
+      priceLineVisible: app.showPriceLine,
+      priceLineColor: app.priceLineColor ?? pal.accent,
+      priceLineWidth: app.priceLineWidth,
+      lastValueVisible: app.showPriceLabel,
+    };
+
+    if (built.kind === "candles") {
+      built.mainSeries.applyOptions({
+        ...commonSeriesStyle,
+        upColor: app.upColor,
+        downColor: app.downColor,
+        wickUpColor: app.wickUpColor,
+        wickDownColor: app.wickDownColor,
+        borderVisible: app.borderVisible,
+        borderUpColor: app.borderUpColor,
+        borderDownColor: app.borderDownColor,
+      });
+    } else if (built.kind === "bars") {
+      built.mainSeries.applyOptions({ ...commonSeriesStyle, upColor: app.upColor, downColor: app.downColor });
+    } else if (built.kind === "line") {
+      built.mainSeries.applyOptions({ ...commonSeriesStyle, color: app.lineColor });
+    } else if (built.kind === "area") {
+      built.mainSeries.applyOptions({ ...commonSeriesStyle, lineColor: app.lineColor, topColor: app.areaTopColor, bottomColor: app.areaBottomColor });
+    } else {
+      built.mainSeries.applyOptions({
+        ...commonSeriesStyle,
+        topLineColor: app.upColor,
+        topFillColor1: withAlpha(app.upColor, 0.28),
+        topFillColor2: withAlpha(app.upColor, 0.03),
+        bottomLineColor: app.downColor,
+        bottomFillColor1: withAlpha(app.downColor, 0.03),
+        bottomFillColor2: withAlpha(app.downColor, 0.28),
+      });
+    }
+
+    if (app.showVolume && !built.volumeSeries) {
+      const volumeSeries = built.chart.addSeries(
+        HistogramSeries,
+        {
+          priceScaleId: "volume",
+          priceFormat: { type: "volume" },
+          lastValueVisible: false,
+          priceLineVisible: false,
+        },
+        0,
+      ) as unknown as AnySeries;
+      try {
+        volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+      } catch {
+        /* older API guard */
+      }
+      built.volumeSeries = volumeSeries;
+      applyDataRef.current(false);
+    } else if (!app.showVolume && built.volumeSeries) {
+      try {
+        built.chart.removeSeries(built.volumeSeries);
+      } catch {
+        /* series may already be gone after a rebuild */
+      }
+      built.volumeSeries = null;
+    } else if (app.showVolume && built.volumeSeries) {
       applyDataRef.current(false);
     }
     setTick((v) => v + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appearanceSig, theme, autoScale, priceScaleLocked]);
-
-  // Persist pane heights after the user drags a pane separator.
-  useEffect(() => {
-    const onUp = () => {
-      const built = builtRef.current;
-      if (!built) return;
-      const panes = built.chart.panes();
-      if (panes.length < 2) return;
-      const factors = panes.map((p) => Number(p.getStretchFactor().toFixed(4)));
-      const stored = useChart.getState().paneStretch[built.paneKey];
-      if (stored && stored.length === factors.length && stored.every((v, i) => Math.abs(v - (factors[i] ?? 0)) < 1e-3)) return;
-      useChart.getState().setPaneStretch(built.paneKey, factors);
-    };
-    window.addEventListener("pointerup", onUp);
-    return () => window.removeEventListener("pointerup", onUp);
-  }, []);
-
-  // Expose viewport controls to the workspace toolbar and keyboard shortcuts.
-  useEffect(() => {
-    return registerChartControls(paneIndex, {
-      zoomIn: () => zoomChart(0.8),
-      zoomOut: () => zoomChart(1.25),
-      fitContent: () => resetChartView(),
-      goToLatest: () => scrollToLatestBars(),
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paneIndex]);
+  }, [theme, appearance]);
 
   // Dispose on unmount
   useEffect(() => {
@@ -708,77 +818,32 @@ export function PriceChart({
     if (list.length === 0) return;
     const t = (c: Candle) => c.time as UTCTimestamp;
     const kind = built.kind;
-    const app = useChart.getState().appearance;
-    const volumeAvailableFor = (c: Candle) => c.volumeAvailable !== false;
-    const volumePoint = (c: Candle) => ({
-      time: t(c),
-      value: volumeAvailableFor(c) ? c.volume : 0,
-      color: withAlpha(c.close >= c.open ? app.upColor : app.downColor, 0.3),
-    });
-
-    // Incremental updates: live ticks/polls only touch the tail bar(s), so update the
-    // existing series instead of repainting the whole dataset (which resets state).
-    const prev = appliedDataRef.current;
-    const canIncrement =
-      !fit &&
-      prev !== null &&
-      prev.chart === built.chart &&
-      prev.slotKey === slotKey &&
-      prev.kind === kind &&
-      kind !== "heikinAshi" &&
-      kind !== "renko";
-
-    let appliedIncrementally = false;
-    if (canIncrement && prev) {
-      const diff = diffCandles(prev.candles, list);
-      if (!diff.reset) {
-        for (const c of diff.updates) {
-          if (isOhlcChartType(kind)) {
-            built.mainSeries.update({ time: t(c), open: c.open, high: c.high, low: c.low, close: c.close });
-          } else {
-            built.mainSeries.update({ time: t(c), value: c.close });
-          }
-          built.volumeSeries?.update(volumePoint(c));
-        }
-        appliedIncrementally = true;
-      }
+    if (kind === "candles" || kind === "bars") {
+      built.mainSeries.setData(list.map((c) => ({ time: t(c), open: c.open, high: c.high, low: c.low, close: c.close })));
+    } else {
+      built.mainSeries.setData(list.map((c) => ({ time: t(c), value: c.close })));
     }
-
-    if (!appliedIncrementally) {
-      if (isOhlcChartType(kind)) {
-        const source = chartSourceCandles(list, kind);
-        built.mainSeries.setData(source.map((c) => ({ time: t(c), open: c.open, high: c.high, low: c.low, close: c.close })));
-      } else {
-        built.mainSeries.setData(list.map((c) => ({ time: t(c), value: c.close })));
-      }
-      if (built.volumeSeries) {
-        built.volumeSeries.setData(list.map(volumePoint));
-      }
+    if (built.volumeSeries) {
+      const app = useChart.getState().appearance;
+      built.volumeSeries.setData(
+        list.map((c) => ({
+          time: t(c),
+          value: c.volume,
+          color: withAlpha(c.close >= c.open ? app.upColor : app.downColor, 0.3),
+        })),
+      );
     }
-    appliedDataRef.current = { chart: built.chart, slotKey, kind, candles: list };
-
-    const indicatorContext: IndicatorContext | undefined = info?.assetClass ? { assetClass: info.assetClass } : undefined;
-    const scripts = useChart.getState().customScripts;
     for (const ind of built.indicatorSeries) {
-      let res: IndicatorResult;
-      if (ind.type === "custom") {
-        const stored = useChart.getState().indicators.find((i) => i.id === ind.id);
-        const script = scripts.find((s) => s.id === stored?.scriptId);
-        if (!stored || !script) continue;
-        const def = indicatorDef(ind.type);
-        const style = normalizeIndicatorStyle(stored.style, def.colors);
-        const colors = def.colors.map((fallback, i) => colorWithOpacity(plotColor(style, i, def.colors), style.opacity));
-        const computation = computeCustomIndicator(script.source, stored.params, list, colors);
-        if (!computation.ok) continue;
-        res = { pane: computation.parsed.pane, series: computation.series };
-        ind.colors = colors;
-      } else {
-        res = computeIndicator(ind.type, list, ind.params, ind.colors, indicatorContext);
-      }
-      for (const plot of ind.plots) {
-        const src = res.series.find((s) => s.key === plot.key);
-        if (!src) continue;
-        applySeriesData(plot, src);
+      const res = computeIndicator(ind.type, list, ind.params, ind.colors);
+      for (let i = 0; i < ind.series.length; i++) {
+        const src = res.series[i];
+        const target = ind.series[i];
+        if (!src || !target) continue;
+        const data =
+          src.type === "histogram"
+            ? src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value, color: p.color ?? src.color }))
+            : src.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value }));
+        target.setData(data);
       }
     }
     setTick((v) => v + 1);
@@ -787,9 +852,12 @@ export function PriceChart({
       const n = list.length;
       requestAnimationFrame(() => {
         if (builtRef.current?.chart !== chart) return;
+        const pending = pendingRangeRef.current;
+        pendingRangeRef.current = null;
         const from = Math.max(0, n - 150);
         try {
-          chart.timeScale().setVisibleLogicalRange({ from, to: n + 5 });
+          if (pending) chart.timeScale().setVisibleLogicalRange(pending);
+          else chart.timeScale().setVisibleLogicalRange({ from, to: n + 5 });
         } catch {
           chart.timeScale().fitContent();
         }
@@ -805,57 +873,68 @@ export function PriceChart({
     applyDataRef.current(false);
   }, [candles, slotKey]);
 
-  // Indicator parameter/physics edits recompute series in place — the chart and panes stay intact.
-  // Structural style changes (pane assignment, plot visibility) rebuild via indicatorStructureSig.
-  const indicatorDataSig = indicators
-    .map((i) => {
-      const def = indicatorDef(i.type);
-      const style = normalizeIndicatorStyle(i.style, def.colors);
-      const script = i.type === "custom" ? customScripts.find((s) => s.id === i.scriptId) : undefined;
-      return `${i.id}:${i.visible ? 1 : 0}:${JSON.stringify(i.params)}:${JSON.stringify(style.colors)}:${style.lineWidth}:${style.lineStyle}:${style.opacity}:${script?.updatedAt ?? ""}`;
-    })
-    .join("|");
+  // Live bid/ask reference lines on the main price scale (Binance book ticker only, hidden during replay).
   useEffect(() => {
     const built = builtRef.current;
-    if (!built || built.indicatorSeries.length === 0) return;
-    const list = candlesRef.current;
-    if (list.length === 0) return;
-    const current = useChart.getState().indicators;
-    const scripts = useChart.getState().customScripts;
-    const indicatorContext: IndicatorContext | undefined = info?.assetClass ? { assetClass: info.assetClass } : undefined;
-    let changed = false;
-    for (const ind of built.indicatorSeries) {
-      const stored = current.find((i) => i.id === ind.id);
-      if (!stored || !stored.visible) continue;
-      const def = indicatorDef(ind.type);
-      const style = normalizeIndicatorStyle(stored.style, def.colors);
-      const colors = def.colors.map((fallback, i) => colorWithOpacity(plotColor(style, i, def.colors), style.opacity));
-      let res: IndicatorResult;
-      if (stored.type === "custom") {
-        const script = scripts.find((s) => s.id === stored.scriptId);
-        if (!script) continue;
-        const computation = computeCustomIndicator(script.source, stored.params, list, colors);
-        if (!computation.ok) continue;
-        res = { pane: computation.parsed.pane, series: computation.series };
-      } else {
-        const params = { ...defaultIndicatorParams(stored.type), ...stored.params };
-        ind.params = params;
-        res = computeIndicator(stored.type, list, params, colors, indicatorContext);
+    if (!built || built.slotKey !== slotKey) return;
+    const series = built.mainSeries;
+    if (liveLinesRef.current.series !== series) {
+      liveLinesRef.current = { bid: null, ask: null, series };
+    }
+    const unavailable = replay || slot.provider !== "binance" || !appearance.bidAskLines;
+    const lineStyle = lwLineStyle(appearance.bidAskLineStyle);
+    const applyLine = (key: "bid" | "ask", price: number | null, color: string, title: string) => {
+      const existing = liveLinesRef.current[key];
+      if (unavailable || price === null || !Number.isFinite(price)) {
+        if (existing) {
+          try {
+            series.removePriceLine(existing);
+          } catch {
+            /* series may already be detached after a rebuild */
+          }
+          liveLinesRef.current[key] = null;
+        }
+        return;
       }
-      for (const plot of ind.plots) {
-        const src = res.series.find((s) => s.key === plot.key);
-        if (!src) continue;
-        applySeriesData(plot, src);
-        if (plot.type === "line") {
-          plot.series.applyOptions({ color: src.color, lineWidth: lwcLineWidth(style.lineWidth), lineStyle: lwcLineStyle(style.lineStyle) });
+      const opts = {
+        price,
+        color,
+        lineWidth: appearance.bidAskLineWidth,
+        lineStyle,
+        axisLabelVisible: appearance.bidAskLineLabels,
+        title,
+      };
+      if (!existing) {
+        try {
+          liveLinesRef.current[key] = series.createPriceLine(opts);
+        } catch {
+          /* ignore */
+        }
+      } else {
+        try {
+          existing.applyOptions(opts);
+        } catch {
+          /* ignore */
         }
       }
-      ind.colors = colors;
-      changed = true;
-    }
-    if (changed) setTick((v) => v + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [indicatorDataSig]);
+    };
+    applyLine("bid", live.bid, appearance.bidColor, "Bid");
+    applyLine("ask", live.ask, appearance.askColor, "Ask");
+  }, [
+    live.bid,
+    live.ask,
+    slotKey,
+    slot.provider,
+    replay,
+    theme,
+    buildKey,
+    appearance.bidAskLines,
+    appearance.bidAskLineLabels,
+    appearance.bidColor,
+    appearance.askColor,
+    appearance.bidAskLineWidth,
+    appearance.bidAskLineStyle,
+  ]);
 
   // -------------------------------------------------------------------------
   // Crosshair mirroring between layout slots
@@ -891,64 +970,71 @@ export function PriceChart({
   useEffect(() => {
     setDraft(null);
     setHoverPoint(null);
-    setMarquee(null);
+    freehandRef.current = null;
     dragRef.current = null;
-    brushRef.current = null;
   }, [activeTool, isActive, slotKey]);
 
-  // Keyboard: Escape cancels, Enter finishes a polyline, Delete removes selected
-  // unlocked drawings and Ctrl/⌘+D duplicates them.
+  useEffect(() => {
+    setInlineEdit(null);
+  }, [slotKey]);
+
+  useEffect(() => {
+    if (!selectedDrawingId) setDrawingSettingsOpen(false);
+  }, [selectedDrawingId, slotKey]);
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (ctxMenuRef.current && !ctxMenuRef.current.contains(e.target as Node)) setCtxMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCtxMenu(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [ctxMenu]);
+
+  // Keyboard: Escape cancels, Delete removes selected unlocked drawing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const typing = Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable || target.tagName === "SELECT"));
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (e.altKey && e.key.toLowerCase() === "r" && !typing && isActive) {
+        e.preventDefault();
+        resetChartView();
+        return;
+      }
       if (e.key === "Escape") {
         if (typing) return;
-        if (brushRef.current) {
-          brushRef.current = null;
-          setDraft(null);
-          setHoverPoint(null);
-          return;
-        }
+        setCtxMenu(null);
         setDraft(null);
         setHoverPoint(null);
-        setMarquee(null);
-        if (useChart.getState().activeTool !== "pointer") useChart.getState().setActiveTool("pointer");
-        if (selectedRef.current.length > 0) onSelectDrawings([]);
+        freehandRef.current = null;
+        if (useChart.getState().activeTool !== "cursor") useChart.getState().setActiveTool("cursor");
+        if (selectedRef.current) onSelectDrawing(null);
         return;
       }
-      if (typing || !isActive) return;
-      const currentDraft = draftRef.current;
-      if (e.key === "Enter" && currentDraft && currentDraft.tool === "polyline" && currentDraft.points.length >= 2) {
+      if (e.key === "Enter" && !typing && isVariablePointTool(draftRef.current?.tool ?? null)) {
         e.preventDefault();
-        createDrawingRef.current("polyline", currentDraft.points);
+        finishDraftRef.current();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selectedRef.current.length > 0) {
+      if ((e.key === "Delete" || e.key === "Backspace") && !typing && isActive && selectedRef.current) {
+        const d = drawingsRef.current.find((x) => x.id === selectedRef.current);
+        if (!d) return;
+        if (d.locked) return;
         e.preventDefault();
-        const unlocked = selectedRef.current.filter((id) => {
-          const d = drawingsRef.current.find((x) => x.id === id);
-          return Boolean(d) && !d!.locked;
-        });
-        if (unlocked.length === 0) return;
-        const copies = useChart.getState().duplicateDrawings(slotKeyRef.current, unlocked);
-        if (copies.length > 0) onSelectDrawings(copies);
-        return;
-      }
-      if ((e.key === "Delete" || e.key === "Backspace") && selectedRef.current.length > 0) {
-        const unlocked = selectedRef.current.filter((id) => {
-          const d = drawingsRef.current.find((x) => x.id === id);
-          return Boolean(d) && !d!.locked;
-        });
-        if (unlocked.length === 0) return;
-        e.preventDefault();
-        useChart.getState().removeDrawings(slotKeyRef.current, unlocked);
-        onSelectDrawings(selectedRef.current.filter((id) => !unlocked.includes(id)));
+        useChart.getState().removeDrawing(slotKeyRef.current, d.id);
+        onSelectDrawing(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isActive, onSelectDrawings]);
+  }, [isActive, onSelectDrawing]);
 
   // -------------------------------------------------------------------------
   // Snapshot export (Lightweight Charts canvas + SVG overlay composite)
@@ -969,8 +1055,7 @@ export function PriceChart({
       out.height = lwcCanvas.height || Math.max(1, container.clientHeight);
       const ctx = out.getContext("2d");
       if (!ctx) return null;
-      const snapAppearance = useChart.getState().appearance;
-      ctx.fillStyle = snapAppearance.backgroundColor || getChartPalette(usePreferences.getState().theme).bg;
+      ctx.fillStyle = useChart.getState().appearance.backgroundOverride ?? getChartPalette(usePreferences.getState().theme).bg;
       ctx.fillRect(0, 0, out.width, out.height);
       ctx.drawImage(lwcCanvas, 0, 0, out.width, out.height);
 
@@ -1003,172 +1088,50 @@ export function PriceChart({
   // -------------------------------------------------------------------------
   // Creation pointer handlers
   // -------------------------------------------------------------------------
-  function createDrawing(kind: DrawingKind, points: DrawingPoint[]) {
+  function commitDrawing(kind: DrawingKind, points: DrawingPoint[]) {
     const store = useChart.getState();
-    const baseColor = defaultDrawingColor(kind, pal);
-    const style: DrawingStyle = resolveToolStyle(kind, baseColor, store.toolDefaults[kind]);
+    const style = store.toolStyles[kind];
+    const color = style?.color ?? defaultDrawingColor(kind, pal);
+    const width = style?.width ?? defaultWidthFor(kind);
+    const lineStyle = style?.lineStyle ?? "solid";
+    const inlineDefault = TEXT_DEFAULT[kind];
+    const defaultText = kind === "icon" ? store.activeIcon : inlineDefault;
     const id = store.addDrawing(slotKey, {
       kind,
       points,
-      ...style,
-      ...(kind === "long" || kind === "short" || kind === "riskReward" ? { extra: { rr: 2 } } : {}),
-      ...(kind === "arrowMarker" ? { extra: { arrowDir: "down" as const } } : {}),
+      color,
+      width,
+      lineStyle,
+      ...(defaultText !== undefined ? { text: defaultText } : {}),
+      ...(kind === "long" || kind === "short" ? { extra: { rr: 2 } } : {}),
     });
     setDraft(null);
     setHoverPoint(null);
-    if (PROMPT_ON_CREATE.includes(kind)) {
-      setEditor({ id, value: "", original: "", isNew: true });
+    freehandRef.current = null;
+    if (inlineDefault !== undefined) {
+      const geom = getGeom();
+      const anchor = points[points.length - 1];
+      const px = geom && anchor ? xOfTime(geom, anchor.time) : null;
+      const py = geom && anchor ? yOfPrice(geom, anchor.price) : null;
+      setInlineEdit({ id, value: inlineDefault, x: px ?? 24, y: py ?? 24 });
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLInputElement>('input[aria-label="Edit drawing text"]')?.focus();
+      });
     }
-    if (!store.keepDrawing) store.setActiveTool("pointer");
+    if (!store.keepDrawing) store.setActiveTool("cursor");
   }
-  createDrawingRef.current = createDrawing;
 
-  function finishPolyline() {
+  function finishVariableDraft() {
     const current = draftRef.current;
-    if (!current || current.tool !== "polyline" || current.points.length < 2) {
-      setDraft(null);
-      return;
-    }
-    createDrawing("polyline", current.points);
-  }
-
-  function openTextEditor(d: Drawing) {
-    onActivate();
-    onSelectDrawings([d.id]);
-    setEditor({ id: d.id, value: d.text ?? "", original: d.text ?? "", isNew: false });
-  }
-
-  function commitEditor() {
-    const ed = editorRef.current;
-    if (!ed) return;
-    const value = ed.value.trim().slice(0, 160);
-    const store = useChart.getState();
-    if (ed.isNew) {
-      store.updateDrawing(slotKeyRef.current, ed.id, { text: value }, false);
-    } else if (value !== ed.original) {
-      store.updateDrawing(slotKeyRef.current, ed.id, { text: value }, true);
-    }
-    setEditor(null);
-  }
-
-  function cancelEditor() {
-    const ed = editorRef.current;
-    if (!ed) return;
-    if (ed.isNew) {
-      useChart.getState().removeDrawing(slotKeyRef.current, ed.id);
-      onSelectDrawings(selectedRef.current.filter((id) => id !== ed.id));
-    }
-    setEditor(null);
-  }
-
-  function placePoint(kind: DrawingKind, pt: DrawingPoint) {
-    const meta = drawingToolMeta(kind);
-    if (meta.points === "variable") {
-      if (kind === "polyline") {
-        setDraft((prev) => (prev && prev.tool === kind ? { tool: kind, points: [...prev.points, pt] } : { tool: kind, points: [pt] }));
-        setHoverPoint(pt);
-      }
-      return;
-    }
-    if (meta.points === 1) {
-      createDrawing(kind, [pt]);
-      return;
-    }
-    const current = draftRef.current;
-    if (!current || current.tool !== kind) {
-      setDraft({ tool: kind, points: [pt] });
-      setHoverPoint(pt);
-      return;
-    }
-    const next = [...current.points, pt];
-    if (next.length >= meta.points) {
-      createDrawing(kind, next);
+    if (!current || !VARIABLE_POINT_TOOLS.has(current.tool)) return;
+    if (current.points.length >= 2) {
+      commitDrawing(current.tool, current.points);
     } else {
-      setDraft({ tool: kind, points: next });
-      setHoverPoint(pt);
+      setDraft(null);
+      setHoverPoint(null);
     }
   }
-
-  function startBrush(pt: DrawingPoint, clientX: number, clientY: number) {
-    brushRef.current = { points: [pt], lastX: clientX, lastY: clientY };
-    setDraft({ tool: "brush", points: [pt] });
-    const onMove = (ev: PointerEvent) => {
-      const brush = brushRef.current;
-      if (!brush) return;
-      if (Math.hypot(ev.clientX - brush.lastX, ev.clientY - brush.lastY) < 3) return;
-      const next = pointFromClient(ev.clientX, ev.clientY);
-      if (!next) return;
-      brush.points = [...brush.points, next];
-      brush.lastX = ev.clientX;
-      brush.lastY = ev.clientY;
-      setDraft({ tool: "brush", points: brush.points });
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      const brush = brushRef.current;
-      brushRef.current = null;
-      if (brush && brush.points.length >= 2) {
-        createDrawing("brush", brush.points);
-      } else {
-        setDraft(null);
-        setHoverPoint(null);
-      }
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-  }
-
-  function toPxPoints(geomNow: NonNullable<ReturnType<typeof getGeom>>, d: Drawing): PxPoint[] | null {
-    const px: PxPoint[] = [];
-    for (const p of d.points) {
-      const x = xOfTime(geomNow, p.time);
-      const y = yOfPrice(geomNow, p.price);
-      if (x === null || y === null) return null;
-      px.push({ x, y, price: p.price, time: p.time });
-    }
-    return px.length > 0 ? px : null;
-  }
-
-  function startMarquee(e: ReactPointerEvent<SVGSVGElement>) {
-    const container = containerRef.current;
-    const geomNow = getGeom();
-    if (!container || !geomNow) return;
-    const rect = container.getBoundingClientRect();
-    const startX = clamp(e.clientX - rect.left, 0, geomNow.W);
-    const startY = clamp(e.clientY - rect.top, 0, geomNow.H);
-    setMarquee({ x0: startX, y0: startY, x1: startX, y1: startY });
-    const onMove = (ev: PointerEvent) => {
-      const x = clamp(ev.clientX - rect.left, 0, geomNow.W);
-      const y = clamp(ev.clientY - rect.top, 0, geomNow.H);
-      setMarquee({ x0: startX, y0: startY, x1: x, y1: y });
-    };
-    const onUp = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      const x = clamp(ev.clientX - rect.left, 0, geomNow.W);
-      const y = clamp(ev.clientY - rect.top, 0, geomNow.H);
-      const box = boundsFromPoints({ x: startX, y: startY }, { x, y });
-      setMarquee(null);
-      const g = getGeom();
-      if (!g) return;
-      const ids: string[] = [];
-      for (const d of drawingsRef.current) {
-        if (d.hidden) continue;
-        const px = toPxPoints(g, d);
-        if (!px) continue;
-        const bounds = drawingPixelBounds(d.kind, px, g.W, g.H, d.extra?.rr ?? 2);
-        if (bounds && rectsIntersect(box, bounds)) ids.push(d.id);
-      }
-      onSelectDrawings(ids);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-  }
+  finishDraftRef.current = finishVariableDraft;
 
   function onOverlayPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
     if (!isActive) {
@@ -1176,94 +1139,126 @@ export function PriceChart({
       return;
     }
     const tool = toolRef.current;
-    if (e.button !== 0) return;
-    if (tool === "selection") {
-      e.preventDefault();
-      e.stopPropagation();
-      startMarquee(e);
-      return;
-    }
-    if (isCursorTool(tool)) return;
+    if (tool === "cursor" || tool === "eraser" || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const pt = pointFromClient(e.clientX, e.clientY);
     if (!pt) return;
-    if (tool === "polyline" && e.detail >= 2) {
-      finishPolyline();
+    if (isFreehandTool(tool)) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* pointer capture is best-effort */
+      }
+      freehandRef.current = { lastX: e.clientX, lastY: e.clientY };
+      setDraft({ tool, points: [pt] });
+      setHoverPoint(pt);
       return;
     }
-    if (tool === "brush") {
-      startBrush(pt, e.clientX, e.clientY);
+    const current = draftRef.current;
+    if (isVariablePointTool(tool)) {
+      if (!current || current.tool !== tool) {
+        setDraft({ tool, points: [pt] });
+        setHoverPoint(pt);
+        return;
+      }
+      const last = current.points[current.points.length - 1]!;
+      // Ignore the duplicate click that precedes a double-click finish.
+      if (last.time === pt.time && Math.abs(last.price - pt.price) <= Math.max(1e-9, Math.abs(pt.price) * 1e-9)) return;
+      setDraft({ tool, points: [...current.points, pt] });
+      setHoverPoint(pt);
       return;
     }
-    placePoint(tool, pt);
+    const needed = drawingToolMeta(tool).points;
+    if (needed <= 1) {
+      commitDrawing(tool, [pt]);
+      return;
+    }
+    if (!current || current.tool !== tool) {
+      setDraft({ tool, points: [pt] });
+      setHoverPoint(pt);
+      return;
+    }
+    const next = [...current.points, pt];
+    if (next.length >= needed) commitDrawing(tool, next);
+    else {
+      setDraft({ tool, points: next });
+      setHoverPoint(pt);
+    }
   }
 
   function onOverlayPointerMove(e: ReactPointerEvent<SVGSVGElement>) {
     const tool = toolRef.current;
-    if (isCursorTool(tool) || !isActive) {
+    if (tool === "cursor" || tool === "eraser" || !isActive) {
       if (hoverPoint) setHoverPoint(null);
       return;
     }
-    if (tool === "brush" && brushRef.current) return;
     const pt = pointFromClient(e.clientX, e.clientY);
     if (!pt) return;
+    if (isFreehandTool(tool)) {
+      const fh = freehandRef.current;
+      if (fh && Math.hypot(e.clientX - fh.lastX, e.clientY - fh.lastY) >= 3) {
+        freehandRef.current = { lastX: e.clientX, lastY: e.clientY };
+        setDraft((prev) => (prev && prev.tool === tool && prev.points.length < 240 ? { ...prev, points: [...prev.points, pt] } : prev));
+      }
+      setHoverPoint(pt);
+      return;
+    }
     setHoverPoint((prev) => (prev && prev.time === pt.time && Math.abs(prev.price - pt.price) < 1e-9 ? prev : pt));
   }
 
+  function onOverlayPointerUp() {
+    const current = draftRef.current;
+    if (!current || !isFreehandTool(current.tool)) return;
+    freehandRef.current = null;
+    if (current.points.length >= 2) commitDrawing(current.tool, current.points);
+    else {
+      setDraft(null);
+      setHoverPoint(null);
+    }
+  }
+
+  function onOverlayPointerCancel() {
+    freehandRef.current = null;
+    if (isFreehandTool(draftRef.current?.tool ?? null)) {
+      setDraft(null);
+      setHoverPoint(null);
+    }
+  }
+
   // -------------------------------------------------------------------------
-  // Shape selection / dragging
+  // Shape selection / dragging / erasing
   // -------------------------------------------------------------------------
   function onShapePointerDown(e: ReactPointerEvent<SVGElement>, d: Drawing) {
-    const tool = toolRef.current;
-    if (tool === "eraser") {
+    if (toolRef.current === "eraser") {
       e.stopPropagation();
-      onActivate();
       if (d.locked) return;
       useChart.getState().removeDrawing(slotKeyRef.current, d.id);
-      if (selectedRef.current.includes(d.id)) onSelectDrawings(selectedRef.current.filter((id) => id !== d.id));
+      if (selectedRef.current === d.id) onSelectDrawing(null);
       return;
     }
-    if (tool !== "pointer") return;
+    if (toolRef.current !== "cursor") return;
     e.stopPropagation();
     onActivate();
-    const already = selectedRef.current.includes(d.id);
-    if (e.shiftKey) {
-      onSelectDrawings(already ? selectedRef.current.filter((id) => id !== d.id) : [...selectedRef.current, d.id]);
-    } else if (!already) {
-      onSelectDrawings([d.id]);
-    }
+    onSelectDrawing(d.id);
     if (e.button !== 0 || d.locked || !d.points || d.points.length === 0) return;
     const pt = pointFromClient(e.clientX, e.clientY);
     if (!pt) return;
-    const ids = already ? selectedRef.current : [d.id];
-    const leaders = ids
-      .map((id) => drawingsRef.current.find((x) => x.id === id))
-      .filter((x): x is Drawing => Boolean(x) && !x!.locked)
-      .map((x) => ({ id: x.id, kind: x.kind, origin: x.points.map((p) => ({ ...p })) }));
-    if (leaders.length === 0) return;
     useChart.getState().snapshotDrawings();
-    dragRef.current = { type: "body", ids, leaders, startPoint: pt };
+    dragRef.current = { id: d.id, mode: "body", startPoint: pt, origin: d.points.map((p) => ({ ...p })) };
+    dragRef.current.origin = d.points.map((p) => ({ ...p }));
     setDragTick((v) => v + 1);
   }
 
-  function onShapeDoubleClick(e: ReactMouseEvent<SVGElement>, d: Drawing) {
-    if (toolRef.current !== "pointer") return;
-    if (!INLINE_TEXT_KINDS.includes(d.kind) || d.locked) return;
-    e.stopPropagation();
-    e.preventDefault();
-    openTextEditor(d);
-  }
-
   function onHandlePointerDown(e: ReactPointerEvent<SVGCircleElement>, d: Drawing, index: number) {
-    if (toolRef.current !== "pointer") return;
+    if (toolRef.current !== "cursor") return;
     e.stopPropagation();
-    onSelectDrawings([d.id]);
+    onSelectDrawing(d.id);
     if (e.button !== 0 || d.locked) return;
     const pt = pointFromClient(e.clientX, e.clientY);
     if (!pt) return;
     useChart.getState().snapshotDrawings();
-    dragRef.current = { type: "anchor", id: d.id, index, origin: d.points.map((p) => ({ ...p })) };
+    dragRef.current = { id: d.id, mode: index, startPoint: pt, origin: d.points.map((p) => ({ ...p })) };
     setDragTick((v) => v + 1);
   }
 
@@ -1274,18 +1269,35 @@ export function PriceChart({
       if (!drag) return;
       const current = pointFromClient(e.clientX, e.clientY);
       if (!current) return;
-      const store = useChart.getState();
-      if (drag.type === "anchor") {
-        const d = drawingsRef.current.find((x) => x.id === drag.id);
-        if (!d || d.locked) return;
-        store.updateDrawing(slotKeyRef.current, d.id, { points: moveAnchor(d.points, drag.index, current) }, false);
-        return;
-      }
-      for (const leader of drag.leaders) {
-        const d = drawingsRef.current.find((x) => x.id === leader.id);
-        if (!d || d.locked) continue;
-        const points = translateBodyPoints(d.kind, leader.origin, drag.startPoint, current, candlesRef.current);
-        store.updateDrawing(slotKeyRef.current, d.id, { points }, false);
+      const d = drawingsRef.current.find((x) => x.id === drag.id);
+      if (!d || d.locked) return;
+      const list = candlesRef.current;
+      if (drag.mode === "body") {
+        const startIdx = nearestIndex(list, drag.startPoint.time);
+        const curIdx = nearestIndex(list, current.time);
+        const di = curIdx - startIdx;
+        const dp = current.price - drag.startPoint.price;
+        const points = d.points.map((p, i) => {
+          const orig = drag.origin[i] ?? p;
+          let time = orig.time;
+          let price = orig.price;
+          if (d.kind === "horizontal") {
+            price = orig.price + dp;
+          } else if (d.kind === "vertical") {
+            const idx = clampIndex(list, nearestIndex(list, orig.time) + di);
+            time = list[idx]!.time;
+          } else {
+            const idx = clampIndex(list, nearestIndex(list, orig.time) + di);
+            time = list[idx]!.time;
+            price = orig.price + dp;
+          }
+          return { time, price };
+        });
+        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
+      } else {
+        const idx = drag.mode;
+        const points = d.points.map((p, i) => (i === idx ? { time: current.time, price: current.price } : p));
+        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
       }
     };
     const onUp = () => {
@@ -1303,99 +1315,24 @@ export function PriceChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dragTick]);
 
-  // Clicking blank overlay in pointer mode clears the selection
+  // Clicking blank overlay in cursor mode clears the selection
   function onOverlayBlankPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
-    if (toolRef.current === "pointer" && e.target === e.currentTarget) onSelectDrawings([]);
+    if (toolRef.current === "cursor" && e.target === e.currentTarget) onSelectDrawing(null);
   }
 
   // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
   const geom = getGeom();
-  const pointerMode = activeTool === "pointer";
-  const eraserMode = activeTool === "eraser";
-  const selectionMode = activeTool === "selection";
-  const crosshairMode = activeTool === "crosshair";
-  const drawingToolActive = !isCursorTool(activeTool);
-  const overlayInteractive = drawingToolActive || selectionMode;
-  const overlayCursor = !isActive ? "pointer" : eraserMode ? "cell" : selectionMode ? "crosshair" : drawingToolActive ? "crosshair" : "default";
+  const drawingToolActive = activeTool !== "cursor";
+  const overlayCursor = !isActive ? "pointer" : drawingToolActive ? "crosshair" : "default";
 
   const pxByDrawing = new Map<string, PxPoint[]>();
   if (geom) {
     for (const d of drawings) {
-      const px = toPxPoints(geom, d);
-      if (px) pxByDrawing.set(d.id, px);
-    }
-  }
-
-  const selectedSet = new Set(selectedIds);
-  const selectedList = drawings.filter((d) => selectedSet.has(d.id));
-  const singleSelected = selectedList.length === 1 ? selectedList[0]! : null;
-  const legendCandle = hoverIndex !== null ? candles[hoverIndex] ?? null : candles[candles.length - 1] ?? null;
-  const legendPrev = hoverIndex !== null ? candles[hoverIndex - 1] ?? null : candles[candles.length - 2] ?? null;
-  const legendChange = legendCandle && legendPrev && legendPrev.close !== 0 ? ((legendCandle.close - legendPrev.close) / legendPrev.close) * 100 : null;
-
-  // Current logical viewport slice — drives visible-range volume profiles. Range
-  // changes bump `tick`, which re-renders and refreshes these values.
-  const visibleLogical = (() => {
-    const built = builtRef.current;
-    if (!built) return null;
-    try {
-      return built.chart.timeScale().getVisibleLogicalRange();
-    } catch {
-      return null;
-    }
-  })();
-  const visibleFrom =
-    candles.length === 0 ? 0 : visibleLogical ? Math.max(0, Math.min(candles.length - 1, Math.floor(visibleLogical.from))) : 0;
-  const visibleTo =
-    candles.length === 0 ? -1 : visibleLogical ? Math.max(0, Math.min(candles.length - 1, Math.ceil(visibleLogical.to))) : candles.length - 1;
-  const assetClass = info?.assetClass;
-
-  // Indicator values in the legend follow the hovered bar (or the latest bar).
-  const readoutSeries = useMemo(
-    () =>
-      buildIndicatorReadouts(indicators, candles, {
-        customScripts,
-        ...(assetClass ? { context: { assetClass } } : {}),
-        visibleRange: { from: visibleFrom, to: visibleTo },
-      }),
-    [indicators, candles, customScripts, assetClass, visibleFrom, visibleTo],
-  );
-  const legendReadouts = useMemo(
-    () => readoutAt(readoutSeries, hoverIndex ?? candles.length - 1, candles.length),
-    [readoutSeries, hoverIndex, candles.length],
-  );
-
-  // Session markers are rendered for intraday timeframes when enabled in settings.
-  const sessions = useMemo(
-    () => (appearance.sessions && intraday ? sessionMarkers(candles, appearance.timezone) : []),
-    [appearance.sessions, appearance.timezone, intraday, candles],
-  );
-
-  // Draft preview
-  const activeDrawingKind = drawingToolActive ? (activeTool as DrawingKind) : null;
-  const previewTool: DrawingKind | null =
-    activeDrawingKind && (draft || hoverPoint) && (draft || toolPointCount(activeDrawingKind) === 1) ? (draft?.tool ?? activeDrawingKind) : null;
-  let previewNode: ReactNode = null;
-  if (geom && previewTool) {
-    let points: DrawingPoint[] | null = null;
-    if (draft) points = draft.tool === "brush" ? draft.points : [...draft.points, ...(hoverPoint ? [hoverPoint] : [])];
-    else if (hoverPoint) points = [hoverPoint];
-    if (points && points.length > 0) {
-      const previewStyle = resolveToolStyle(previewTool, defaultDrawingColor(previewTool, pal), useChart.getState().toolDefaults[previewTool]);
-      const previewDrawing: Drawing = {
-        id: "preview",
-        kind: previewTool,
-        points,
-        ...previewStyle,
-        text: previewTool === "text" ? "Text" : previewTool === "note" ? "Note" : previewTool === "callout" ? "Callout" : previewTool === "anchoredText" ? "Anchored text" : undefined,
-        extra: previewTool === "long" || previewTool === "short" || previewTool === "riskReward" ? { rr: 2 } : previewTool === "arrowMarker" ? { arrowDir: "down" } : undefined,
-        createdAt: "",
-      };
       const px: PxPoint[] = [];
       let ok = true;
-      for (const p of points) {
+      for (const p of d.points) {
         const x = xOfTime(geom, p.time);
         const y = yOfPrice(geom, p.price);
         if (x === null || y === null) {
@@ -1404,125 +1341,175 @@ export function PriceChart({
         }
         px.push({ x, y, price: p.price, time: p.time });
       }
-      if (ok) {
-        previewNode = renderDrawingShape(previewDrawing, px, {
-          W: geom.W,
-          H: geom.H,
-          cursorMode: false,
-          selected: false,
-          palette: pal,
-          rr: 2,
-          barsBetween: (t0, t1) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
-          onShapePointerDown: () => {},
-          preview: true,
-          candles,
-          priceToY: (price) => yOfPrice(geom, price),
-        });
-      }
+      if (ok && px.length > 0) pxByDrawing.set(d.id, px);
     }
   }
 
-  const shapeCtxBase = geom
-    ? {
+  const selected = selectedDrawingId ? drawings.find((d) => d.id === selectedDrawingId) ?? null : null;
+  const legendCandle = hoverIndex !== null ? candles[hoverIndex] ?? null : candles[candles.length - 1] ?? null;
+  const lastBar = candles[candles.length - 1] ?? null;
+  const readouts = useMemo(() => computeIndicatorReadouts(indicators, candles), [indicators, candles]);
+  const indicatorById = useMemo(() => new Map(indicators.map((ind) => [ind.id, ind])), [indicators]);
+  const sessionBreaks = useMemo(
+    () => (appearance.sessionBreaks ? findSessionBreaks(candles, slot.timeframe) : []),
+    [appearance.sessionBreaks, candles, slot.timeframe],
+  );
+
+  let profile: VolumeProfileResult | null = null;
+  if (geom && volumeProfile.enabled && candles.length > 0) {
+    let range: { from: number; to: number } | null = null;
+    try {
+      const r = builtRef.current?.chart.timeScale().getVisibleLogicalRange();
+      if (r) range = { from: r.from, to: r.to };
+    } catch {
+      /* chart may be mid-rebuild */
+    }
+    const slice = selectProfileCandles(candles, volumeProfile, range);
+    profile = computeVolumeProfile(slice, { rows: volumeProfile.rows, valueAreaPct: volumeProfile.valueAreaPct });
+  }
+
+  // Draft preview
+  const activeMeta = activeTool === "cursor" || activeTool === "eraser" ? null : drawingToolMeta(activeTool);
+  const previewTool: DrawingKind | null = draft?.tool ?? (activeTool !== "cursor" && activeTool !== "eraser" ? activeTool : null);
+  const previewPoints: DrawingPoint[] = draft
+    ? isFreehandTool(draft.tool)
+      ? draft.points
+      : hoverPoint
+        ? [...draft.points, hoverPoint]
+        : draft.points
+    : hoverPoint
+      ? [hoverPoint]
+      : [];
+  let previewNode: ReactNode = null;
+  if (geom && previewTool && previewPoints.length > 0) {
+    const style = toolStyles[previewTool];
+    const previewDrawing: Drawing = {
+      id: "preview",
+      kind: previewTool,
+      points: previewPoints,
+      color: style?.color ?? defaultDrawingColor(previewTool, pal),
+      width: style?.width ?? defaultWidthFor(previewTool),
+      lineStyle: style?.lineStyle ?? "solid",
+      text:
+        previewTool === "text"
+          ? "Text note"
+          : previewTool === "callout"
+            ? "Callout"
+            : previewTool === "note"
+              ? "Note"
+              : previewTool === "icon"
+                ? activeIconGlyph
+                : undefined,
+      extra: previewTool === "long" || previewTool === "short" ? { rr: 2 } : undefined,
+      createdAt: "",
+    };
+    const px: PxPoint[] = [];
+    let ok = true;
+    for (const p of previewPoints) {
+      const x = xOfTime(geom, p.time);
+      const y = yOfPrice(geom, p.price);
+      if (x === null || y === null) {
+        ok = false;
+        break;
+      }
+      px.push({ x, y, price: p.price, time: p.time });
+    }
+    if (ok && px.length > 0) {
+      previewNode = renderDrawingShape(previewDrawing, px, {
         W: geom.W,
         H: geom.H,
+        cursorMode: false,
+        selected: false,
         palette: pal,
-        barsBetween: (t0: number, t1: number) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
-        onShapePointerDown,
-        onShapeDoubleClick,
-        candles,
-        priceToY: (price: number) => yOfPrice(geom, price),
-      }
-    : null;
-
-  const editorDrawing = editor ? drawings.find((d) => d.id === editor.id) ?? null : null;
-  const editorAnchor = editor ? pxByDrawing.get(editor.id)?.[0] ?? null : null;
-
-  const volumeProfileOverlays: ReactNode[] = [];
-  if (geom && candles.length > 0) {
-    for (const ind of indicators) {
-      if (!ind.visible || ind.type !== "volumeProfile") continue;
-      const def = indicatorDef(ind.type);
-      const params = { ...defaultIndicatorParams(ind.type), ...ind.params };
-      const style = normalizeIndicatorStyle(ind.style, def.colors);
-      const mode = volumeProfileRangeMode(params.rangeMode);
-      const range = resolveVolumeProfileIndices({
-        mode,
-        startPercent: mode === "anchored" ? (params.anchor ?? 70) : (params.fixedStart ?? 60),
-        endPercent: params.fixedEnd ?? 100,
-        length: candles.length,
-        visibleFrom,
-        visibleTo,
+        rr: 2,
+        barsBetween: (t0, t1) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
+        onShapePointerDown: () => {},
+        preview: true,
+        allCandles: candles,
+        toX: (t) => xOfTime(geom, t),
+        toY: (p) => yOfPrice(geom, p),
       });
-      const profile = computeVolumeProfile(candles, {
-        startIndex: range.startIndex,
-        endIndex: range.endIndex,
-        rows: params.rows,
-        valueAreaPercent: params.valueArea,
-      });
-      if (!profile.supported) continue;
-      volumeProfileOverlays.push(
-        <VolumeProfileOverlay
-          key={ind.id}
-          profile={profile}
-          xOfIndex={(idx) => xOfIndex(geom, idx)}
-          yOfPrice={(p) => yOfPrice(geom, p)}
-          colors={{
-            histogram: plotColor(style, 0, def.colors),
-            poc: plotColor(style, 1, def.colors),
-            valueArea: plotColor(style, 2, def.colors),
-          }}
-          opacity={style.opacity}
-          lineWidth={style.lineWidth}
-          lineStyle={style.lineStyle}
-          palette={pal}
-          H={geom.H}
-        />,
-      );
     }
   }
 
   return (
     <div
       className="chart-shell h-full w-full select-none"
-      style={{ background: pal.bg, cursor: isActive && (drawingToolActive || crosshairMode) ? "crosshair" : undefined }}
-      onPointerDown={() => {
-        if (isActive && pointerMode && selectedRef.current.length > 0) onSelectDrawings([]);
-      }}
+      style={{ background: appearance.backgroundOverride ?? pal.bg, cursor: drawingToolActive && isActive ? "crosshair" : undefined }}
       onPointerDownCapture={() => {
         if (!isActive) onActivate();
+      }}
+      onContextMenu={(e) => {
+        if ((e.target as HTMLElement).closest("input, textarea, [role='dialog']")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const g = getGeom();
+        const rect = containerRef.current?.getBoundingClientRect();
+        let price: number | null = null;
+        if (g && rect) {
+          const p = g.built.mainSeries.coordinateToPrice(e.clientY - rect.top);
+          if (p !== null && Number.isFinite(Number(p))) price = Number(p);
+        }
+        setCtxMenu({ x: e.clientX, y: e.clientY, price });
       }}
     >
       <div ref={containerRef} className="absolute inset-0" data-chart-canvas={paneIndex} />
 
-      {/* Watermark */}
+      {/* Brand watermark — matches the reference's bottom-left lockup and links back to the workspace */}
       {appearance.watermark ? (
-        <div className="pointer-events-none absolute inset-0 z-[4] flex flex-col items-center justify-center gap-1">
-          <span className="text-3xl font-bold tracking-tight sm:text-4xl" style={{ color: pal.watermark }}>
-            {display}
+        <Link
+          href="/dashboard"
+          aria-label="Vantick dashboard"
+          title="Back to Vantick workspace"
+          className="absolute bottom-[26px] left-3 z-10 flex select-none items-center gap-1.5 opacity-60 transition-opacity hover:opacity-95"
+          style={{ color: appearance.watermarkColor ?? undefined }}
+        >
+          <BrandMark size={17} />
+          <span
+            className={cls("text-[11px] font-semibold uppercase tracking-[0.16em]", appearance.watermarkColor ? "" : "text-muted")}
+            style={appearance.watermarkColor ? { color: appearance.watermarkColor } : undefined}
+          >
+            Vantick
           </span>
-          <span className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: pal.watermark }}>
-            {timeframeLabel(slot.timeframe)} · {providerMeta.label}
-          </span>
-        </div>
+        </Link>
       ) : null}
 
       {/* Legend — SLK-style compact overlay: SYMBOL · TF · SOURCE  Live  O H L C */}
-      {appearance.legend ? (
-      <div className="pointer-events-none absolute left-2.5 top-2 z-10 flex max-w-[calc(100%-84px)] flex-col gap-0.5">
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-4">
-          <InstrumentIcon provider={slot.provider} symbol={slot.symbol} display={display} size={18} />
+      <div
+        className={cls(
+          "pointer-events-none absolute left-2.5 top-2 z-10 flex max-w-[calc(100%-84px)] flex-col gap-0.5",
+          appearance.statusLineBackground && "rounded-[8px] backdrop-blur-sm",
+        )}
+        style={
+          appearance.statusLineBackground
+            ? {
+                background: withAlpha(pal.surface, Math.min(100, Math.max(0, appearance.statusLineOpacity)) / 100),
+                padding: "4px 6px",
+                marginLeft: -4,
+                marginTop: -4,
+              }
+            : undefined
+        }
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-4">
+          {appearance.showLogo ? <InstrumentIcon provider={slot.provider} symbol={slot.symbol} display={display} size={18} /> : null}
           <span className="font-semibold text-ink">{display}</span>
           <span className="text-faint">·</span>
           <span className="font-medium text-muted">{timeframeLabel(slot.timeframe)}</span>
           <span className="text-faint">·</span>
-          <MarketStatusBadge
-            state={feedStatus?.state ?? defaultConnectionState(slot.provider)}
-            provider={feedStatus?.provider ?? slot.provider}
-            lastUpdate={feedStatus?.lastUpdate ?? null}
-            note={feedStatus?.routingReason ?? feedStatus?.error ?? feedStatus?.sessionNote ?? null}
-            compact
-          />
+          <span className="text-muted">{providerMeta.label}</span>
+          {appearance.showMarketStatus ? (
+            <span
+              className="ml-0.5 inline-flex items-center gap-1 text-[11px] font-medium"
+              style={{ color: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
+              />
+              {providerMeta.status === "live" ? "Live" : providerMeta.status === "delayed" ? "Delayed" : "Sample"}
+            </span>
+          ) : null}
           {replay ? (
             <span
               className="ml-0.5 inline-flex items-center rounded-[4px] border px-1 py-px text-[9px] font-bold uppercase tracking-wide"
@@ -1532,49 +1519,77 @@ export function PriceChart({
             </span>
           ) : null}
         </div>
-        {legendCandle ? (
-          <div className="tabular flex flex-wrap items-center gap-x-2 gap-y-0 text-[11px] leading-4">
-            {(
-              [
-                ["O", legendCandle.open],
-                ["H", legendCandle.high],
-                ["L", legendCandle.low],
-                ["C", legendCandle.close],
-              ] as const
-            ).map(([label, value]) => (
-              <span key={label} className="text-muted">
-                {label}{" "}
-                <span className="font-medium" style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>
-                  {fmtPrice(value)}
-                </span>
+        {(appearance.showChartValues && legendCandle) || (!replay && (appearance.showBidAsk || (appearance.showBarTimer && lastBar))) ? (
+          <div className="tabular flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-4">
+            {appearance.showChartValues && legendCandle ? (
+              <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                {(
+                  [
+                    ["O", legendCandle.open],
+                    ["H", legendCandle.high],
+                    ["L", legendCandle.low],
+                    ["C", legendCandle.close],
+                  ] as const
+                ).map(([label, value]) => (
+                  <span key={label} className="text-muted">
+                    {label}{" "}
+                    <span className="font-medium" style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>
+                      {fmtPrice(value)}
+                    </span>
+                  </span>
+                ))}
               </span>
-            ))}
-            {legendChange !== null ? <span style={{ color: legendChange >= 0 ? pal.up : pal.down }}>{fmtPct(legendChange)}</span> : null}
-            <span className="hidden text-muted sm:inline">{formatCrosshairTime(legendCandle.time, appearance.timezone, intraday)}</span>
+            ) : null}
+            {!replay && appearance.showBidAsk ? <BookQuote provider={slot.provider} live={live} pal={pal} showSpread={appearance.showSpread} /> : null}
+            {!replay && appearance.showBarTimer && lastBar ? <BarCloseTimer timeframe={slot.timeframe} barOpenTime={lastBar.time} pal={pal} onExpire={onRetry} /> : null}
           </div>
         ) : null}
-        {legendReadouts.map((r) => (
-          <div key={r.id} data-indicator-readout={r.type} className="tabular flex flex-wrap items-center gap-x-2 gap-y-0 text-[10.5px] leading-4">
-            <span className="font-semibold" style={{ color: r.values[0]?.color ?? (r.error ? pal.warn : pal.accent) }}>
-              {r.title}
-            </span>
-            {r.values.map((v) => (
-              <span key={v.key} className="text-muted">
-                {r.values.length > 1 ? `${v.label} ` : ""}
-                <span className="font-medium" style={{ color: v.color }}>
-                  {v.value === null ? "—" : fmtPrice(v.value, Math.abs(v.value) >= 1000 ? undefined : 2)}
+        {readouts.length > 0 && (appearance.showIndicatorValues || appearance.showIndicatorTitles || appearance.showIndicatorInputs) ? (
+          <div className="tabular flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-4">
+            {readouts.map((r) => {
+              const indicator = indicatorById.get(r.id);
+              const inputText = indicator && Object.keys(indicator.params).length > 0 ? Object.values(indicator.params).join(", ") : "";
+              const showHead = appearance.showIndicatorTitles || (appearance.showIndicatorInputs && inputText.length > 0);
+              return (
+                <span key={r.id} className="inline-flex max-w-full flex-wrap items-center gap-x-1.5">
+                  {showHead ? (
+                    <span className="whitespace-nowrap text-muted">
+                      {appearance.showIndicatorTitles ? <span className="font-semibold text-ink">{r.label}</span> : null}
+                      {appearance.showIndicatorInputs && inputText ? (
+                        <span className="text-faint">
+                          {appearance.showIndicatorTitles ? " " : ""}({inputText})
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
+                  {appearance.showIndicatorValues
+                    ? r.series.map((s, i) => (
+                        <span key={`${r.id}-${i}`} className="whitespace-nowrap text-muted">
+                          <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: s.color }} aria-hidden="true" />
+                          <span className="font-medium">{s.label}</span> <span className="font-semibold text-ink">{s.value}</span>
+                        </span>
+                      ))
+                    : null}
                 </span>
-              </span>
-            ))}
-            {r.error ? (
-              <span style={{ color: pal.warn }}>{r.error}</span>
-            ) : r.note ? (
-              <span className="text-muted">{r.note}</span>
-            ) : null}
+              );
+            })}
           </div>
-        ))}
+        ) : null}
+        {appearance.showIndicatorValues && profile && profile.hasVolume ? (
+          <div className="tabular flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-4 text-muted">
+            <span className="whitespace-nowrap">
+              <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: pal.accent }} aria-hidden="true" />
+              <span className="font-medium">VP POC</span> <span className="font-semibold text-ink">{fmtPrice(profile.poc)}</span>
+            </span>
+            <span className="whitespace-nowrap">
+              <span className="font-medium">VAH</span> <span className="font-semibold text-ink">{fmtPrice(profile.vah)}</span>
+            </span>
+            <span className="whitespace-nowrap">
+              <span className="font-medium">VAL</span> <span className="font-semibold text-ink">{fmtPrice(profile.val)}</span>
+            </span>
+          </div>
+        ) : null}
       </div>
-      ) : null}
 
       {/* Overlay: SMC structure + user drawings + active draft */}
       {geom ? (
@@ -1585,25 +1600,31 @@ export function PriceChart({
           height={geom.H}
           className="absolute left-0 top-0 z-20"
           style={{
-            pointerEvents: overlayInteractive ? (isActive ? "auto" : "none") : "none",
+            pointerEvents: drawingToolActive ? (isActive ? "auto" : "none") : "none",
             cursor: overlayCursor,
             overflow: "visible",
           }}
           onPointerDown={(e) => {
             onOverlayBlankPointerDown(e);
-            if (selectionMode || drawingToolActive) onOverlayPointerDown(e);
-          }}
-          onDoubleClick={(e) => {
-            if (draftRef.current?.tool === "polyline" && toolRef.current === "polyline") {
-              e.preventDefault();
-              finishPolyline();
-            }
+            if (drawingToolActive) onOverlayPointerDown(e);
           }}
           onPointerMove={onOverlayPointerMove}
-          onPointerLeave={() => setHoverPoint(null)}
+          onPointerUp={onOverlayPointerUp}
+          onPointerCancel={onOverlayPointerCancel}
+          onPointerLeave={() => {
+            if (!isFreehandTool(toolRef.current)) setHoverPoint(null);
+          }}
+          onDoubleClick={(e) => {
+            if (isVariablePointTool(draftRef.current?.tool ?? null)) {
+              e.preventDefault();
+              e.stopPropagation();
+              finishDraftRef.current();
+            }
+          }}
           onContextMenu={(e) => {
             if (draft) {
               e.preventDefault();
+              freehandRef.current = null;
               setDraft(null);
               setHoverPoint(null);
             }
@@ -1615,98 +1636,89 @@ export function PriceChart({
             </clipPath>
           </defs>
           <g clipPath={`url(#${clipId})`}>
-            {sessions.map((marker, i) => {
-              const x = xOfTime(geom, marker.time);
+            {sessionBreaks.map((b, i) => {
+              const x = xOfTime(geom, b.time);
               if (x === null || x < -1 || x > geom.W + 1) return null;
               return (
-                <g key={`session-${marker.time}-${i}`} style={{ pointerEvents: "none" }}>
-                  <line x1={x} y1={0} x2={x} y2={geom.H} stroke={withAlpha(pal.muted, 0.28)} strokeWidth={1} strokeDasharray="3 4" />
-                  {i > 0 && x > 240 && geom.W > 480 ? (
-                    <text x={x + 4} y={12} fontSize={9} fontWeight={600} fill={withAlpha(pal.muted, 0.85)}>
-                      {marker.label}
-                    </text>
-                  ) : null}
-                </g>
+                <line
+                  key={`session-break-${i}`}
+                  x1={x}
+                  y1={0}
+                  x2={x}
+                  y2={geom.H}
+                  stroke={appearance.sessionBreakColor ?? withAlpha(pal.muted, 0.45)}
+                  strokeWidth={appearance.sessionBreakWidth}
+                  strokeDasharray={dashForStyle(appearance.sessionBreakLineStyle)}
+                  style={{ pointerEvents: "none" }}
+                />
               );
             })}
             <SmcOverlay
               structure={structure}
               candles={candles}
-              geom={geom}
+              geom={{ W: geom.W, H: geom.H }}
               palette={pal}
               settings={smc}
               xOfTime={(t) => xOfTime(geom, t)}
               yOfPrice={(p) => yOfPrice(geom, p)}
             />
 
-            {volumeProfileOverlays}
+            {profile ? (
+              <VolumeProfileOverlay
+                profile={profile}
+                geom={{ W: geom.W, H: geom.H }}
+                palette={pal}
+                yOfPrice={(p) => yOfPrice(geom, p)}
+                mode={volumeProfile.mode}
+                fixedBars={volumeProfile.fixedBars}
+              />
+            ) : null}
 
             {drawings.map((d) => {
               if (d.hidden) return null;
               const px = pxByDrawing.get(d.id);
-              if (!px || !shapeCtxBase) return null;
-              const isSel = selectedSet.has(d.id);
+              if (!px) return null;
+              const isSel = d.id === selectedDrawingId;
               const node = renderDrawingShape(d, px, {
-                ...shapeCtxBase,
-                cursorMode: isActive && (pointerMode || eraserMode),
-                eraserMode: isActive && eraserMode,
+                W: geom.W,
+                H: geom.H,
+                cursorMode: (toolRef.current === "cursor" || toolRef.current === "eraser") && isActive,
                 selected: isSel,
+                palette: pal,
                 rr: d.extra?.rr ?? 2,
+                barsBetween: (t0, t1) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
+                onShapePointerDown,
+                allCandles: candles,
+                toX: (t) => xOfTime(geom, t),
+                toY: (p) => yOfPrice(geom, p),
               });
               if (!node) return null;
               return (
                 <g key={d.id} opacity={isSel ? 1 : 0.96}>
+                  {isSel ? <circle cx={px[0]!.x} cy={px[0]!.y} r={9} fill="none" stroke={withAlpha(d.color, 0.35)} strokeWidth={1} style={{ pointerEvents: "none" }} /> : null}
                   {node}
                 </g>
               );
             })}
 
-            {draft && draft.tool !== "brush"
-              ? draft.points.map((p, i) => {
-                  const x = xOfTime(geom, p.time);
-                  const y = yOfPrice(geom, p.price);
-                  if (x === null || y === null) return null;
-                  return <circle key={`draft-${i}`} cx={x} cy={y} r={4} fill={pal.bg} stroke={pal.accent} strokeWidth={2} style={{ pointerEvents: "none" }} />;
-                })
-              : null}
-
-            {marquee ? (
-              <rect
-                x={Math.min(marquee.x0, marquee.x1)}
-                y={Math.min(marquee.y0, marquee.y1)}
-                width={Math.abs(marquee.x1 - marquee.x0)}
-                height={Math.abs(marquee.y1 - marquee.y0)}
-                fill={withAlpha(pal.accent, 0.1)}
-                stroke={pal.accent}
-                strokeWidth={1}
-                strokeDasharray="4 3"
-                style={{ pointerEvents: "none" }}
-              />
-            ) : null}
-
             {/* Selection handles */}
-            {singleSelected && isActive && pointerMode && !singleSelected.hidden
+            {selected && isActive && activeTool === "cursor" && !selected.hidden
               ? (() => {
-                  const px = pxByDrawing.get(singleSelected.id);
-                  if (!px) return null;
-                  const indices = singleSelected.kind === "brush" ? [0, px.length - 1] : px.map((_, i) => i).slice(0, MAX_HANDLES);
-                  return indices.map((i) => {
-                    const p = px[i];
-                    if (!p) return null;
-                    return (
-                      <circle
-                        key={i}
-                        cx={p.x}
-                        cy={p.y}
-                        r={5}
-                        fill={pal.bg}
-                        stroke={singleSelected.color}
-                        strokeWidth={2}
-                        style={{ pointerEvents: singleSelected.locked ? "none" : "all", cursor: singleSelected.locked ? "default" : "grab" }}
-                        onPointerDown={(e) => onHandlePointerDown(e, singleSelected, i)}
-                      />
-                    );
-                  });
+                  const px = pxByDrawing.get(selected.id);
+                  if (!px || selected.kind === "brush" || selected.kind === "highlighter" || px.length > 8) return null;
+                  return px.map((p, i) => (
+                    <circle
+                      key={i}
+                      cx={p.x}
+                      cy={p.y}
+                      r={5}
+                      fill={pal.bg}
+                      stroke={selected.color}
+                      strokeWidth={2}
+                      style={{ pointerEvents: selected.locked ? "none" : "all", cursor: selected.locked ? "default" : "grab" }}
+                      onPointerDown={(e) => onHandlePointerDown(e, selected, i)}
+                    />
+                  ));
                 })()
               : null}
 
@@ -1715,46 +1727,50 @@ export function PriceChart({
         </svg>
       ) : null}
 
-      {/* Inline text editor anchored to the drawing */}
-      {editor && editorDrawing && geom && editorAnchor ? (
+      {/* Inline text editor for Text and Callout drawings */}
+      {inlineEdit ? (
         <input
-          ref={editorInputRef}
-          type="text"
-          value={editor.value}
-          maxLength={160}
-          aria-label="Drawing text"
-          placeholder="Type text and press Enter…"
-          onChange={(e) => setEditor((prev) => (prev ? { ...prev, value: e.target.value } : prev))}
-          onBlur={() => commitEditor()}
-          onPointerDown={(e) => e.stopPropagation()}
+          autoFocus
+          value={inlineEdit.value}
+          maxLength={120}
+          aria-label="Edit drawing text"
+          onChange={(e) => {
+            const value = e.target.value;
+            setInlineEdit((prev) => (prev ? { ...prev, value } : prev));
+            useChart.getState().updateDrawing(slotKey, inlineEdit.id, { text: value }, false);
+          }}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={() => {
+            const drawing = drawingsRef.current.find((x) => x.id === inlineEdit.id);
+            const fallback = fallbackTextFor(drawing?.kind ?? "text");
+            useChart.getState().updateDrawing(slotKey, inlineEdit.id, { text: inlineEdit.value.trim() || fallback }, false);
+            setInlineEdit(null);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") {
+            e.stopPropagation();
+            if (e.key === "Enter") {
               e.preventDefault();
-              e.stopPropagation();
-              cancelEditor();
-              return;
-            }
-            if (e.key === "Enter" && !e.shiftKey) {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              e.currentTarget.blur();
+            } else if (e.key === "Escape") {
               e.preventDefault();
-              commitEditor();
+              setInlineEdit(null);
             }
           }}
-          className="absolute z-40 h-8 w-56 rounded-md border border-accent/60 bg-surface px-2 text-xs text-ink shadow-[var(--c-shadow)] outline-none"
-          style={{
-            left: clamp(editorAnchor.x - 4, 6, Math.max(6, geom.W - 232)),
-            top: clamp(editorAnchor.y - 36, 6, Math.max(6, geom.H - 44)),
-          }}
+          className="absolute z-40 h-7 w-[min(180px,calc(100%-16px))] rounded-md border border-accent/70 bg-surface px-2 text-[11.5px] font-semibold text-ink shadow-[var(--c-shadow)] outline-none"
+          style={{ left: clamp(inlineEdit.x, 4, Math.max(4, overlaySize.w - 184)), top: clamp(inlineEdit.y - 12, 4, Math.max(4, overlaySize.h - 32)) }}
         />
       ) : null}
 
-      {/* Navigation controls — zoom in/out/fit bottom-left; crosshair, price-scale lock, auto scale, go-to-latest bottom-right */}
+      {/* Navigation controls — zoom in / out / reset bottom-left, Auto bottom-right (SLK placement) */}
       {candles.length > 0 && !loading && !error ? (
         <>
-          <div className="absolute bottom-[30px] left-2.5 z-30 flex overflow-hidden rounded-[4px] border border-line bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
+          <div
+            className="absolute bottom-[30px] z-30 flex overflow-hidden rounded-[4px] border border-line bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.12)]"
+            style={{ right: `${Math.max(8, geom ? overlaySize.w - geom.W + 8 : 56)}px` }}
+          >
             <button
               type="button"
-              title="Zoom in (+)"
+              title="Zoom in"
               aria-label="Zoom in"
               onClick={() => zoomChart(0.8)}
               className="focus-ring flex h-6 w-6 items-center justify-center text-muted transition hover:bg-surface-2 hover:text-ink"
@@ -1763,7 +1779,7 @@ export function PriceChart({
             </button>
             <button
               type="button"
-              title="Zoom out (-)"
+              title="Zoom out"
               aria-label="Zoom out"
               onClick={() => zoomChart(1.25)}
               className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
@@ -1772,7 +1788,7 @@ export function PriceChart({
             </button>
             <button
               type="button"
-              title="Fit content / reset view (0)"
+              title="Reset view (fit all candles)"
               aria-label="Reset chart view"
               onClick={resetChartView}
               className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
@@ -1780,82 +1796,123 @@ export function PriceChart({
               <RotateCcw size={11} />
             </button>
           </div>
-          <div className="absolute bottom-[30px] right-2 z-30 flex overflow-hidden rounded-[4px] border border-line bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
-            <button
-              type="button"
-              title={`Crosshair ${appearance.crosshair ? "on" : "off"} (C)`}
-              aria-label="Toggle crosshair"
-              aria-pressed={appearance.crosshair}
-              onClick={() => useChart.getState().updateAppearance({ crosshair: !appearance.crosshair })}
-              className={cls(
-                "focus-ring flex h-6 w-6 items-center justify-center transition hover:bg-surface-2",
-                appearance.crosshair ? "text-accent" : "text-muted hover:text-ink",
-              )}
-            >
-              <Crosshair size={13} />
-            </button>
-            <button
-              type="button"
-              title={priceScaleLocked ? "Unlock price scale (L)" : "Lock price scale (L)"}
-              aria-label="Toggle price scale lock"
-              aria-pressed={priceScaleLocked}
-              onClick={() => useChart.getState().setPriceScaleLocked(!priceScaleLocked)}
-              className={cls(
-                "focus-ring flex h-6 w-6 items-center justify-center border-l border-line transition hover:bg-surface-2",
-                priceScaleLocked ? "text-accent" : "text-muted hover:text-ink",
-              )}
-            >
-              {priceScaleLocked ? <Lock size={12} /> : <LockOpen size={12} />}
-            </button>
-            <button
-              type="button"
-              title={`Auto scale ${autoScale ? "on" : "off"} (A)`}
-              aria-label="Toggle auto scale"
-              aria-pressed={autoScale}
-              onClick={() => useChart.getState().setAutoScale(!autoScale)}
-              className={cls(
-                "focus-ring h-6 border-l border-line px-1.5 text-[11px] font-medium leading-none transition hover:bg-surface-2",
-                autoScale ? "text-accent" : "text-muted hover:text-ink",
-              )}
-            >
-              Auto
-            </button>
-            <button
-              type="button"
-              title="Go to latest bars (End)"
-              aria-label="Go to latest bars"
-              onClick={scrollToLatestBars}
-              className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
-            >
-              <ChevronsRight size={13} />
-            </button>
-          </div>
+          <button
+            type="button"
+            title="Auto-fit latest bars (scroll to real time)"
+            onClick={scrollToLatestBars}
+            className="focus-ring absolute bottom-[30px] right-2 z-30 h-5 rounded-[4px] border border-accent/45 bg-surface px-1.5 text-[11px] font-medium leading-none text-accent transition hover:bg-accent/10"
+          >
+            Auto
+          </button>
         </>
       ) : null}
 
-      {/* Tool readout when drawing or selecting */}
-      {isActive && (drawingToolActive ? hoverPoint || draft : selectionMode || eraserMode) ? (
-        <div className="pointer-events-none absolute bottom-2 left-3 z-10 flex items-center gap-2 rounded-md border border-line bg-surface/90 px-2 py-1 text-[10px] text-muted backdrop-blur">
-          {drawingToolActive ? (
+      {appearance.showClock ? <UtcClock timeZone={appearance.timeZone} hourFormat={appearance.timeFormat} /> : null}
+
+      {/* Selected drawing floating toolbar — SLK placement above the chart */}
+      {selected && selectedDrawingId && !selected.hidden && isActive && activeTool === "cursor" && !replay ? (
+        <DrawingSelectionToolbar
+          drawing={selected}
+          slotKey={slotKey}
+          pal={pal}
+          onSelectDrawing={onSelectDrawing}
+          onOpenSettings={() => setDrawingSettingsOpen(true)}
+        />
+      ) : null}
+      {drawingSettingsOpen && selected ? (
+        <DrawingSettingsModal slotKey={slotKey} drawingId={selected.id} onClose={() => setDrawingSettingsOpen(false)} />
+      ) : null}
+
+      {ctxMenu ? (
+        <div
+          ref={ctxMenuRef}
+          role="menu"
+          aria-label="Chart context menu"
+          className="fixed z-[85] w-[230px] rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up"
+          style={{
+            left: Math.max(8, Math.min(ctxMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 238)),
+            top: Math.max(8, Math.min(ctxMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 168)),
+          }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              resetChartView();
+              setCtxMenu(null);
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <RotateCcw size={13} className="text-faint" /> Reset chart view
+            <span className="ml-auto text-[10.5px] text-faint">Alt + R</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={ctxMenu.price === null}
+            onClick={() => {
+              const p = ctxMenu.price;
+              if (p === null) return;
+              const raw = p >= 100 ? p.toFixed(2) : p >= 1 ? p.toFixed(4) : p.toFixed(5);
+              void navigator.clipboard?.writeText(raw).then(
+                () => toast("Price copied", { kind: "success", message: `${fmtPrice(p)} copied to clipboard.` }),
+                () => toast("Copy failed", { kind: "error", message: "Clipboard access was blocked by the browser." }),
+              );
+              setCtxMenu(null);
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Copy size={13} className="text-faint" /> Copy price {ctxMenu.price !== null ? fmtPrice(ctxMenu.price) : ""}
+          </button>
+          <div className="my-1 h-px bg-line" aria-hidden="true" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setCtxMenu(null);
+              onOpenObjects?.();
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <Layers size={13} className="text-faint" /> Object tree
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setCtxMenu(null);
+              onOpenChartSettings?.();
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <Settings2 size={13} className="text-faint" /> Settings…
+          </button>
+        </div>
+      ) : null}
+
+      {/* Cursor readout when drawing */}
+      {activeTool !== "cursor" && activeTool !== "eraser" && isActive && (hoverPoint || draft) ? (
+        <div className="pointer-events-none absolute bottom-2 left-3 z-10 flex max-w-[calc(100%-16px)] items-center gap-2 rounded-md border border-line bg-surface/90 px-2 py-1 text-[10px] text-muted backdrop-blur">
+          <span className="font-semibold text-accent">
+            {isFreehandTool(activeTool)
+              ? draft
+                ? "Release to finish · Esc cancels"
+                : "Drag on the chart to draw · Esc cancels"
+              : isVariablePointTool(activeTool)
+                ? draft
+                  ? `${draft.points.length} point${draft.points.length === 1 ? "" : "s"} · click to add · double-click or Enter to finish · Esc cancels`
+                  : `Click to place the first point of the ${activeMeta?.label.toLowerCase() ?? "drawing"} · Esc cancels`
+                : draft && (activeMeta?.points ?? 1) > 1
+                  ? `Point ${Math.min(draft.points.length + 1, activeMeta?.points ?? 1)} of ${activeMeta?.points ?? 1} · click to place${draft.points.length >= (activeMeta?.points ?? 1) - 1 ? " the last point" : " the next point"} · Esc cancels`
+                  : `Click to place ${activeMeta?.label.toLowerCase() ?? "drawing"}`}
+          </span>
+          {hoverPoint ? (
             <>
-              <span className="font-semibold text-accent">
-                {draft
-                  ? draft.tool === "polyline"
-                    ? `Click to add points (${draft.points.length}) · double-click or Enter to finish · Esc cancels`
-                    : draft.tool === "brush"
-                      ? "Release to finish · Esc cancels"
-                      : `Click next anchor (${draft.points.length}/${toolPointCount(draft.tool)}) · Esc cancels`
-                  : `Click to place ${drawingToolMeta(activeDrawingKind!).label}`}
-              </span>
-              {hoverPoint ? <span className="tabular">{fmtPrice(hoverPoint.price)}</span> : null}
-              {hoverPoint ? <span>{formatCrosshairTime(hoverPoint.time, appearance.timezone, intraday)}</span> : null}
-              {magnet ? <span className="text-warn">Magnet</span> : null}
+              <span className="tabular">{fmtPrice(hoverPoint.price)}</span>
+              <span>{timeAxisLabel(hoverPoint.time, intraday, appearance)}</span>
             </>
-          ) : selectionMode ? (
-            <span className="font-semibold text-accent">Drag a box to select drawings · Shift-click to add</span>
-          ) : (
-            <span className="font-semibold text-accent">Click a drawing to delete it · Esc returns to pointer</span>
-          )}
+          ) : null}
+          {magnet ? <span className="text-warn">Magnet</span> : null}
         </div>
       ) : null}
 

@@ -1,128 +1,81 @@
 "use client";
 
-import { fmtPrice } from "@/lib/format";
-import { colorWithOpacity } from "@/lib/indicator-style";
-import type { VolumeProfileResult } from "@/lib/chart/volume-profile";
-import type { ChartPalette } from "./palette";
+import type { ReactNode } from "react";
+import { fmtCompact, fmtPrice } from "@/lib/format";
+import type { VolumeProfileResult, VolumeProfileMode } from "@/lib/volume-profile";
+import { withAlpha, type ChartPalette } from "./palette";
+
+const MODE_LABEL: Record<VolumeProfileMode, string> = {
+  visible: "Visible range",
+  session: "UTC session",
+  fixed: "Fixed range",
+};
 
 export interface VolumeProfileOverlayProps {
   profile: VolumeProfileResult;
-  xOfIndex: (index: number) => number | null;
-  yOfPrice: (price: number) => number | null;
-  colors: { histogram: string; poc: string; valueArea: string };
-  opacity: number;
-  lineWidth: number;
-  lineStyle: "solid" | "dashed" | "dotted";
+  geom: { W: number; H: number };
   palette: ChartPalette;
-  H: number;
+  yOfPrice: (price: number) => number | null;
+  mode: VolumeProfileMode;
+  fixedBars: number;
 }
 
-/**
- * Volume profile rendered on the SVG overlay (chosen over a Lightweight Charts
- * primitive so it shares the existing viewport/tick redraw and snapshot
- * compositing pipeline with drawings and SMC overlays).
- */
-export function VolumeProfileOverlay({
-  profile,
-  xOfIndex,
-  yOfPrice,
-  colors,
-  opacity,
-  lineWidth,
-  lineStyle,
-  palette,
-  H,
-}: VolumeProfileOverlayProps) {
-  if (!profile.supported || profile.bins.length === 0 || profile.pocPrice === null) return null;
-  const xLeft = xOfIndex(profile.startIndex);
-  const xRight = xOfIndex(profile.endIndex);
-  if (xLeft === null || xRight === null) return null;
-  const left = Math.min(xLeft, xRight);
-  const right = Math.max(xLeft, xRight);
-  const rangeWidth = Math.max(1, right - left);
-  const barMax = Math.min(160, Math.max(20, rangeWidth * 0.34));
-  const dash = lineStyle === "dashed" ? "5 4" : lineStyle === "dotted" ? "1 3" : undefined;
+export function VolumeProfileOverlay({ profile, geom, palette: pal, yOfPrice, mode, fixedBars }: VolumeProfileOverlayProps): ReactNode {
+  const { W, H } = geom;
+  const header = `Volume Profile · ${mode === "fixed" ? `${fixedBars} bars` : MODE_LABEL[mode]}`;
+  const xRight = W - 6;
+  const histW = Math.min(Math.max(64, W * 0.22), 190);
+  const labelProps = { stroke: pal.bg, strokeWidth: 3, paintOrder: "stroke" as const, fontFamily: "ui-sans-serif, system-ui, sans-serif" };
 
-  const yPoc = yOfPrice(profile.pocPrice);
-  const yVah = profile.vah !== null ? yOfPrice(profile.vah) : null;
-  const yVal = profile.val !== null ? yOfPrice(profile.val) : null;
+  if (!profile.hasVolume) {
+    return (
+      <g data-volume-profile="empty" style={{ pointerEvents: "none" }}>
+        <text x={xRight} y={14} textAnchor="end" fontSize={9.5} fontWeight={600} fill={pal.muted} {...labelProps}>
+          {header} · no volume data
+        </text>
+      </g>
+    );
+  }
 
-  const labelStyle = {
-    fontSize: 9.5,
-    fontWeight: 600,
-    paintOrder: "stroke" as const,
-    stroke: palette.bg,
-    strokeWidth: 2.5,
-    strokeLinejoin: "round" as const,
+  const nodes: ReactNode[] = [];
+  profile.rows.forEach((row, i) => {
+    if (row.volume <= 0 || profile.maxVolume <= 0) return;
+    const yHigh = yOfPrice(row.priceHigh);
+    const yLow = yOfPrice(row.priceLow);
+    if (yHigh === null || yLow === null) return;
+    const yTop = Math.min(yHigh, yLow);
+    const height = Math.max(1, Math.abs(yLow - yHigh) - 0.6);
+    if (yTop + height < 0 || yTop > H) return;
+    const barW = Math.max(1, (row.volume / profile.maxVolume) * histW);
+    const fill = row.isPoc ? withAlpha(pal.accent, 0.62) : row.inValueArea ? withAlpha(pal.accent, 0.32) : withAlpha(pal.muted, 0.2);
+    nodes.push(<rect key={`vp-${i}`} x={xRight - barW} y={yTop + 0.3} width={barW} height={height} fill={fill} rx={0.5} />);
+  });
+
+  const line = (price: number | null, color: string, dash: string | undefined, label: string, weight: number): ReactNode => {
+    if (price === null) return null;
+    const y = yOfPrice(price);
+    if (y === null || y < -4 || y > H + 4) return null;
+    return (
+      <g key={label}>
+        <line x1={xRight - histW} y1={y} x2={xRight} y2={y} stroke={color} strokeWidth={1} strokeDasharray={dash} opacity={0.9} />
+        <text x={xRight - 2} y={Math.min(Math.max(10, y - 3), Math.max(10, H - 3))} textAnchor="end" fontSize={9} fontWeight={weight} fill={color} {...labelProps}>
+          {label}
+        </text>
+      </g>
+    );
   };
 
+  nodes.push(line(profile.vah, pal.warn, "4 3", `VAH ${fmtPrice(profile.vah)}`, 600));
+  nodes.push(line(profile.val, pal.warn, "4 3", `VAL ${fmtPrice(profile.val)}`, 600));
+  nodes.push(line(profile.poc, pal.accent, undefined, `POC ${fmtPrice(profile.poc)}`, 700));
+
   return (
-    <g data-volume-profile="true" style={{ pointerEvents: "none" }} clipPath="none">
-      {/* Histogram bars anchored at the left edge of the selected range */}
-      {profile.bins.map((bin) => {
-        const yHigh = yOfPrice(bin.priceHigh);
-        const yLow = yOfPrice(bin.priceLow);
-        if (yHigh === null || yLow === null) return null;
-        const top = Math.min(yHigh, yLow);
-        const height = Math.max(0.75, Math.abs(yLow - yHigh) - 0.5);
-        if (top < -4 || top > H + 4) return null;
-        const width = profile.maxBinVolume > 0 ? Math.max(0.5, (bin.volume / profile.maxBinVolume) * barMax) : 0;
-        const alphaFactor = bin.kind === "hvn" ? 0.66 : bin.kind === "lvn" ? 0.16 : bin.inValueArea ? 0.46 : 0.26;
-        return (
-          <rect
-            key={`vp-bin-${bin.index}`}
-            x={left}
-            y={top}
-            width={width}
-            height={height}
-            fill={colorWithOpacity(colors.histogram, opacity * alphaFactor)}
-            stroke={bin.kind === "hvn" ? colorWithOpacity(colors.poc, opacity * 0.35) : undefined}
-            strokeWidth={bin.kind === "hvn" ? 0.75 : 0}
-          />
-        );
-      })}
-
-      {/* Value area high / low boundaries */}
-      {yVah !== null ? (
-        <line x1={left} y1={yVah} x2={right} y2={yVah} stroke={colorWithOpacity(colors.valueArea, opacity * 0.9)} strokeWidth={1} strokeDasharray={dash ?? "5 4"} />
-      ) : null}
-      {yVal !== null ? (
-        <line x1={left} y1={yVal} x2={right} y2={yVal} stroke={colorWithOpacity(colors.valueArea, opacity * 0.9)} strokeWidth={1} strokeDasharray={dash ?? "5 4"} />
-      ) : null}
-
-      {/* Point of control */}
-      {yPoc !== null ? (
-        <line
-          x1={left}
-          y1={yPoc}
-          x2={right}
-          y2={yPoc}
-          stroke={colorWithOpacity(colors.poc, opacity)}
-          strokeWidth={Math.min(4, Math.max(1, lineWidth))}
-          strokeDasharray={dash}
-        />
-      ) : null}
-
-      {/* Labels offset to the right of the histogram bars */}
-      {yVah !== null && profile.vah !== null ? (
-        <text x={left + barMax + 4} y={yVah - 3} fill={colors.valueArea} {...labelStyle}>
-          VAH {fmtPrice(profile.vah)}
-        </text>
-      ) : null}
-      {yPoc !== null ? (
-        <text x={left + barMax + 4} y={yPoc - 3} fill={colors.poc} {...labelStyle}>
-          POC {fmtPrice(profile.pocPrice)}
-        </text>
-      ) : null}
-      {yVal !== null && profile.val !== null ? (
-        <text x={left + barMax + 4} y={yVal + 10} fill={colors.valueArea} {...labelStyle}>
-          VAL {fmtPrice(profile.val)}
-        </text>
-      ) : null}
-
-      {/* Range boundary rails */}
-      <line x1={left} y1={0} x2={left} y2={H} stroke={colorWithOpacity(palette.muted, 0.15)} strokeWidth={1} />
-      <line x1={right} y1={0} x2={right} y2={H} stroke={colorWithOpacity(palette.muted, 0.15)} strokeWidth={1} />
+    <g data-volume-profile="true" style={{ pointerEvents: "none" }}>
+      <rect x={xRight - histW} y={0} width={histW} height={H} fill="none" />
+      <text x={xRight} y={14} textAnchor="end" fontSize={9.5} fontWeight={600} fill={pal.muted} {...labelProps}>
+        {header} · {fmtCompact(profile.totalVolume)}
+      </text>
+      {nodes}
     </g>
   );
 }

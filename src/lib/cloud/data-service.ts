@@ -6,9 +6,6 @@ import type { AlertConditionType, AlertParams, AlertState } from "@/lib/alerts";
 import type { AlertEvent, AlertRule } from "@/store/alerts";
 import type { AiConversation } from "@/store/ai";
 import type { Drawing, DrawingMap, SavedLayout } from "@/store/chart";
-import type { IndicatorPreset } from "@/lib/chart/indicator-model";
-import { presetIndicatorsToRow, sanitizePresetIndicators } from "@/lib/cloud/indicator-preset-schema";
-import { buildDrawingRows, buildLayoutRows, layoutIdsToDelete } from "@/lib/chart/drawing-sync";
 import type { ScannerPreset } from "@/store/scanner";
 import type { Watchlist } from "@/store/watchlist";
 import type { ProviderId, Timeframe } from "@/lib/types";
@@ -18,9 +15,6 @@ export interface CloudSnapshot {
   watchlists: Watchlist[];
   layouts: SavedLayout[];
   drawings: DrawingMap;
-  /** Epoch ms of each cloud drawing row's `updated_at`, used for merge-safe sync. */
-  drawingUpdatedAt: Record<string, number>;
-  indicatorPresets: IndicatorPreset[];
   trades: JournalTrade[];
   scannerPresets: ScannerPreset[];
   alerts: AlertRule[];
@@ -29,7 +23,7 @@ export interface CloudSnapshot {
 }
 
 export function emptySnapshot(): CloudSnapshot {
-  return { preferences: null, watchlists: [], layouts: [], drawings: {}, drawingUpdatedAt: {}, indicatorPresets: [], trades: [], scannerPresets: [], alerts: [], events: [], conversations: [] };
+  return { preferences: null, watchlists: [], layouts: [], drawings: {}, trades: [], scannerPresets: [], alerts: [], events: [], conversations: [] };
 }
 
 export function hasCloudData(s: CloudSnapshot): boolean {
@@ -38,7 +32,6 @@ export function hasCloudData(s: CloudSnapshot): boolean {
       s.watchlists.length ||
       s.layouts.length ||
       Object.keys(s.drawings).length ||
-      s.indicatorPresets.length ||
       s.trades.length ||
       s.scannerPresets.length ||
       s.alerts.length ||
@@ -65,13 +58,12 @@ export async function pullCloud(userId: string): Promise<CloudSnapshot> {
   const supabase = sb();
   const snap = emptySnapshot();
 
-  const [pref, wl, wi, layouts, drawings, indicatorPresetRows, presets, alerts, events, trades, convs, msgs] = await Promise.all([
+  const [pref, wl, wi, layouts, drawings, presets, alerts, events, trades, convs, msgs] = await Promise.all([
     supabase.from("user_preferences").select("data").eq("user_id", userId).maybeSingle(),
     supabase.from("watchlists").select("*").eq("user_id", userId).order("position", { ascending: true }),
     supabase.from("watchlist_items").select("*").eq("user_id", userId).order("position", { ascending: true }),
     supabase.from("chart_layouts").select("*").eq("user_id", userId).order("saved_at", { ascending: false }),
     supabase.from("chart_drawings").select("*").eq("user_id", userId),
-    supabase.from("indicator_presets").select("*").eq("user_id", userId).order("updated_at", { ascending: false }),
     supabase.from("scanner_presets").select("*").eq("user_id", userId).order("created_at", { ascending: true }),
     supabase.from("alerts").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
     supabase.from("alert_events").select("*").eq("user_id", userId).order("triggered_at", { ascending: false }).limit(200),
@@ -80,7 +72,7 @@ export async function pullCloud(userId: string): Promise<CloudSnapshot> {
     supabase.from("ai_messages").select("*").eq("user_id", userId).order("created_at", { ascending: true }),
   ]);
 
-  const firstError = [pref, wl, wi, layouts, drawings, indicatorPresetRows, presets, alerts, events, trades, convs, msgs].find((r) => r.error)?.error;
+  const firstError = [pref, wl, wi, layouts, drawings, presets, alerts, events, trades, convs, msgs].find((r) => r.error)?.error;
   if (firstError) throw new Error(errMsg(firstError, "Could not read cloud data"));
 
   if (pref.data && typeof pref.data.data === "object" && pref.data.data) {
@@ -114,21 +106,8 @@ export async function pullCloud(userId: string): Promise<CloudSnapshot> {
 
   for (const row of (drawings.data ?? []) as Array<Record<string, unknown>>) {
     const key = String(row.context_key);
-    if (!Array.isArray(row.data)) continue;
-    snap.drawings[key] = row.data as Drawing[];
-    const stamp = Date.parse(String(row.updated_at ?? ""));
-    snap.drawingUpdatedAt[key] = Number.isFinite(stamp) ? stamp : 0;
+    if (Array.isArray(row.data)) snap.drawings[key] = row.data as Drawing[];
   }
-
-  snap.indicatorPresets = ((indicatorPresetRows.data ?? []) as Array<Record<string, unknown>>)
-    .map((r) => ({
-      id: String(r.id),
-      name: String(r.name ?? "").slice(0, 80),
-      indicators: sanitizePresetIndicators(r.data),
-      createdAt: String(r.created_at ?? new Date().toISOString()),
-      updatedAt: String(r.updated_at ?? r.created_at ?? new Date().toISOString()),
-    }))
-    .filter((p) => Boolean(p.name));
 
   snap.scannerPresets = ((presets.data ?? []) as Array<Record<string, unknown>>).map((r) => ({
     id: String(r.id),
@@ -251,51 +230,37 @@ export async function pushWatchlists(userId: string, lists: Watchlist[]) {
   await insertRows("watchlist_items", items);
 }
 
-/** Per-user stamp of contexts already written to the cloud, so unchanged drawings are not re-pushed. */
-const pushedDrawingStamps = new Map<string, Record<string, number>>();
-
-export function resetChartPushCache(): void {
-  pushedDrawingStamps.clear();
-}
-
-/**
- * Merge-safe chart push: layout rows and drawing context rows are upserted
- * instead of deleting everything first. Drawing rows are written only when
- * their local context timestamp advanced (cleared contexts are written as
- * empty lists so deletions propagate). Layouts removed locally are deleted by
- * id, never by wiping the table.
- */
-export async function pushChart(
-  userId: string,
-  layouts: SavedLayout[],
-  drawings: DrawingMap,
-  updatedAt: Record<string, number> = {},
-) {
-  const supabase = sb();
-
-  if (layouts.length > 0) {
-    const { error: layoutError } = await supabase
-      .from("chart_layouts")
-      .upsert(buildLayoutRows(userId, layouts), { onConflict: "id" });
-    if (layoutError) throw new Error(errMsg(layoutError, "Could not write chart_layouts"));
+export async function pushChart(userId: string, layouts: SavedLayout[], drawings: DrawingMap) {
+  await deleteAll("chart_layouts", userId);
+  await deleteAll("chart_drawings", userId);
+  await insertRows(
+    "chart_layouts",
+    layouts.map((l) => ({
+      id: l.id,
+      user_id: userId,
+      name: l.name.slice(0, 80),
+      data: l.config,
+      saved_at: l.savedAt,
+      created_at: l.savedAt,
+      updated_at: l.savedAt,
+    })),
+  );
+  const rows: Record<string, unknown>[] = [];
+  for (const [key, list] of Object.entries(drawings)) {
+    if (!Array.isArray(list) || list.length === 0) continue;
+    const [provider = "binance", symbol = "", timeframe = "1h"] = key.split(":");
+    rows.push({
+      id: `${userId}_${key}`.slice(0, 200),
+      user_id: userId,
+      provider,
+      symbol,
+      timeframe,
+      context_key: key,
+      data: list,
+      updated_at: new Date().toISOString(),
+    });
   }
-  const { data: existingLayouts, error: existingError } = await supabase.from("chart_layouts").select("id").eq("user_id", userId);
-  if (existingError) throw new Error(errMsg(existingError, "Could not read chart_layouts"));
-  const removeIds = layoutIdsToDelete(layouts, ((existingLayouts ?? []) as Array<{ id?: unknown }>).map((r) => String(r.id)));
-  if (removeIds.length > 0) {
-    const { error: deleteError } = await supabase.from("chart_layouts").delete().eq("user_id", userId).in("id", removeIds);
-    if (deleteError) throw new Error(errMsg(deleteError, "Could not prune chart_layouts"));
-  }
-
-  const pushed = pushedDrawingStamps.get(userId) ?? {};
-  const rows = buildDrawingRows(userId, drawings, updatedAt, pushed);
-  if (rows.length > 0) {
-    const { error: drawingError } = await supabase.from("chart_drawings").upsert(rows, { onConflict: "user_id,context_key" });
-    if (drawingError) throw new Error(errMsg(drawingError, "Could not write chart_drawings"));
-    const next = { ...pushed };
-    for (const row of rows) next[row.context_key] = Date.parse(row.updated_at);
-    pushedDrawingStamps.set(userId, next);
-  }
+  await insertRows("chart_drawings", rows);
 }
 
 export async function pushJournal(userId: string, trades: JournalTrade[]) {
@@ -315,34 +280,6 @@ export async function pushJournal(userId: string, trades: JournalTrade[]) {
       updated_at: t.updatedAt ?? new Date().toISOString(),
     })),
   );
-}
-
-/**
- * Indicator presets use the existing `indicator_presets` table (owner-only RLS).
- * Rows are upserted by id and removed presets are pruned by id, never by wiping the table.
- */
-export async function pushIndicatorPresets(userId: string, presets: IndicatorPreset[]) {
-  const supabase = sb();
-  const rows = presets.map((p) => ({
-    id: p.id,
-    user_id: userId,
-    name: p.name.trim().slice(0, 80) || "Preset",
-    data: presetIndicatorsToRow(p.indicators),
-    created_at: p.createdAt,
-    updated_at: p.updatedAt,
-  }));
-  if (rows.length > 0) {
-    const { error } = await supabase.from("indicator_presets").upsert(rows, { onConflict: "id" });
-    if (error) throw new Error(errMsg(error, "Could not write indicator_presets"));
-  }
-  const { data: existing, error: existingError } = await supabase.from("indicator_presets").select("id").eq("user_id", userId);
-  if (existingError) throw new Error(errMsg(existingError, "Could not read indicator_presets"));
-  const localIds = new Set(presets.map((p) => p.id));
-  const removeIds = ((existing ?? []) as Array<{ id?: unknown }>).map((r) => String(r.id)).filter((id) => !localIds.has(id));
-  if (removeIds.length > 0) {
-    const { error } = await supabase.from("indicator_presets").delete().eq("user_id", userId).in("id", removeIds);
-    if (error) throw new Error(errMsg(error, "Could not prune indicator_presets"));
-  }
 }
 
 export async function pushScannerPresets(userId: string, presets: ScannerPreset[]) {

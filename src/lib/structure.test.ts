@@ -46,20 +46,17 @@ describe("analyzeStructure", () => {
       breakers: 0,
       liquidityPools: 0,
       sweeps: 0,
-      internalSwings: 0,
-      internalEvents: 0,
-      mitigationBlocks: 0,
-      supplyDemand: 0,
-      liquidityVoids: 0,
-      displacements: 0,
-      inducements: 0,
+      freshFvgs: 0,
+      partialFvgs: 0,
+      filledFvgs: 0,
+      activeOrderBlocks: 0,
+      mitigatedOrderBlocks: 0,
+      invalidatedOrderBlocks: 0,
+      restingLiquidity: 0,
+      sweptLiquidity: 0,
+      brokenLiquidity: 0,
     });
-    expect(empty.internalSwings).toEqual([]);
-    expect(empty.supplyDemand).toEqual([]);
-    expect(empty.eventLog).toEqual([]);
-    expect(empty.oteZone).toBeNull();
-    expect(empty.filtered).toBe(false);
-    expect(empty.previousLevels).toEqual({ day: null, week: null, month: null });
+    expect(empty.lifecycle).toEqual([]);
 
     const tiny = analyzeStructure(mk([10, 10.5]));
     expect(tiny.swings).toEqual([]);

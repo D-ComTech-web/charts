@@ -51,7 +51,7 @@ import { toast } from "@/lib/client/toast";
 import { cls, fmtDateTime, fmtMoney, fmtPrice, uid } from "@/lib/format";
 import { findInstrument, instrumentLabel, INSTRUMENTS } from "@/lib/market/instruments";
 import { computeMetrics, type JournalTrade, type TradeDirection, type TradeStatus } from "@/lib/performance";
-import { isTimeframe, type ProviderId, PROVIDER_IDS } from "@/lib/types";
+import { isTimeframe, type ProviderId } from "@/lib/types";
 import { useJournal } from "@/store/journal";
 import { usePreferences } from "@/store/preferences";
 
@@ -174,7 +174,7 @@ function formFromTrade(t: JournalTrade): TradeFormState {
 function guessInstrument(symbol: string, provider?: string): { provider: ProviderId; symbol: string } | null {
   const s = symbol.trim();
   if (!s) return null;
-  const providers: ProviderId[] = provider && (PROVIDER_IDS as string[]).includes(provider) ? [provider as ProviderId, ...PROVIDER_IDS.filter((p) => p !== provider)] : [...PROVIDER_IDS];
+  const providers: ProviderId[] = provider === "binance" || provider === "yahoo" || provider === "demo" ? [provider, "binance", "yahoo", "demo"] : ["binance", "yahoo", "demo"];
   for (const p of providers) {
     const inst = findInstrument(p, s);
     if (inst) return { provider: p, symbol: inst.symbol };
@@ -954,7 +954,7 @@ export default function JournalPage() {
                   <option value="">Auto-detect</option>
                   <option value="binance">Binance (crypto)</option>
                   <option value="yahoo">Yahoo Finance</option>
-                  <option value="demo">DEMO (sample data)</option>
+                  <option value="demo">Sample data</option>
                 </Select>
               </Field>
               <Field label="Emotions" hint="What did you feel managing it?">

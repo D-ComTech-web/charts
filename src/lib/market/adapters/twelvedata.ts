@@ -1,4 +1,6 @@
 import type { AssetClass, Candle, Instrument, Quote, Timeframe } from "../../types";
+import { timeframeSeconds } from "../../types";
+import { aggregateCandles } from "../aggregate";
 import { cached } from "../cache";
 import { PROVIDER_CAPABILITIES, providerSupportsStreaming, providerSupportsTimeframe } from "../capabilities";
 import { isProviderConfigured, missingEnvForProvider, notConfiguredMessage, readEnv } from "../config";
@@ -15,15 +17,39 @@ const TWELVE_WS_BASE = "wss://ws.twelvedata.com/v1/quotes/price";
 
 export const TWELVE_INTERVAL: Record<Timeframe, string> = {
   "1m": "1min",
+  "2m": "1min",
+  "3m": "1min",
   "5m": "5min",
+  "10m": "5min",
   "15m": "15min",
   "30m": "30min",
+  "45m": "15min",
   "1h": "1h",
   "2h": "2h",
+  "3h": "1h",
   "4h": "4h",
+  "6h": "1h",
+  "8h": "1h",
+  "12h": "1h",
   "1d": "1day",
+  "2d": "1day",
+  "3d": "1day",
   "1w": "1week",
   "1M": "1month",
+};
+
+/** Twelve Data has no native interval for these; aggregate the base series instead. */
+const TWELVE_AGG_FACTOR: Partial<Record<Timeframe, number>> = {
+  "2m": 2,
+  "3m": 3,
+  "10m": 2,
+  "45m": 3,
+  "3h": 3,
+  "6h": 6,
+  "8h": 8,
+  "12h": 12,
+  "2d": 2,
+  "3d": 3,
 };
 
 function apiKey(): string | undefined {
@@ -252,14 +278,17 @@ export const twelveDataProvider: MarketProvider = {
     const lim = clampLimit(limit);
     const ttl = timeframe === "1m" || timeframe === "5m" ? 15_000 : timeframe === "1d" || timeframe === "1w" || timeframe === "1M" ? 60_000 : 25_000;
     return cached(`twelvedata:candles:${sym}:${timeframe}:${lim}`, ttl, async () => {
+      const factor = TWELVE_AGG_FACTOR[timeframe] ?? 1;
       const raw = await twelveFetch("/time_series", {
         symbol: sym,
         interval: TWELVE_INTERVAL[timeframe],
-        outputsize: String(lim),
+        outputsize: String(factor > 1 ? Math.min(5000, lim * factor) : lim),
         timezone: "UTC",
         order: "asc",
       });
-      return parseTimeSeries(raw, sym, lim);
+      const base = parseTimeSeries(raw, sym, factor > 1 ? Math.min(5000, lim * factor) : lim);
+      if (factor <= 1) return base;
+      return aggregateCandles(base, timeframeSeconds(timeframe)).slice(-lim);
     });
   },
 

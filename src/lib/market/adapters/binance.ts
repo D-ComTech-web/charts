@@ -1,6 +1,7 @@
 import type { Candle, Instrument, ProviderId, Quote, Timeframe } from "../../types";
 import { timeframeSeconds } from "../../types";
 import { cached } from "../cache";
+import { aggregateCandles } from "../aggregate";
 import { PROVIDER_CAPABILITIES, providerSupportsStreaming, providerSupportsTimeframe } from "../capabilities";
 import { MarketStreamConnection } from "../connection";
 import { fetchJson, toNumber as num } from "../fetch";
@@ -11,15 +12,34 @@ import { createSocketTransport, socketFactoryOrDefault } from "../ws";
 
 export const BINANCE_INTERVAL: Record<Timeframe, string> = {
   "1m": "1m",
+  "2m": "1m",
+  "3m": "3m",
   "5m": "5m",
+  "10m": "5m",
   "15m": "15m",
   "30m": "30m",
+  "45m": "15m",
   "1h": "1h",
   "2h": "2h",
+  "3h": "1h",
   "4h": "4h",
+  "6h": "6h",
+  "8h": "8h",
+  "12h": "12h",
   "1d": "1d",
+  "2d": "1d",
+  "3d": "3d",
   "1w": "1w",
   "1M": "1M",
+};
+
+/** Binance has no native interval for these; aggregate the base klines instead. */
+const BINANCE_AGG_FACTOR: Partial<Record<Timeframe, number>> = {
+  "2m": 2,
+  "10m": 2,
+  "45m": 3,
+  "3h": 3,
+  "2d": 2,
 };
 
 const BINANCE_REST_BASES = ["https://data-api.binance.vision", "https://api.binance.com"];
@@ -115,9 +135,13 @@ export const binanceProvider: MarketProvider = {
     }
     const lim = clampLimit(limit);
     return cached(`binance:candles:${sym}:${timeframe}:${lim}`, 5000, async () => {
-      const path = `/api/v3/klines?symbol=${encodeURIComponent(sym)}&interval=${BINANCE_INTERVAL[timeframe]}&limit=${lim}`;
+      const factor = BINANCE_AGG_FACTOR[timeframe] ?? 1;
+      const requestLimit = factor > 1 ? Math.min(1000, lim * factor) : lim;
+      const path = `/api/v3/klines?symbol=${encodeURIComponent(sym)}&interval=${BINANCE_INTERVAL[timeframe]}&limit=${requestLimit}`;
       const raw = await binanceGet(path);
-      return parseKlines(raw, sym);
+      const base = parseKlines(raw, sym);
+      if (factor <= 1) return base;
+      return aggregateCandles(base, timeframeSeconds(timeframe)).slice(-lim);
     });
   },
 

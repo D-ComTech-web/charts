@@ -7,7 +7,7 @@ import { Kbd } from "@/components/ui";
 import { NAV_ITEMS } from "@/components/nav-config";
 import { INSTRUMENTS } from "@/lib/market/instruments";
 import { cls } from "@/lib/format";
-import { providerInfo, TIMEFRAMES } from "@/lib/types";
+import { TIMEFRAMES } from "@/lib/types";
 import { usePreferences } from "@/store/preferences";
 
 interface Command {
@@ -63,7 +63,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           id: `chart:${inst.provider}:${inst.symbol}:${tf.id}`,
           group: "Open chart",
           title: `${inst.display} · ${tf.label}`,
-          hint: `${inst.name} — ${providerInfo(inst.provider).label}`,
+          hint: `${inst.name} — ${inst.provider === "binance" ? "Binance" : inst.provider === "yahoo" ? "Yahoo Finance" : "Sample data"}`,
           keywords: `${inst.symbol} ${inst.display} ${inst.name} ${inst.provider} ${tf.id} ${tf.label} chart`,
           icon: <ArrowUpRight size={15} />,
           run: () => router.push(`/charts?provider=${encodeURIComponent(inst.provider)}&symbol=${encodeURIComponent(inst.symbol)}&timeframe=${encodeURIComponent(tf.id)}`),

@@ -23,7 +23,28 @@ export interface ProviderCapabilities {
   aggregation?: string;
 }
 
-const ALL_TIMEFRAMES: Timeframe[] = ["1m", "5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M"];
+const ALL_TIMEFRAMES: Timeframe[] = [
+  "1m",
+  "2m",
+  "3m",
+  "5m",
+  "10m",
+  "15m",
+  "30m",
+  "45m",
+  "1h",
+  "2h",
+  "3h",
+  "4h",
+  "6h",
+  "8h",
+  "12h",
+  "1d",
+  "2d",
+  "3d",
+  "1w",
+  "1M",
+];
 
 export const PROVIDER_CAPABILITIES: Record<ProviderId, ProviderCapabilities> = {
   binance: {

@@ -29,7 +29,7 @@ const DARK: ChartPalette = {
   faint: "#71717a",
   line: "#27272a",
   lineStrong: "#3f3f46",
-  grid: "rgba(250, 250, 250, 0.05)",
+  grid: "rgba(250, 250, 250, 0.03)",
   up: "#089981",
   down: "#f23645",
   accent: "#2962ff",
@@ -49,7 +49,7 @@ const LIGHT: ChartPalette = {
   faint: "#a1a1aa",
   line: "#e4e4e7",
   lineStrong: "#d4d4d8",
-  grid: "rgba(24, 24, 27, 0.045)",
+  grid: "rgba(24, 24, 27, 0.028)",
   up: "#089981",
   down: "#f23645",
   accent: "#2962ff",
@@ -80,8 +80,6 @@ export function withAlpha(hex: string, alpha: number): string {
 const TYPE_PALETTES: Partial<Record<IndicatorType, string[]>> = {
   sma: ["#2962ff", "#f59e0b", "#7c3aed", "#ec4899", "#089981", "#f97316"],
   ema: ["#f59e0b", "#2962ff", "#ec4899", "#089981", "#7c3aed", "#f97316"],
-  wma: ["#2962ff"],
-  vwma: ["#7c3aed"],
   rsi: ["#7c3aed"],
   macd: ["#2962ff", "#f59e0b", "#089981"],
   atr: ["#f23645"],
@@ -89,19 +87,9 @@ const TYPE_PALETTES: Partial<Record<IndicatorType, string[]>> = {
   volume: ["#089981", "#f23645"],
   vwap: ["#7c3aed"],
   supertrend: ["#089981", "#f23645"],
-  psar: ["#f97316"],
   bollinger: ["#94a3b8", "#2962ff", "#94a3b8"],
-  keltner: ["#94a3b8", "#2962ff", "#94a3b8"],
-  donchian: ["#94a3b8", "#2962ff", "#94a3b8"],
-  ichimoku: ["#ec4899", "#2962ff", "#089981", "#f23645", "#64748b"],
+  ichimoku: ["#ec4899", "#2962ff", "#089981", "#f23645"],
   fibonacci: ["#f59e0b"],
-  cci: ["#7c3aed"],
-  adx: ["#2962ff", "#089981", "#f23645"],
-  momentum: ["#2962ff"],
-  roc: ["#2962ff"],
-  obv: ["#2962ff"],
-  volumeProfile: ["#2962ff", "#f59e0b", "#089981"],
-  custom: ["#2962ff", "#f59e0b", "#089981", "#ec4899", "#7c3aed", "#f97316"],
 };
 
 /** Resolve palette colours for an indicator series by index (clamped to its palette length). */
@@ -119,34 +107,77 @@ export function indicatorColors(type: IndicatorType, seriesIndex: number, instan
   return pal[seriesIndex % pal.length]!;
 }
 
-const FIB_KINDS: DrawingKind[] = ["fib", "fibExt", "fibChannel", "fibFan", "fibArcs", "fibCircles", "fibTimeZones", "fibSpiral"];
-const GANN_KINDS: DrawingKind[] = ["gannFan", "gannBox", "gannSquare", "gannFixedRange"];
-const PATTERN_KINDS: DrawingKind[] = [
-  "abcd",
-  "headShoulders",
-  "inverseHeadShoulders",
-  "elliottImpulse",
-  "elliottCorrection",
-  "elliottTriangle",
-  "trianglePattern",
-];
-const SHAPE_KINDS: DrawingKind[] = ["rect", "rotatedRect", "circle", "ellipse", "triangle", "polyline", "brush", "arc"];
-const RANGE_KINDS: DrawingKind[] = ["measure", "priceRange", "dateRange", "datePriceRange"];
-const WARN_KINDS: DrawingKind[] = ["horizontal", "horizontalRay", "vertical", "fibTimeZones", "priceMarker"];
-const TEXT_KINDS: DrawingKind[] = ["text", "anchoredText", "note", "callout", "priceLabel", "arrowMarker"];
-
 export function defaultDrawingColor(kind: DrawingKind, palette: ChartPalette): string {
-  if (FIB_KINDS.includes(kind)) return "#f59e0b";
-  if (GANN_KINDS.includes(kind)) return palette.purple;
-  if (PATTERN_KINDS.includes(kind)) return palette.info;
-  if (RANGE_KINDS.includes(kind)) return palette.purple;
-  if (SHAPE_KINDS.includes(kind)) return palette.info;
-  if (kind === "channel" || kind === "regressionChannel") return palette.info;
-  if (kind === "pitchfork" || kind === "schiffPitchfork" || kind === "modifiedSchiffPitchfork") return palette.purple;
-  if (kind === "long" || kind === "riskReward") return palette.up;
-  if (kind === "short") return palette.down;
-  if (WARN_KINDS.includes(kind)) return palette.warn;
-  if (TEXT_KINDS.includes(kind)) return palette.text;
-  if (kind === "arrow" || kind === "arrowMarker") return palette.accent;
-  return palette.accent;
+  switch (kind) {
+    case "fib":
+    case "fibExt":
+    case "fibChannel":
+    case "fibTimeZone":
+    case "gannBox":
+    case "gannFan":
+    case "abcd":
+    case "xabcd":
+    case "headShoulders":
+    case "trianglePattern":
+    case "threeDrives":
+    case "elliottImpulse":
+    case "elliottCorrection":
+    case "flatTopBottom":
+      return "#f59e0b";
+    case "ellipse":
+    case "triangle":
+    case "priceRange":
+    case "datePriceRange":
+      return palette.info;
+    case "pitchfork":
+    case "schiffPitchfork":
+    case "disjointChannel":
+    case "regressionTrend":
+    case "anchoredVwap":
+    case "dateRange":
+      return palette.purple;
+    case "callout":
+    case "brush":
+    case "highlighter":
+    case "note":
+      return palette.accent;
+    case "long":
+    case "arrowUp":
+      return palette.up;
+    case "short":
+    case "arrowDown":
+      return palette.down;
+    case "measure":
+      return palette.purple;
+    case "text":
+      return palette.text;
+    case "rect":
+    case "channel":
+    case "fixedRangeVolumeProfile":
+    case "anchoredVolumeProfile":
+      return palette.info;
+    case "horizontal":
+    case "vertical":
+    case "horizontalRay":
+    case "crossLine":
+    case "infoLine":
+    case "trendAngle":
+    case "priceNote":
+    case "priceLabel":
+    case "flagMark":
+    case "arrowMarker":
+      return palette.warn;
+    case "arrow":
+    case "icon":
+      return palette.accent;
+    case "circle":
+    case "arc":
+    case "curve":
+    case "path":
+    case "polyline":
+    case "rotatedRect":
+      return palette.accent;
+    default:
+      return "#2962ff";
+  }
 }

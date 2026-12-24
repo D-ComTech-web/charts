@@ -22,8 +22,7 @@ import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Modal, PageHeader, Skeleton, StatusPill, Textarea } from "@/components/ui";
 import { fetchQuotes, type QuotesResponse } from "@/lib/client/api";
-import { useBinanceMiniTickers } from "@/lib/client/market-stream";
-import { quoteRefetchMs, quotesQueryKey } from "@/lib/client/queries";
+import { quotesQueryKey } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
 import { cls, fmtCompact, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
@@ -57,15 +56,12 @@ export default function WatchlistPage() {
     return [...map.entries()].map(([provider, symbols]) => ({ provider, symbols }));
   }, [items]);
 
-  const binanceSymbols = useMemo(() => groups.find((g) => g.provider === "binance")?.symbols ?? [], [groups]);
-  useBinanceMiniTickers(binanceSymbols);
-
   const results = useQueries({
     queries: groups.map((g) => ({
       queryKey: quotesQueryKey(g.provider, g.symbols),
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchQuotes(g.provider, g.symbols, signal),
       staleTime: Math.max(3000, quotesPollMs / 2),
-      refetchInterval: quoteRefetchMs(g.provider, quotesPollMs),
+      refetchInterval: Math.max(5000, quotesPollMs) * (g.provider === "yahoo" ? 6 : 1),
       refetchIntervalInBackground: false,
       retry: 1,
     })),
@@ -125,7 +121,7 @@ export default function WatchlistPage() {
       <PageHeader
         eyebrow="Market tracking"
         title="Watchlist"
-        description="Track the instruments you care about across Binance crypto, Twelve Data or delayed Yahoo markets and clearly labelled DEMO sample series. Each row links straight to the chart terminal, intelligence report and alert builder."
+        description="Track the instruments you care about across live crypto, delayed Yahoo markets and sample series. Each row links straight to the chart terminal, intelligence report and alert builder."
         actions={
           <>
             <Button variant="secondary" icon={<RefreshCw size={15} className={fetching ? "animate-spin" : undefined} />} onClick={refreshAll} disabled={items.length === 0}>
@@ -250,7 +246,7 @@ export default function WatchlistPage() {
                   {items.map((item, idx) => {
                     const inst = findInstrument(item.provider, item.symbol);
                     const q = quoteMap.get(`${item.provider}:${item.symbol}`);
-                    const meta = providerInfo(q?.provider ?? item.provider);
+                    const meta = providerInfo(item.provider);
                     const loading = fetching && !q;
                     const up = q ? q.changePercent >= 0 : true;
                     return (
@@ -419,7 +415,7 @@ export default function WatchlistPage() {
         onClose={() => setAddOpen(false)}
         current={null}
         title={`Add to “${activeList?.name ?? "watchlist"}”`}
-        subtitle="Pick any instrument from the catalog. You can mix Binance crypto, Twelve Data (server key required), Deriv synthetic indices (server key required), delayed Yahoo markets and DEMO sample data in one list."
+        subtitle="Pick any instrument from the catalog. You can mix live Binance crypto, delayed Yahoo markets and sample data in one list."
         onSelect={(provider, symbol) => {
           if (!activeList) return;
           const added = useWatchlist.getState().addItem(activeList.id, provider, symbol);

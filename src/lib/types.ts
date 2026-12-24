@@ -1,23 +1,61 @@
-export type Timeframe = "1m" | "5m" | "15m" | "30m" | "1h" | "2h" | "4h" | "1d" | "1w" | "1M";
+export type Timeframe =
+  | "1m"
+  | "2m"
+  | "3m"
+  | "5m"
+  | "10m"
+  | "15m"
+  | "30m"
+  | "45m"
+  | "1h"
+  | "2h"
+  | "3h"
+  | "4h"
+  | "6h"
+  | "8h"
+  | "12h"
+  | "1d"
+  | "2d"
+  | "3d"
+  | "1w"
+  | "1M";
+
+export type TimeframeGroup = "Minutes" | "Hours" | "Days" | "Weeks & months";
 
 export interface TimeframeDef {
   id: Timeframe;
   label: string;
   seconds: number;
+  group: TimeframeGroup;
 }
 
 export const TIMEFRAMES: TimeframeDef[] = [
-  { id: "1m", label: "1m", seconds: 60 },
-  { id: "5m", label: "5m", seconds: 300 },
-  { id: "15m", label: "15m", seconds: 900 },
-  { id: "30m", label: "30m", seconds: 1800 },
-  { id: "1h", label: "1H", seconds: 3600 },
-  { id: "2h", label: "2H", seconds: 7200 },
-  { id: "4h", label: "4H", seconds: 14400 },
-  { id: "1d", label: "1D", seconds: 86400 },
-  { id: "1w", label: "1W", seconds: 604800 },
-  { id: "1M", label: "1M", seconds: 2592000 },
+  { id: "1m", label: "1m", seconds: 60, group: "Minutes" },
+  { id: "2m", label: "2m", seconds: 120, group: "Minutes" },
+  { id: "3m", label: "3m", seconds: 180, group: "Minutes" },
+  { id: "5m", label: "5m", seconds: 300, group: "Minutes" },
+  { id: "10m", label: "10m", seconds: 600, group: "Minutes" },
+  { id: "15m", label: "15m", seconds: 900, group: "Minutes" },
+  { id: "30m", label: "30m", seconds: 1800, group: "Minutes" },
+  { id: "45m", label: "45m", seconds: 2700, group: "Minutes" },
+  { id: "1h", label: "1H", seconds: 3600, group: "Hours" },
+  { id: "2h", label: "2H", seconds: 7200, group: "Hours" },
+  { id: "3h", label: "3H", seconds: 10800, group: "Hours" },
+  { id: "4h", label: "4H", seconds: 14400, group: "Hours" },
+  { id: "6h", label: "6H", seconds: 21600, group: "Hours" },
+  { id: "8h", label: "8H", seconds: 28800, group: "Hours" },
+  { id: "12h", label: "12H", seconds: 43200, group: "Hours" },
+  { id: "1d", label: "1D", seconds: 86400, group: "Days" },
+  { id: "2d", label: "2D", seconds: 172800, group: "Days" },
+  { id: "3d", label: "3D", seconds: 259200, group: "Days" },
+  { id: "1w", label: "1W", seconds: 604800, group: "Weeks & months" },
+  { id: "1M", label: "1M", seconds: 2592000, group: "Weeks & months" },
 ];
+
+/** Ordered groups for the "All timeframes" pickers. */
+export const TIMEFRAME_GROUPS: Array<{ label: TimeframeGroup; items: TimeframeDef[] }> = (
+  ["Minutes", "Hours", "Days", "Weeks & months"] as TimeframeGroup[]
+).map((label) => ({ label, items: TIMEFRAMES.filter((t) => t.group === label) }));
 
 export function timeframeSeconds(tf: Timeframe): number {
   return TIMEFRAMES.find((t) => t.id === tf)?.seconds ?? 3600;
@@ -153,6 +191,18 @@ export interface Quote {
   providerSymbol?: string;
   delayed?: boolean;
   synthetic?: boolean;
+}
+
+export interface BookQuote {
+  symbol: string;
+  provider: ProviderId;
+  bid: number | null;
+  ask: number | null;
+  bidQty: number | null;
+  askQty: number | null;
+  /** Unix epoch seconds of the book snapshot (or null when the feed has no live book). */
+  time: number | null;
+  status: DataStatus;
 }
 
 export interface Tick {

@@ -1,7 +1,5 @@
 "use client";
 
-import { isProvider } from "@/lib/types";
-
 import { useEffect, useRef } from "react";
 import { useAuth } from "@/components/auth-provider";
 import {
@@ -10,7 +8,6 @@ import {
   pushAi,
   pushAlerts,
   pushChart,
-  pushIndicatorPresets,
   pushJournal,
   pushPreferences,
   pushScannerPresets,
@@ -26,8 +23,8 @@ import { useScannerPresets } from "@/store/scanner";
 import { useSyncStatus } from "@/store/sync";
 import { useWatchlist } from "@/store/watchlist";
 
-type Domain = "preferences" | "watchlists" | "chart" | "indicatorPresets" | "journal" | "scanner" | "alerts" | "ai";
-const DOMAINS: Domain[] = ["preferences", "watchlists", "chart", "indicatorPresets", "journal", "scanner", "alerts", "ai"];
+type Domain = "preferences" | "watchlists" | "chart" | "journal" | "scanner" | "alerts" | "ai";
+const DOMAINS: Domain[] = ["preferences", "watchlists", "chart", "journal", "scanner", "alerts", "ai"];
 
 function prefPayload() {
   const p = usePreferences.getState();
@@ -54,10 +51,8 @@ async function pushDomain(userId: string, domain: Domain) {
       return pushWatchlists(userId, useWatchlist.getState().lists);
     case "chart": {
       const c = useChart.getState();
-      return pushChart(userId, c.savedLayouts, c.drawings, c.drawingUpdatedAt);
+      return pushChart(userId, c.savedLayouts, c.drawings);
     }
-    case "indicatorPresets":
-      return pushIndicatorPresets(userId, useChart.getState().indicatorPresets);
     case "journal":
       return pushJournal(userId, useJournal.getState().trades);
     case "scanner":
@@ -81,7 +76,7 @@ function applyRemote(snap: CloudSnapshot) {
     const cur = usePreferences.getState();
     const patch: Record<string, unknown> = {};
     if (src.theme === "dark" || src.theme === "light") patch.theme = src.theme;
-    if (isProvider(src.defaultProvider)) patch.defaultProvider = src.defaultProvider;
+    if (src.defaultProvider === "binance" || src.defaultProvider === "yahoo" || src.defaultProvider === "demo") patch.defaultProvider = src.defaultProvider;
     if (typeof src.defaultSymbol === "string" && src.defaultSymbol) patch.defaultSymbol = src.defaultSymbol;
     if (typeof src.defaultTimeframe === "string") patch.defaultTimeframe = src.defaultTimeframe;
     for (const k of ["quotesPollMs"] as const) {
@@ -93,16 +88,12 @@ function applyRemote(snap: CloudSnapshot) {
     cur.update(patch as Parameters<typeof cur.update>[0]);
   }
   if (snap.watchlists.length > 0) useWatchlist.getState().replaceLists(snap.watchlists);
-  if (snap.layouts.length > 0) {
-    useChart.setState((state) => ({ savedLayouts: snap.layouts.length > 0 ? snap.layouts : state.savedLayouts }));
+  if (snap.layouts.length > 0 || Object.keys(snap.drawings).length > 0) {
+    useChart.setState((state) => ({
+      savedLayouts: snap.layouts.length > 0 ? snap.layouts : state.savedLayouts,
+      drawings: Object.keys(snap.drawings).length > 0 ? { ...state.drawings, ...snap.drawings } : state.drawings,
+    }));
   }
-  if (Object.keys(snap.drawings).length > 0) {
-    const remote = Object.fromEntries(
-      Object.entries(snap.drawings).map(([key, list]) => [key, { drawings: list, updatedAt: snap.drawingUpdatedAt[key] ?? 0 }]),
-    );
-    useChart.getState().mergeCloudDrawings(remote);
-  }
-  if (snap.indicatorPresets.length > 0) useChart.getState().replaceIndicatorPresets(snap.indicatorPresets);
   if (snap.trades.length > 0) useJournal.getState().replaceTrades(snap.trades);
   if (snap.scannerPresets.length > 0) useScannerPresets.getState().replacePresets(snap.scannerPresets);
   if (snap.alerts.length > 0 || snap.events.length > 0) useAlerts.getState().replaceAll(snap.alerts, snap.events);
@@ -205,7 +196,6 @@ export function SyncBridge() {
       useWatchlist.subscribe(() => onDomain("watchlists")),
       useChart.subscribe((s, prev) => {
         if (s.drawings !== prev.drawings || s.savedLayouts !== prev.savedLayouts) onDomain("chart");
-        if (s.indicatorPresets !== prev.indicatorPresets) onDomain("indicatorPresets");
       }),
       useJournal.subscribe((s, prev) => {
         if (s.trades !== prev.trades) onDomain("journal");

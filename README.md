@@ -1,6 +1,6 @@
 # Vantick Trading Platform
 
-Vantick is a web-based trading workspace for charts, market scanning, alerts, trade journaling, analytics, and backtesting. It combines a Next.js application with the Lightweight Charts charting engine.
+Vantick is a web-based trading workspace for charts, market scanning, alerts, trade journaling, analytics, and backtesting. It combines a Next.js application with a bundled `lightweight-charts` source tree.
 
 ## Features
 
@@ -31,12 +31,13 @@ pnpm dev
 pnpm build
 pnpm typecheck
 pnpm test
-pnpm verify:engine
+pnpm build:engine   # optional: build the vendored lightweight-charts fork and copy its dist
+pnpm sync:engine
 ```
 
-## Chart engine
-
-The app consumes the published `lightweight-charts` v5 package from the npm registry (`node_modules/lightweight-charts`). `pnpm verify:engine` checks that the installed package is present before `next build` runs. The vendored source tree under `lightweight-charts/` is kept for reference only and is not built, linked or required by the app.
+`pnpm dev` and `pnpm build` use the published `lightweight-charts@5.4.0` package. The vendored fork in
+`lightweight-charts/` is kept for plugin/reference work; `pnpm build:engine` (or `pnpm sync:engine`) builds it
+and copies its `dist/` into `node_modules` when you want to run against fork changes.
 
 ## Data integrations
 
@@ -48,4 +49,4 @@ Market data works with public Binance and Yahoo Finance endpoints plus the built
 - `src/components` — application UI components
 - `src/lib` — market data, charting, and server utilities
 - `src/store` — application state
-- `lightweight-charts` — vendored Lightweight Charts reference source (not built)
+- `lightweight-charts` — bundled Lightweight Charts source and examples

@@ -11,13 +11,23 @@ const YAHOO_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 C
 
 const YAHOO_PLAN: Record<Timeframe, { interval: string; range: string; aggregate?: number }> = {
   "1m": { interval: "1m", range: "5d" },
+  "2m": { interval: "1m", range: "5d", aggregate: 120 },
+  "3m": { interval: "1m", range: "5d", aggregate: 180 },
   "5m": { interval: "5m", range: "1mo" },
+  "10m": { interval: "5m", range: "1mo", aggregate: 600 },
   "15m": { interval: "15m", range: "1mo" },
   "30m": { interval: "30m", range: "1mo" },
+  "45m": { interval: "15m", range: "1mo", aggregate: 2700 },
   "1h": { interval: "60m", range: "3mo" },
   "2h": { interval: "60m", range: "6mo", aggregate: 7200 },
+  "3h": { interval: "60m", range: "6mo", aggregate: 10800 },
   "4h": { interval: "60m", range: "6mo", aggregate: 14400 },
+  "6h": { interval: "60m", range: "1y", aggregate: 21600 },
+  "8h": { interval: "60m", range: "1y", aggregate: 28800 },
+  "12h": { interval: "60m", range: "1y", aggregate: 43200 },
   "1d": { interval: "1d", range: "2y" },
+  "2d": { interval: "1d", range: "5y", aggregate: 172800 },
+  "3d": { interval: "1d", range: "5y", aggregate: 259200 },
   "1w": { interval: "1wk", range: "5y" },
   "1M": { interval: "1mo", range: "10y" },
 };

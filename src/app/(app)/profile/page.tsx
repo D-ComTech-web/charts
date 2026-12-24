@@ -262,7 +262,7 @@ export default function ProfilePage() {
                   </ol>
                 </div>
                 <p className="text-[11px] leading-relaxed text-faint">
-                  Until then, accounts and server alerts are simply off — every other feature works locally with Binance streaming, delayed Yahoo, optional Twelve Data/Deriv (when server keys are configured) and clearly labelled DEMO sample data. AI responses only need{" "}
+                  Until then, accounts and server alerts are simply off — every other feature works locally with live Binance, delayed Yahoo and synthetic sample market data. AI responses only need{" "}
                   <code className="font-mono text-[10.5px]">GROQ_API_KEY</code>, independent of Supabase.
                 </p>
               </div>

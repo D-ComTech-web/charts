@@ -5,6 +5,7 @@ export type IndicatorType =
   | "sma"
   | "ema"
   | "wma"
+  | "hma"
   | "vwma"
   | "vwap"
   | "supertrend"
@@ -19,11 +20,13 @@ export type IndicatorType =
   | "stochastic"
   | "cci"
   | "adx"
+  | "aroon"
   | "momentum"
   | "roc"
   | "atr"
   | "volume"
   | "obv"
+  | "mfi"
   | "volumeProfile"
   | "custom";
 
@@ -118,6 +121,39 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     params: [{ key: "period", label: "Period", default: 20, min: 2, max: 400, step: 1 }],
     colors: ["#38bdf8"],
     plots: [{ key: "wma", label: "WMA" }],
+  },
+  {
+    type: "hma",
+    label: "HMA",
+    category: "Trend",
+    pane: "overlay",
+    description: "Hull moving average (weighted MA of 2×WMA(n/2) − WMA(n)).",
+    params: [{ key: "period", label: "Period", default: 20, min: 4, max: 400, step: 1 }],
+    colors: ["#f472b6"],
+    plots: [{ key: "hma", label: "HMA" }],
+  },
+  {
+    type: "aroon",
+    label: "Aroon",
+    category: "Momentum",
+    pane: "oscillator",
+    description: "Aroon Up and Aroon Down — time since the highest high and lowest low.",
+    params: [{ key: "period", label: "Period", default: 14, min: 2, max: 100, step: 1 }],
+    colors: ["#22c55e", "#ef4444"],
+    plots: [
+      { key: "aroonUp", label: "Aroon Up" },
+      { key: "aroonDown", label: "Aroon Down" },
+    ],
+  },
+  {
+    type: "mfi",
+    label: "MFI",
+    category: "Volume",
+    pane: "oscillator",
+    description: "Money Flow Index — volume-weighted RSI of typical price.",
+    params: [{ key: "period", label: "Period", default: 14, min: 2, max: 100, step: 1 }],
+    colors: ["#f59e0b"],
+    plots: [{ key: "mfi", label: "MFI" }],
   },
   {
     type: "vwma",
@@ -504,6 +540,25 @@ export function wma(values: number[], period: number): Array<number | null> {
   return out;
 }
 
+/** Hull moving average: WMA of (2*WMA(n/2) - WMA(n)) with sqrt(n) smoothing. */
+export function hma(values: number[], period: number): Array<number | null> {
+  const p = Math.max(2, Math.round(period));
+  const out: Array<number | null> = new Array(values.length).fill(null);
+  if (values.length < p) return out;
+  const half = Math.max(1, Math.floor(p / 2));
+  const sqrtP = Math.max(1, Math.round(Math.sqrt(p)));
+  const wHalf = wma(values, half);
+  const wFull = wma(values, p);
+  const raw: number[] = [];
+  for (let i = p - 1; i < values.length; i++) raw.push(2 * (wHalf[i] as number) - (wFull[i] as number));
+  const smoothed = wma(raw, sqrtP);
+  for (let k = 0; k < smoothed.length; k++) {
+    const v = smoothed[k];
+    if (v !== null && v !== undefined) out[p - 1 + k] = v;
+  }
+  return out;
+}
+
 /** Volume-weighted moving average. Returns null where the window has no supplied volume. */
 export function vwma(candles: Candle[], period: number): Array<number | null> {
   const out: Array<number | null> = new Array(candles.length).fill(null);
@@ -811,6 +866,72 @@ export function obv(candles: Candle[]): Array<number | null> {
   return out;
 }
 
+/** Money Flow Index — volume-weighted RSI of typical price. */
+export function mfi(candles: Candle[], period = 14): Array<number | null> {
+  const n = candles.length;
+  const p = Math.max(1, Math.round(period));
+  const out: Array<number | null> = new Array(n).fill(null);
+  if (n <= p) return out;
+  const tp = candles.map((c) => (c.high + c.low + c.close) / 3);
+  const flowAt = (i: number): { pos: number; neg: number } => {
+    const flow = tp[i]! * Math.max(0, candles[i]!.volume);
+    const diff = tp[i]! - tp[i - 1]!;
+    return diff > 0 ? { pos: flow, neg: 0 } : diff < 0 ? { pos: 0, neg: flow } : { pos: 0, neg: 0 };
+  };
+  let pos = 0;
+  let neg = 0;
+  for (let i = 1; i <= p; i++) {
+    const f = flowAt(i);
+    pos += f.pos;
+    neg += f.neg;
+  }
+  const calc = () => {
+    if (neg <= 0) return pos > 0 ? 100 : 50;
+    if (pos <= 0) return 0;
+    return 100 - 100 / (1 + pos / neg);
+  };
+  out[p] = calc();
+  for (let i = p + 1; i < n; i++) {
+    const removed = flowAt(i - p);
+    pos -= removed.pos;
+    neg -= removed.neg;
+    const added = flowAt(i);
+    pos += added.pos;
+    neg += added.neg;
+    out[i] = calc();
+  }
+  return out;
+}
+
+/** Aroon Up / Aroon Down: time since the highest high and lowest low in the window. */
+export function aroon(candles: Candle[], period = 14): { up: Array<number | null>; down: Array<number | null> } {
+  const n = candles.length;
+  const p = Math.max(1, Math.round(period));
+  const up: Array<number | null> = new Array(n).fill(null);
+  const down: Array<number | null> = new Array(n).fill(null);
+  if (n <= p) return { up, down };
+  for (let i = p; i < n; i++) {
+    let hh = -Infinity;
+    let hi = i;
+    let ll = Infinity;
+    let li = i;
+    for (let j = i - p; j <= i; j++) {
+      const c = candles[j]!;
+      if (c.high >= hh) {
+        hh = c.high;
+        hi = j;
+      }
+      if (c.low <= ll) {
+        ll = c.low;
+        li = j;
+      }
+    }
+    up[i] = ((p - (i - hi)) / p) * 100;
+    down[i] = ((p - (i - li)) / p) * 100;
+  }
+  return { up, down };
+}
+
 export type VwapAnchor = "auto" | "utc" | "newYork" | "london" | "tokyo" | "week" | "anchored";
 
 export interface VwapOptions {
@@ -888,9 +1009,30 @@ function sessionKeyFor(timeSec: number, anchor: Exclude<VwapAnchor, "auto" | "an
   return zone ? sessionDayKey(timeSec, zone) : Math.floor(timeSec / 86400);
 }
 
-export function vwap(candles: Candle[], options: VwapOptions = {}): Array<number | null> {
+export function vwap(candles: Candle[], options: VwapOptions | number = {}): Array<number | null> {
   const out: Array<number | null> = new Array(candles.length).fill(null);
   if (candles.length === 0) return out;
+  if (typeof options === "number") {
+    const bucketSeconds = options > 0 ? options : 86400;
+    let key = Number.NaN;
+    let pv = 0;
+    let vol = 0;
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i]!;
+      const k = Math.floor(c.time / bucketSeconds);
+      if (k !== key) {
+        key = k;
+        pv = 0;
+        vol = 0;
+      }
+      const typical = (c.high + c.low + c.close) / 3;
+      const v = Number.isFinite(c.volume) && c.volume > 0 ? c.volume : 0;
+      pv += typical * v;
+      vol += v;
+      out[i] = vol > 0 ? pv / vol : typical;
+    }
+    return out;
+  }
   const anchor = resolveVwapAnchor(options.anchor ?? "utc", options.context);
   if (anchor === "anchored") {
     const barsBack = Number.isFinite(options.anchorBars) ? Math.max(0, Math.round(options.anchorBars as number)) : 0;
@@ -1102,6 +1244,10 @@ export function computeIndicator(
       const period = Math.max(1, Math.round(p("period")));
       return { pane: "overlay", series: [lineSeries("wma", `WMA ${period}`, col(0), candles, wma(closes, period))] };
     }
+    case "hma": {
+      const period = Math.max(2, Math.round(p("period")));
+      return { pane: "overlay", series: [lineSeries("hma", `HMA ${period}`, col(0), candles, hma(closes, period))] };
+    }
     case "vwma": {
       const period = Math.max(1, Math.round(p("period")));
       return { pane: "overlay", series: [lineSeries("vwma", `VWMA ${period}`, col(0), candles, vwma(candles, period))] };
@@ -1268,8 +1414,24 @@ export function computeIndicator(
       }));
       return { pane: "oscillator", series: [{ key: "volume", label: "Volume", type: "histogram", color: col(0), data }] };
     }
+    case "aroon": {
+      const period = Math.max(1, Math.round(p("period")));
+      const a = aroon(candles, period);
+      return {
+        pane: "oscillator",
+        series: [
+          lineSeries("aroonUp", `Aroon Up ${period}`, col(0), candles, a.up),
+          lineSeries("aroonDown", `Aroon Down ${period}`, col(1), candles, a.down),
+        ],
+        levels: [30, 70],
+      };
+    }
     case "obv": {
       return { pane: "oscillator", series: [lineSeries("obv", "OBV", col(0), candles, obv(candles))] };
+    }
+    case "mfi": {
+      const period = Math.max(1, Math.round(p("period")));
+      return { pane: "oscillator", series: [lineSeries("mfi", `MFI ${period}`, col(0), candles, mfi(candles, period))], levels: [20, 80] };
     }
     case "volumeProfile":
     case "custom":

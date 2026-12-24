@@ -2,79 +2,127 @@
 
 import type { ReactNode } from "react";
 import { fmtPrice } from "@/lib/format";
-import type { StructureResult } from "@/lib/structure";
+import type { Direction, StructureResult } from "@/lib/structure";
 import type { Candle } from "@/lib/types";
-import type { SmcSettings } from "@/store/chart";
 import { withAlpha, type ChartPalette } from "./palette";
 
-interface SmcOverlayProps {
+export interface SmcOverlaySettings {
+  swings: boolean;
+  labels: boolean;
+  events: boolean;
+  fvg: boolean;
+  orderBlocks: boolean;
+  liquidity: boolean;
+  dealingRange: boolean;
+}
+
+export interface SmcOverlayProps {
   structure: StructureResult;
   candles: Candle[];
   geom: { W: number; H: number };
   palette: ChartPalette;
-  settings: SmcSettings;
+  settings: SmcOverlaySettings;
   xOfTime: (time: number) => number | null;
   yOfPrice: (price: number) => number | null;
 }
 
-function pickColor(override: string, fallback: string): string {
-  return override.trim() ? override.trim() : fallback;
+const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+const TRI_UP = "▲";
+const TRI_DOWN = "▼";
+
+function arrowFor(direction: Direction | undefined | null): string {
+  return direction === "bearish" ? TRI_DOWN : TRI_UP;
 }
 
-/**
- * Deterministic SMC / ICT overlay. Every shape is drawn from the structure engine's
- * lifecycle-aware output — the overlay itself performs no market calculations beyond
- * price/time → pixel projection.
- */
-export function SmcOverlay({ structure, candles, geom, palette: pal, settings, xOfTime, yOfPrice }: SmcOverlayProps) {
+interface PillProps {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  bg: string;
+  anchor?: "start" | "middle" | "end";
+  size?: number;
+  border?: boolean;
+}
+
+/** Compact label chip that stays readable over candles, bands and the volume profile. */
+function Pill({ x, y, text, color, bg, anchor = "start", size = 9, border = true }: PillProps) {
+  const width = text.length * (size * 0.58) + 10;
+  const height = size + 6;
+  const left = anchor === "end" ? x - width : anchor === "middle" ? x - width / 2 : x;
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <rect
+        x={left}
+        y={y - height + 2}
+        width={width}
+        height={height}
+        rx={4}
+        fill={bg}
+        stroke={border ? withAlpha(color, 0.45) : "none"}
+        strokeWidth={0.8}
+      />
+      <text
+        x={left + width / 2}
+        y={y}
+        textAnchor="middle"
+        fontSize={size}
+        fontWeight={700}
+        letterSpacing={0.1}
+        fill={color}
+        fontFamily="ui-sans-serif, system-ui, sans-serif"
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+function PivotLabel({ x, y, text, color, bg }: { x: number; y: number; text: string; color: string; bg: string }) {
+  return (
+    <text
+      x={x}
+      y={y}
+      textAnchor="middle"
+      fontSize={9}
+      fontWeight={700}
+      fill={color}
+      stroke={bg}
+      strokeWidth={2.8}
+      paintOrder="stroke"
+      fontFamily="ui-sans-serif, system-ui, sans-serif"
+      style={{ pointerEvents: "none", userSelect: "none" }}
+    >
+      {text}
+    </text>
+  );
+}
+
+export function SmcOverlay({ structure, candles, geom, palette: pal, settings, xOfTime, yOfPrice }: SmcOverlayProps): ReactNode {
   const { W, H } = geom;
   const nodes: ReactNode[] = [];
-  const n = candles.length;
-  if (n === 0) return null;
-
-  const bullCol = pickColor(settings.colors.bullish, pal.up);
-  const bearCol = pickColor(settings.colors.bearish, pal.down);
-  const zoneCol = pickColor(settings.colors.zone, pal.warn);
-  const neutralCol = pickColor(settings.colors.neutral, pal.muted);
-  const labels = settings.labels;
-
-  const rightEdgeX = (startTime: number): number | null => {
-    const x0 = xOfTime(startTime);
-    if (x0 === null) return null;
-    return Math.max(-2, x0);
+  const pillBg = withAlpha(pal.surface2, 0.92);
+  const placedRightLabels: number[] = [];
+  const placedSwingLabels: Array<{ x: number; y: number }> = [];
+  const labelYFree = (y: number, placed: number[], gap = 12) => !placed.some((py) => Math.abs(py - y) < gap);
+  const placeRightLabel = (y: number) => {
+    if (labelYFree(y, placedRightLabels)) {
+      placedRightLabels.push(y);
+      return y;
+    }
+    for (const shift of [-12, 12, -24, 24]) {
+      const candidate = clampNum(y + shift, 12, H - 2);
+      if (labelYFree(candidate, placedRightLabels)) {
+        placedRightLabels.push(candidate);
+        return candidate;
+      }
+    }
+    return null;
   };
 
   // -------------------------------------------------------------------------
-  // Kill zone session bands
-  // -------------------------------------------------------------------------
-  if (settings.killZones) {
-    structure.killZones.slice(-8).forEach((k, i) => {
-      const x1 = xOfTime(k.startTime);
-      const x2 = xOfTime(k.endTime);
-      if (x1 === null || x2 === null) return;
-      const next = candles[k.lastIndex + 1];
-      const xEnd = next ? xOfTime(next.time) : null;
-      const xa = Math.max(-2, x1);
-      const xb = Math.min(W, xEnd ?? x2 + 6);
-      if (xb - xa < 2) return;
-      const top = Math.max(0, yOfPrice(k.high) ?? 0);
-      const bottom = Math.min(H, yOfPrice(k.low) ?? H);
-      if (Math.abs(bottom - top) < 2) return;
-      nodes.push(
-        <g key={`kz-${k.id}-${i}`} style={{ pointerEvents: "none" }}>
-          <rect x={xa} y={top} width={xb - xa} height={bottom - top} fill={withAlpha(zoneCol, k.complete ? 0.035 : 0.06)} stroke={withAlpha(zoneCol, 0.22)} strokeWidth={0.7} strokeDasharray="2 3" />
-          {labels && xb - xa > 34 ? (
-            <text x={xa + 3} y={Math.max(10, top - 3)} fontSize={8} fontWeight={700} fill={withAlpha(zoneCol, 0.9)} style={{ pointerEvents: "none" }}>
-              {k.label}
-            </text>
-          ) : null}
-        </g>,
-      );
-    });
-  }
-
-  // -------------------------------------------------------------------------
-  // Dealing range: premium / equilibrium / discount + OTE
+  // Dealing range — premium / equilibrium / discount
   // -------------------------------------------------------------------------
   if (settings.dealingRange && Number.isFinite(structure.dealingRange.high) && Number.isFinite(structure.dealingRange.low)) {
     const yH = yOfPrice(structure.dealingRange.high);
@@ -84,312 +132,82 @@ export function SmcOverlay({ structure, candles, geom, palette: pal, settings, x
       const top = Math.min(yH, yL);
       const bot = Math.max(yH, yL);
       const eq = yE ?? (top + bot) / 2;
+      const isDiscount = structure.dealingRange.zone === "discount";
       nodes.push(
         <g key="dr" style={{ pointerEvents: "none" }}>
-          <rect x={0} y={top} width={W} height={Math.max(0, eq - top)} fill={withAlpha(bearCol, 0.045)} />
-          <rect x={0} y={eq} width={W} height={Math.max(0, bot - eq)} fill={withAlpha(bullCol, 0.045)} />
-          <line x1={0} y1={top} x2={W} y2={top} stroke={withAlpha(bearCol, 0.5)} strokeWidth={1} strokeDasharray="6 4" />
-          <line x1={0} y1={bot} x2={W} y2={bot} stroke={withAlpha(bullCol, 0.5)} strokeWidth={1} strokeDasharray="6 4" />
-          <line x1={0} y1={eq} x2={W} y2={eq} stroke={withAlpha(neutralCol, 0.45)} strokeWidth={1} strokeDasharray="2 4" />
-          {labels ? (
-            <>
-              <text x={W - 6} y={top + 11} textAnchor="end" fontSize={9} fontWeight={700} fill={withAlpha(bearCol, 0.9)} style={{ pointerEvents: "none" }}>PREMIUM</text>
-              <text x={W - 6} y={bot - 4} textAnchor="end" fontSize={9} fontWeight={700} fill={withAlpha(bullCol, 0.9)} style={{ pointerEvents: "none" }}>DISCOUNT</text>
-              <text x={W - 6} y={eq - 3} textAnchor="end" fontSize={8.5} fontWeight={600} fill={withAlpha(neutralCol, 0.9)} style={{ pointerEvents: "none" }}>EQ {fmtPrice(structure.dealingRange.equilibrium)}</text>
-            </>
-          ) : null}
-        </g>,
-      );
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // Optimal trade entry band (works with or without the dealing range shading)
-  // -------------------------------------------------------------------------
-  if (settings.ote && structure.oteZone) {
-    const o = structure.oteZone;
-    const yT = yOfPrice(o.top);
-    const yB = yOfPrice(o.bottom);
-    if (yT !== null && yB !== null) {
-      const topO = Math.min(yT, yB);
-      const hO = Math.max(1.5, Math.abs(yB - yT));
-      const col = o.direction === "bullish" ? bullCol : bearCol;
-      nodes.push(
-        <g key="ote" style={{ pointerEvents: "none" }}>
-          <rect x={0} y={topO} width={W} height={hO} fill={withAlpha(col, 0.12)} stroke={withAlpha(col, 0.55)} strokeWidth={0.8} strokeDasharray="3 2" />
-          {labels ? (
-            <text x={6} y={topO + hO + 10} fontSize={8.5} fontWeight={700} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-              OTE 0.62–0.79 {o.direction === "bullish" ? "▲" : "▼"}
+          <rect x={0} y={top} width={W} height={Math.max(0, eq - top)} fill={withAlpha(pal.down, 0.065)} />
+          <rect x={0} y={eq} width={W} height={Math.max(0, bot - eq)} fill={withAlpha(pal.up, 0.065)} />
+          <line x1={0} y1={top} x2={W} y2={top} stroke={withAlpha(pal.down, 0.55)} strokeWidth={1} strokeDasharray="6 4" />
+          <line x1={0} y1={bot} x2={W} y2={bot} stroke={withAlpha(pal.up, 0.55)} strokeWidth={1} strokeDasharray="6 4" />
+          <line x1={0} y1={eq} x2={W} y2={eq} stroke={withAlpha(pal.muted, 0.5)} strokeWidth={1} strokeDasharray="2 4" />
+          {top > 8 ? (
+            <text x={W - 8} y={clampNum(top + 12, 12, H - 4)} textAnchor="end" fontSize={9} fontWeight={700} letterSpacing={0.4} fill={withAlpha(pal.down, 0.95)} style={{ pointerEvents: "none" }}>
+              PREMIUM
             </text>
           ) : null}
-        </g>,
-      );
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // Previous day / week / month levels
-  // -------------------------------------------------------------------------
-  if (settings.previousLevels) {
-    const defs: Array<{ key: "day" | "week" | "month"; label: string }> = [
-      { key: "day", label: "PD" },
-      { key: "week", label: "PW" },
-      { key: "month", label: "PM" },
-    ];
-    defs.forEach(({ key, label }) => {
-      const lv = structure.previousLevels[key];
-      if (!lv) return;
-      const x0 = rightEdgeX(lv.appliesFromTime);
-      if (x0 === null) return;
-      const x = Math.min(W - 4, x0);
-      const w = W - x;
-      if (w < 8) return;
-      const yHi = yOfPrice(lv.high);
-      const yLo = yOfPrice(lv.low);
-      const drawLevel = (y: number | null, name: string) => {
-        if (y === null || y < -6 || y > H + 6) return;
-        nodes.push(
-          <g key={`prev-${key}-${name}`} style={{ pointerEvents: "none" }}>
-            <line x1={x} y1={y} x2={W} y2={y} stroke={withAlpha(neutralCol, 0.5)} strokeWidth={0.9} strokeDasharray="5 3" />
-            {labels && w > 64 ? (
-              <text x={x + 4} y={y - 2} fontSize={8} fontWeight={700} fill={withAlpha(neutralCol, 0.95)} style={{ pointerEvents: "none" }}>
-                {label}
-                {name} {fmtPrice(name === "H" ? lv.high : lv.low)}
-              </text>
-            ) : null}
-          </g>,
-        );
-      };
-      drawLevel(yHi, "H");
-      drawLevel(yLo, "L");
-    });
-  }
-
-  // -------------------------------------------------------------------------
-  // Previous session highs / lows
-  // -------------------------------------------------------------------------
-  if (settings.sessionLevels) {
-    const lastIdx = structure.killZones.length > 0 ? Math.max(0, structure.killZones[0]!.firstIndex - 80) : Math.max(0, n - 80);
-    const x0 = xOfTime(candles[lastIdx]?.time ?? candles[0]!.time);
-    if (x0 !== null) {
-      const x = Math.max(0, x0);
-      structure.sessionLevels.forEach((s) => {
-        const yH = yOfPrice(s.high);
-        const yL = yOfPrice(s.low);
-        const col = s.zone === "nyAm" || s.zone === "nyPm" ? zoneCol : neutralCol;
-        [yH, yL].forEach((y, idx) => {
-          if (y === null || y < -4 || y > H + 4) return;
-          nodes.push(
-            <g key={`sl-${s.zone}-${idx}`} style={{ pointerEvents: "none" }}>
-              <line x1={x} y1={y} x2={W} y2={y} stroke={withAlpha(col, 0.4)} strokeWidth={0.8} strokeDasharray="1 3" />
-              {labels ? (
-                <text x={W - 6} y={idx === 0 ? y - 3 : y + 9} textAnchor="end" fontSize={7.8} fontWeight={600} fill={withAlpha(col, 0.9)} style={{ pointerEvents: "none" }}>
-                  {s.label} {idx === 0 ? "H" : "L"}
-                </text>
-              ) : null}
-            </g>,
-          );
-        });
-      });
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // Opening ranges
-  // -------------------------------------------------------------------------
-  if (settings.openingRanges) {
-    structure.openingRanges.slice(-2).forEach((o) => {
-      const x1 = xOfTime(o.startTime);
-      const next = candles[o.lastIndex + 1];
-      const x2 = (next ? xOfTime(next.time) : null) ?? xOfTime(o.endTime);
-      const yH = yOfPrice(o.high);
-      const yL = yOfPrice(o.low);
-      if (x1 === null || x2 === null || yH === null || yL === null) return;
-      const xa = Math.max(-2, x1);
-      if (xa > W || x2 < 0) return;
-      // Keep short windows (e.g. one bar on a high timeframe) visible and labelable.
-      const xb = Math.min(W, Math.max(x2, xa + 18));
-      const top = Math.min(yH, yL);
-      const h = Math.max(1.5, Math.abs(yL - yH));
-      nodes.push(
-        <g key={`or-${o.id}`} style={{ pointerEvents: "none" }}>
-          <rect x={xa} y={top} width={Math.max(2, xb - xa)} height={h} fill={withAlpha(pal.accent, 0.06)} stroke={withAlpha(pal.accent, 0.5)} strokeWidth={0.8} />
-          {labels && xb - xa > 14 ? (
-            <text x={xa + 3} y={top - 3} fontSize={8} fontWeight={700} fill={withAlpha(pal.accent, 0.95)} style={{ pointerEvents: "none" }}>
-              OR
+          {bot < H - 4 ? (
+            <text x={W - 8} y={clampNum(bot - 5, 12, H - 4)} textAnchor="end" fontSize={9} fontWeight={700} letterSpacing={0.4} fill={withAlpha(pal.up, 0.95)} style={{ pointerEvents: "none" }}>
+              DISCOUNT
             </text>
           ) : null}
+          <Pill
+            x={8}
+            y={clampNum(eq - 3, 12, H - 2)}
+            text={`EQ ${fmtPrice(structure.dealingRange.equilibrium)}`}
+            color={isDiscount ? pal.up : pal.down}
+            bg={pillBg}
+            anchor="start"
+            size={8.5}
+          />
         </g>,
       );
-    });
-  }
-
-  // -------------------------------------------------------------------------
-  // Fair value gaps, inverse FVGs, liquidity voids, consequent encroachment
-  // -------------------------------------------------------------------------
-  const showGapZones = settings.fvg || settings.fvgMidpoint;
-  const drawZones = structure.fvgs.filter((z) => {
-    if (z.state === "invalidated" || z.state === "mitigated") {
-      if (!(z.state === "mitigated" && z.isVoid && settings.liquidityVoids)) return false;
     }
-    if (showGapZones) return true;
-    return settings.liquidityVoids && z.isVoid;
-  });
-
-  drawZones.slice(-8).forEach((z, i) => {
-    const x0 = xOfTime(candles[z.index]?.time ?? z.time);
-    const yT = yOfPrice(z.top);
-    const yB = yOfPrice(z.bottom);
-    if (x0 === null || yT === null || yB === null) return;
-    const x = Math.max(-2, x0);
-    const w = W - x;
-    if (w < 6) return;
-    const bull = z.direction === "bullish";
-    const col = bull ? bullCol : bearCol;
-    const top = Math.min(yT, yB);
-    const h = Math.max(1, Math.abs(yB - yT));
-    if (Math.max(top, top + h) < 0 || Math.min(top, top + h) > H) return;
-    const partial = z.state === "partially_mitigated";
-    const isVoid = z.isVoid && settings.liquidityVoids;
-    nodes.push(
-      <g key={`fvg-${z.id}-${i}`} style={{ pointerEvents: "none" }}>
-        <rect
-          x={x}
-          y={top}
-          width={w}
-          height={h}
-          fill={withAlpha(col, partial ? 0.05 : isVoid ? 0.11 : 0.085)}
-          stroke={withAlpha(col, partial ? 0.3 : 0.42)}
-          strokeWidth={0.8}
-          strokeDasharray={z.kind === "iFVG" ? "3 3" : isVoid ? "1 3" : undefined}
-        />
-        {settings.fvgMidpoint ? (
-          <line x1={x} y1={top + h / 2} x2={x + w} y2={top + h / 2} stroke={withAlpha(col, 0.65)} strokeWidth={0.8} strokeDasharray="2 2" />
-        ) : null}
-        {labels && w > 74 ? (
-          <text x={x + 4} y={top + 10} fontSize={8.5} fontWeight={700} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-            {z.kind === "iFVG" ? "iFVG" : "FVG"}
-            {isVoid ? " VOID" : ""} {bull ? "▲" : "▼"}
-            {partial ? ` ${Math.round(z.filledPct)}%` : ""}
-          </text>
-        ) : null}
-      </g>,
-    );
-  });
-
-  // -------------------------------------------------------------------------
-  // Supply / demand zones
-  // -------------------------------------------------------------------------
-  if (settings.supplyDemand) {
-    structure.supplyDemand
-      .filter((z) => z.state === "active" || z.state === "partially_mitigated")
-      .slice(-6)
-      .forEach((z, i) => {
-        const x0 = xOfTime(candles[z.index]?.time ?? z.time);
-        const yT = yOfPrice(z.top);
-        const yB = yOfPrice(z.bottom);
-        if (x0 === null || yT === null || yB === null) return;
-        const x = Math.max(-2, x0);
-        const w = W - x;
-        if (w < 6) return;
-        const col = z.direction === "bullish" ? bullCol : bearCol;
-        const top = Math.min(yT, yB);
-        const h = Math.max(1, Math.abs(yB - yT));
-        nodes.push(
-          <g key={`sd-${z.id}-${i}`} style={{ pointerEvents: "none" }}>
-            <rect x={x} y={top} width={w} height={h} fill={withAlpha(col, 0.045)} stroke={withAlpha(col, 0.4)} strokeWidth={0.9} strokeDasharray="1 2" />
-            {labels && w > 82 ? (
-              <text x={x + 4} y={top + h - 4} fontSize={8.2} fontWeight={700} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-                {z.kind === "demand" ? "DEMAND" : "SUPPLY"} {z.direction === "bullish" ? "▲" : "▼"}
-              </text>
-            ) : null}
-          </g>,
-        );
-      });
   }
 
   // -------------------------------------------------------------------------
-  // Order blocks, breakers, mitigation blocks, retests
-  // -------------------------------------------------------------------------
-  if (settings.orderBlocks || settings.mitigationBlocks) {
-    structure.orderBlocks
-      .filter((o) => o.state === "active" || o.state === "partially_mitigated")
-      .filter((o) => settings.orderBlocks || o.mitigationBlock)
-      .slice(-6)
-      .forEach((o, i) => {
-        const x0 = xOfTime(candles[o.index]?.time ?? o.time);
-        const yT = yOfPrice(o.top);
-        const yB = yOfPrice(o.bottom);
-        if (x0 === null || yT === null || yB === null) return;
-        const x = Math.max(-2, x0);
-        const w = W - x;
-        if (w < 6) return;
-        const bull = o.direction === "bullish";
-        const col = o.kind === "Breaker" ? zoneCol : bull ? bullCol : bearCol;
-        const top = Math.min(yT, yB);
-        const h = Math.max(1, Math.abs(yB - yT));
-        if (Math.max(top, top + h) < 0 || Math.min(top, top + h) > H) return;
-        const tag = o.kind === "Breaker" ? "BREAKER" : o.mitigationBlock && settings.mitigationBlocks ? "MB" : "OB";
-        nodes.push(
-          <g key={`ob-${o.id}-${i}`} style={{ pointerEvents: "none" }}>
-            <rect x={x} y={top} width={w} height={h} fill={withAlpha(col, 0.06)} stroke={withAlpha(col, 0.42)} strokeWidth={0.9} />
-            {labels && w > 86 ? (
-              <text x={x + 4} y={top + h - 4} fontSize={8.5} fontWeight={700} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-                {tag} {bull ? "▲" : "▼"}
-                {o.kind === "Breaker" && o.retests > 0 ? ` ×${o.retests}` : ""}
-              </text>
-            ) : null}
-            {o.kind === "Breaker" && o.retestIndex !== null
-              ? (() => {
-                  const xr = xOfTime(candles[o.retestIndex]?.time ?? o.retestTime ?? o.time);
-                  const yr = yOfPrice((o.top + o.bottom) / 2);
-                  if (xr === null || yr === null || xr < -4 || xr > W + 4) return null;
-                  return (
-                    <g>
-                      <circle cx={xr} cy={yr} r={3.2} fill="none" stroke={withAlpha(zoneCol, 0.9)} strokeWidth={1.1} />
-                      <circle cx={xr} cy={yr} r={1} fill={zoneCol} />
-                    </g>
-                  );
-                })()
-              : null}
-          </g>,
-        );
-      });
-  }
-
-  // -------------------------------------------------------------------------
-  // Liquidity pools, equal-high/low clusters, wick sweeps
+  // Liquidity pools — resting levels and recent wick sweeps
   // -------------------------------------------------------------------------
   if (settings.liquidity) {
-    structure.liquidity.slice(-12).forEach((p, i) => {
+    const pools = structure.liquidity.slice(-7);
+    pools.forEach((p, i) => {
       const y = yOfPrice(p.price);
-      const x0 = xOfTime(candles[p.index]?.time ?? p.time);
-      if (y === null || x0 === null || y < -4 || y > H + 4) return;
+      const x0 = xOfTime(p.time);
+      if (y === null || x0 === null || y < -6 || y > H + 6) return;
       const isHigh = p.kind === "equal_highs" || p.kind === "swing_high";
-      const equal = p.kind === "equal_highs" || p.kind === "equal_lows";
-      const col = equal ? zoneCol : neutralCol;
-      if (!p.swept) {
+      const isEqual = p.kind === "equal_highs" || p.kind === "equal_lows";
+      const col = isEqual ? pal.warn : pal.muted;
+      const short = p.kind === "equal_highs" ? "EQH" : p.kind === "equal_lows" ? "EQL" : isHigh ? "LIQ H" : "LIQ L";
+
+      if (p.state === "resting") {
         const x = Math.max(-2, x0);
-        const short = p.kind === "equal_highs" ? "EQH" : p.kind === "equal_lows" ? "EQL" : isHigh ? "BSL" : "SSL";
+        if (W - x < 30) return;
+        const labelY = placeRightLabel(isHigh ? clampNum(y - 5, 12, H - 2) : clampNum(y + 12, 12, H - 2));
         nodes.push(
-          <g key={`liq-${p.id}-${i}`} style={{ pointerEvents: "none" }}>
-            <line x1={x} y1={y} x2={W} y2={y} stroke={withAlpha(col, 0.55)} strokeWidth={0.9} strokeDasharray="2 3" />
-            {labels && W - x > 56 ? (
-              <text x={x + 4} y={isHigh ? y - 3 : y + 10} fontSize={8.5} fontWeight={600} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-                {short}
-                {equal && p.touches > 2 ? ` ×${p.touches}` : ""} {fmtPrice(p.price)}
-              </text>
-            ) : null}
+          <g key={`liq-${i}`} style={{ pointerEvents: "none" }}>
+            <line x1={x} y1={y} x2={W} y2={y} stroke={withAlpha(col, 0.6)} strokeWidth={0.9} strokeDasharray="2 3" />
+            <circle cx={x} cy={y} r={2.2} fill={withAlpha(col, 0.85)} />
+            {labelY !== null ? <Pill x={W - 6} y={labelY} text={`${short} ${fmtPrice(p.price)}`} color={col} bg={pillBg} anchor="end" size={8.5} /> : null}
           </g>,
         );
-      } else if (p.sweptTime !== null && p.sweptIndex !== null && p.sweptBy === "wick" && p.sweptIndex >= Math.max(0, n - 12)) {
-        const xs = xOfTime(candles[p.sweptIndex]?.time ?? p.sweptTime);
-        if (xs === null) return;
+      } else if (p.state === "swept" && p.sweptIndex !== null && p.sweptTime !== null && p.sweptIndex >= Math.max(0, candles.length - 14)) {
+        const xs = xOfTime(p.sweptTime);
+        if (xs === null || xs < -4 || xs > W + 4) return;
+        const markerY = y;
         nodes.push(
-          <g key={`sweep-${p.id}-${i}`} style={{ pointerEvents: "none" }}>
-            <circle cx={xs} cy={y} r={4} fill="none" stroke={withAlpha(zoneCol, 0.9)} strokeWidth={1.2} />
-            <line x1={xs - 3} y1={y - 3} x2={xs + 3} y2={y + 3} stroke={withAlpha(zoneCol, 0.9)} strokeWidth={1.1} />
-            <line x1={xs + 3} y1={y - 3} x2={xs - 3} y2={y + 3} stroke={withAlpha(zoneCol, 0.9)} strokeWidth={1.1} />
+          <g key={`sweep-${i}`} style={{ pointerEvents: "none" }}>
+            <line x1={x0} y1={y} x2={xs} y2={y} stroke={withAlpha(pal.warn, 0.55)} strokeWidth={0.9} strokeDasharray="2 3" />
+            <circle cx={xs} cy={markerY} r={5} fill="none" stroke={withAlpha(pal.warn, 0.95)} strokeWidth={1.2} />
+            <line x1={xs - 3} y1={markerY - 3} x2={xs + 3} y2={markerY + 3} stroke={withAlpha(pal.warn, 0.95)} strokeWidth={1.1} />
+            <line x1={xs + 3} y1={markerY - 3} x2={xs - 3} y2={markerY + 3} stroke={withAlpha(pal.warn, 0.95)} strokeWidth={1.1} />
+            <Pill
+              x={clampNum(xs, 26, W - 6)}
+              y={isHigh ? clampNum(markerY - 9, 10, H - 2) : clampNum(markerY + 15, 10, H - 2)}
+              text={`${short} sweep`}
+              color={pal.warn}
+              bg={pillBg}
+              anchor="middle"
+              size={8}
+            />
           </g>,
         );
       }
@@ -397,24 +215,48 @@ export function SmcOverlay({ structure, candles, geom, palette: pal, settings, x
   }
 
   // -------------------------------------------------------------------------
-  // Displacement candles
+  // Fair value gaps / inverse FVGs — fresh and partially filled zones
   // -------------------------------------------------------------------------
-  if (settings.displacement) {
-    structure.displacements.slice(-6).forEach((d, i) => {
-      const c = candles[d.index];
-      if (!c) return;
-      const x = xOfTime(c.time);
-      const y = yOfPrice(d.direction === "bullish" ? c.high : c.low);
-      if (x === null || y === null || y < -8 || y > H + 8) return;
-      const col = d.direction === "bullish" ? bullCol : bearCol;
-      const dir = d.direction === "bullish" ? 1 : -1;
+  if (settings.fvg) {
+    const zones = structure.fvgs.filter((z) => z.state !== "filled").slice(-6);
+    zones.forEach((z, i) => {
+      const x0 = xOfTime(z.time);
+      const yT = yOfPrice(z.top);
+      const yB = yOfPrice(z.bottom);
+      if (x0 === null || yT === null || yB === null) return;
+      const x = Math.max(-2, x0);
+      const w = W - x;
+      if (w < 8) return;
+      const bull = z.direction === "bullish";
+      const col = bull ? pal.up : pal.down;
+      const top = Math.min(yT, yB);
+      const h = Math.abs(yB - yT);
+      if (h < 1.5 || top + h < -4 || top > H + 4) return;
+      const partial = z.state === "partially_filled";
+      const filledH = h * (Math.min(100, Math.max(0, z.fillPct)) / 100);
+      const penetrationY = bull ? top : top + (h - filledH);
       nodes.push(
-        <g key={`disp-${d.index}-${i}`} style={{ pointerEvents: "none" }}>
-          <path d={`M ${x} ${y + dir * 9} L ${x - 4} ${y + dir * 16} L ${x + 4} ${y + dir * 16} Z`} fill={withAlpha(col, 0.9)} />
-          {labels ? (
-            <text x={x} y={y + dir * 25} textAnchor="middle" fontSize={7.6} fontWeight={700} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-              DISP {d.ratio.toFixed(1)}×
-            </text>
+        <g key={`fvg-${i}`} style={{ pointerEvents: "none" }}>
+          <rect
+            x={x}
+            y={top}
+            width={w}
+            height={h}
+            fill={withAlpha(col, partial ? 0.055 : 0.1)}
+            stroke={withAlpha(col, z.kind === "iFVG" ? 0.42 : 0.58)}
+            strokeWidth={0.9}
+            strokeDasharray={z.kind === "iFVG" ? "3 3" : partial ? "6 3" : undefined}
+          />
+          {partial && filledH > 0.5 ? <rect x={x} y={penetrationY} width={w} height={filledH} fill={withAlpha(col, 0.12)} /> : null}
+          {w >= 66 && h >= 14 ? (
+            <Pill
+              x={x + 5}
+              y={clampNum(top + 12, 12, H - 2)}
+              text={`${z.kind === "iFVG" ? "iFVG" : "FVG"} ${arrowFor(z.direction)}${partial ? ` ${z.fillPct.toFixed(0)}%` : ""}`}
+              color={col}
+              bg={pillBg}
+              size={8.5}
+            />
           ) : null}
         </g>,
       );
@@ -422,24 +264,45 @@ export function SmcOverlay({ structure, candles, geom, palette: pal, settings, x
   }
 
   // -------------------------------------------------------------------------
-  // Inducement markers
+  // Order blocks and breakers — active (untested) blocks
   // -------------------------------------------------------------------------
-  if (settings.inducement) {
-    structure.inducements.slice(-6).forEach((idm, i) => {
-      const y = yOfPrice(idm.price);
-      const x = xOfTime(candles[idm.swingIndex]?.time ?? idm.time);
-      const xs = xOfTime(candles[idm.sweepIndex]?.time ?? idm.sweepTime);
-      if (y === null || x === null || xs === null) return;
-      if (y < -4 || y > H + 4) return;
-      const col = idm.direction === "bullish" ? bullCol : bearCol;
+  if (settings.orderBlocks) {
+    const blocks = structure.orderBlocks.filter((o) => o.state === "active").slice(-5);
+    blocks.forEach((o, i) => {
+      const x0 = xOfTime(o.time);
+      const yT = yOfPrice(o.top);
+      const yB = yOfPrice(o.bottom);
+      if (x0 === null || yT === null || yB === null) return;
+      const x = Math.max(-2, x0);
+      const w = W - x;
+      if (w < 8) return;
+      const bull = o.direction === "bullish";
+      const col = o.kind === "Breaker" ? pal.warn : bull ? pal.up : pal.down;
+      const top = Math.min(yT, yB);
+      const h = Math.abs(yB - yT);
+      if (h < 1.5 || top + h < -4 || top > H + 4) return;
       nodes.push(
-        <g key={`idm-${idm.id}-${i}`} style={{ pointerEvents: "none" }}>
-          <line x1={Math.max(0, x)} y1={y} x2={Math.min(W, xs)} y2={y} stroke={withAlpha(col, 0.5)} strokeWidth={0.8} strokeDasharray="2 2" />
-          <circle cx={Math.min(W, xs)} cy={y} r={2.4} fill={withAlpha(col, 0.95)} />
-          {labels ? (
-            <text x={Math.min(W - 4, xs + 5)} y={y - 3} fontSize={7.8} fontWeight={700} fill={withAlpha(col, 0.95)} style={{ pointerEvents: "none" }}>
-              IDM
-            </text>
+        <g key={`ob-${i}`} style={{ pointerEvents: "none" }}>
+          <rect
+            x={x}
+            y={top}
+            width={w}
+            height={h}
+            fill={withAlpha(col, o.kind === "Breaker" ? 0.08 : 0.065)}
+            stroke={withAlpha(col, 0.52)}
+            strokeWidth={0.9}
+            strokeDasharray={o.kind === "Breaker" ? "5 3" : undefined}
+          />
+          <rect x={x} y={top} width={2.4} height={h} fill={withAlpha(col, 0.85)} />
+          {w >= 70 && h >= 14 ? (
+            <Pill
+              x={x + 6}
+              y={clampNum(top + h - 5, 12, H - 2)}
+              text={`${o.kind === "Breaker" ? "BRK" : "OB"} ${arrowFor(o.direction)}`}
+              color={col}
+              bg={pillBg}
+              size={8.5}
+            />
           ) : null}
         </g>,
       );
@@ -447,63 +310,50 @@ export function SmcOverlay({ structure, candles, geom, palette: pal, settings, x
   }
 
   // -------------------------------------------------------------------------
-  // Internal structure: minor swings & internal BOS/CHoCH
-  // -------------------------------------------------------------------------
-  if (settings.internalStructure) {
-    structure.internalEvents.slice(-4).forEach((e, i) => {
-      const y = yOfPrice(e.level);
-      const x1 = xOfTime(candles[Math.max(0, e.index - 10)]?.time ?? e.time);
-      const x2 = xOfTime(e.time);
-      if (y === null || x1 === null || x2 === null || y < -2 || y > H + 2) return;
-      const bull = e.direction === "bullish";
-      const col = e.kind === "CHoCH" ? (bull ? pal.purple : zoneCol) : bull ? bullCol : bearCol;
-      const xa = Math.max(0, Math.min(x1, x2));
-      const xb = Math.min(W, Math.max(x1, x2));
-      nodes.push(
-        <g key={`int-ev-${e.index}-${i}`} style={{ pointerEvents: "none" }}>
-          <line x1={xa} y1={y} x2={xb} y2={y} stroke={withAlpha(col, 0.55)} strokeWidth={0.8} strokeDasharray="2 3" />
-          {labels && xb - xa > 20 ? (
-            <text x={Math.min(W - 6, xb)} y={y + (bull ? 9 : -3)} textAnchor="end" fontSize={7.4} fontWeight={700} fill={withAlpha(col, 0.85)} style={{ pointerEvents: "none" }}>
-              i{e.kind === "CHoCH" ? "CHoCH" : "BOS"}
-            </text>
-          ) : null}
-        </g>,
-      );
-    });
-    structure.internalSwings.slice(-24).forEach((s, i) => {
-      const x = xOfTime(s.time);
-      const y = yOfPrice(s.price);
-      if (x === null || y === null || x < -6 || x > W + 6 || y < -6 || y > H + 6) return;
-      const col = s.kind === "high" ? neutralCol : neutralCol;
-      nodes.push(
-        <g key={`int-sw-${s.index}-${i}`} style={{ pointerEvents: "none" }}>
-          <circle cx={x} cy={y} r={1.3} fill={withAlpha(col, 0.75)} />
-        </g>,
-      );
-    });
-  }
-
-  // -------------------------------------------------------------------------
-  // External structure events (BOS / CHoCH)
+  // Structure events — BOS / CHoCH with origin level and break marker
   // -------------------------------------------------------------------------
   if (settings.events) {
-    structure.events.slice(-6).forEach((e, i) => {
+    const events = structure.events.slice(-6);
+    events.forEach((e, i) => {
       const y = yOfPrice(e.level);
-      const x1 = xOfTime(candles[Math.max(0, e.index - 14)]?.time ?? e.time);
+      if (y === null || y < -6 || y > H + 6) return;
       const x2 = xOfTime(e.time);
-      if (y === null || x1 === null || x2 === null || y < -2 || y > H + 2) return;
+      if (x2 === null) return;
+      const originTime = e.originTime ?? candles[Math.max(0, e.index - 14)]?.time;
+      const x1 = originTime !== undefined ? xOfTime(originTime) : null;
+      const xa = clampNum(Math.min(x1 ?? x2 - 20, x2), -2, W);
+      const xb = clampNum(Math.max(x1 ?? x2 - 20, x2), -2, W);
       const bull = e.direction === "bullish";
-      const col = e.kind === "CHoCH" ? (bull ? pal.purple : zoneCol) : bull ? bullCol : bearCol;
-      const xa = Math.max(0, Math.min(x1, x2));
-      const xb = Math.min(W, Math.max(x1, x2));
+      const col = e.kind === "CHoCH" ? (bull ? pal.purple : pal.warn) : bull ? pal.up : pal.down;
+      const markerY = clampNum(y, 2, H - 2);
+      const tri = bull ? `${x2},${markerY - 5} ${x2 - 4},${markerY + 2} ${x2 + 4},${markerY + 2}` : `${x2},${markerY + 5} ${x2 - 4},${markerY - 2} ${x2 + 4},${markerY - 2}`;
+      const baseLabelY = markerY < 22 ? clampNum(markerY + 17, 12, H - 2) : clampNum(markerY - 7, 12, H - 2);
+      const anchor: "start" | "end" = x2 > W - 72 ? "end" : "start";
+      const labelY = anchor === "end" ? (placeRightLabel(baseLabelY) ?? baseLabelY) : baseLabelY;
       nodes.push(
-        <g key={`ev-${e.index}-${i}`} style={{ pointerEvents: "none" }}>
-          <line x1={xa} y1={y} x2={xb} y2={y} stroke={withAlpha(col, 0.9)} strokeWidth={1.2} strokeDasharray={e.kind === "CHoCH" ? "4 3" : undefined} />
-          <circle cx={xb} cy={y} r={2.6} fill={col} />
-          {labels && xb - xa > 18 ? (
-            <text x={Math.min(xb - 6, W - 8)} y={y - 4} textAnchor="end" fontSize={8.8} fontWeight={700} fill={col} style={{ pointerEvents: "none" }}>
-              {e.kind === "CHoCH" ? "CHoCH" : "BOS"} {bull ? "▲" : "▼"}
-            </text>
+        <g key={`ev-${i}`} style={{ pointerEvents: "none" }}>
+          {x1 !== null ? <circle cx={clampNum(x1, 0, W)} cy={markerY} r={2.2} fill={withAlpha(col, 0.85)} /> : null}
+          <line
+            x1={xa}
+            y1={y}
+            x2={xb}
+            y2={y}
+            stroke={withAlpha(col, 0.92)}
+            strokeWidth={1.3}
+            strokeDasharray={e.kind === "CHoCH" ? "4 3" : undefined}
+            strokeLinecap="round"
+          />
+          <polygon points={tri} fill={col} />
+          {xb - xa > 12 || e.kind === "CHoCH" ? (
+            <Pill
+              x={anchor === "end" ? clampNum(x2 + 4, 20, W - 4) : clampNum(x2 + 6, 4, W - 60)}
+              y={labelY}
+              text={`${e.kind} ${arrowFor(e.direction)}`}
+              color={col}
+              bg={pillBg}
+              anchor={anchor}
+              size={8.5}
+            />
           ) : null}
         </g>,
       );
@@ -511,40 +361,36 @@ export function SmcOverlay({ structure, candles, geom, palette: pal, settings, x
   }
 
   // -------------------------------------------------------------------------
-  // External swing markers + labels (HH / HL / LH / LL / EQH / EQL)
+  // Swing pivots + labels (HH / HL / LH / LL / EQH / EQL)
   // -------------------------------------------------------------------------
   if (settings.swings) {
-    structure.swings.slice(-20).forEach((s, i) => {
+    const swings = structure.swings.slice(-20);
+    swings.forEach((s, i) => {
       const x = xOfTime(s.time);
       const y = yOfPrice(s.price);
       if (x === null || y === null || x < -8 || x > W + 8 || y < -8 || y > H + 8) return;
       const isLow = s.kind === "low";
       const isEq = s.label === "EQH" || s.label === "EQL";
       const bullLabel = s.label === "HH" || s.label === "HL";
-      const col = isEq ? zoneCol : bullLabel ? bullCol : bearCol;
+      const col = isEq ? pal.warn : bullLabel ? pal.up : pal.down;
+      const lx = clampNum(x, 10, W - 10);
+      const ly = clampNum(isLow ? y + 14 : y - 8, 10, H - 2);
+      const showLabel =
+        settings.labels && !placedSwingLabels.some((p) => Math.abs(p.x - lx) < 22 && Math.abs(p.y - ly) < 11);
+      if (showLabel) placedSwingLabels.push({ x: lx, y: ly });
       nodes.push(
-        <g key={`sw-${s.index}-${i}`} style={{ pointerEvents: "none" }}>
-          <circle cx={x} cy={y} r={2.6} fill={withAlpha(col, 0.95)} />
-          {labels ? (
-            <text
-              x={x}
-              y={isLow ? y + 13 : y - 7}
-              textAnchor="middle"
-              fontSize={8.8}
-              fontWeight={700}
-              fill={col}
-              stroke={pal.bg}
-              strokeWidth={2.6}
-              paintOrder="stroke"
-              style={{ pointerEvents: "none" }}
-            >
-              {s.label}
-            </text>
-          ) : null}
+        <g key={`sw-${i}`} style={{ pointerEvents: "none" }}>
+          <circle cx={x} cy={y} r={2.8} fill={withAlpha(col, 0.95)} />
+          {isEq ? <circle cx={x} cy={y} r={5} fill="none" stroke={withAlpha(col, 0.45)} strokeWidth={0.9} /> : null}
+          {showLabel ? <PivotLabel x={lx} y={ly} text={s.label} color={col} bg={pal.bg} /> : null}
         </g>,
       );
     });
   }
 
-  return <g data-smc-layer="true">{nodes}</g>;
+  return (
+    <g data-smc-layer="true">
+      {nodes}
+    </g>
+  );
 }

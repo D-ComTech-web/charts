@@ -319,7 +319,7 @@ export default function SettingsPage() {
             <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 text-[11px] text-faint sm:px-5">
               <Info size={13} className="shrink-0" />
               <span>
-                DEMO data is synthetic and deterministic — useful offline, never for real decisions. Yahoo data is delayed/unofficial. Binance streams over a public WebSocket, Twelve Data and Deriv require server-side credentials and are routed with honest fallback annotations. Polling, delayed and DEMO feeds are never labelled LIVE.
+                Sample data ({providerInfo("demo").label}) is synthetic and deterministic — useful offline, never for real decisions. Yahoo data is delayed/unofficial. Binance public market data is live.
               </span>
             </div>
           </Card>

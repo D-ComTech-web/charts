@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_APPEARANCE, normalizeSmcSettings, useChart, type Appearance, type ChartIndicator, type ChartSlot, type DrawingMap, type LayoutCount, type SavedLayout, type SmcSettings } from "@/store/chart";
+import { DEFAULT_APPEARANCE, DEFAULT_SMC, useChart, type Appearance, type ChartIndicator, type ChartSlot, type DrawingMap, type LayoutCount, type SavedLayout, type SmcSettings } from "@/store/chart";
 import { usePreferences, type ThemeMode } from "@/store/preferences";
 import { useWatchlist, type Watchlist } from "@/store/watchlist";
 import { useJournal } from "@/store/journal";
@@ -8,7 +8,7 @@ import { useAlerts, type AlertEvent, type AlertRule } from "@/store/alerts";
 import { useScannerPresets, type ScannerPreset } from "@/store/scanner";
 import { useAi, type AiConversation } from "@/store/ai";
 import type { JournalTrade } from "@/lib/performance";
-import { isProvider, type ProviderId, type Timeframe } from "@/lib/types";
+import type { ProviderId, Timeframe } from "@/lib/types";
 
 export interface PreferencesBackup {
   theme: ThemeMode;
@@ -160,11 +160,9 @@ export function validateBackup(raw: unknown): { ok: true; backup: VantickBackup 
     activeSlot: Math.min(layout - 1, Math.max(0, Number(chartRaw.activeSlot) || 0)),
     indicators: indicators.length > 0 ? indicators : [],
     appearance: { ...DEFAULT_APPEARANCE, ...(isObj(chartRaw.appearance) ? (chartRaw.appearance as Partial<Appearance>) : {}) },
-    smc: normalizeSmcSettings(isObj(chartRaw.smc) ? (chartRaw.smc as Partial<SmcSettings>) : {}),
+    smc: { ...DEFAULT_SMC, ...(isObj(chartRaw.smc) ? (chartRaw.smc as Partial<SmcSettings>) : {}) },
     drawings,
-    savedLayouts: arr<SavedLayout>(chartRaw.savedLayouts)
-      .filter((l) => isObj(l) && typeof l.id === "string" && isObj(l.config))
-      .map((l) => ({ ...l, config: { ...l.config, smc: normalizeSmcSettings(l.config.smc) } })),
+    savedLayouts: arr<SavedLayout>(chartRaw.savedLayouts).filter((l) => isObj(l) && typeof l.id === "string" && isObj(l.config)),
   };
 
   const backup: VantickBackup = {
@@ -201,7 +199,7 @@ export function applyBackup(backup: VantickBackup): void {
   const p = backup.preferences;
   usePreferences.getState().update({
     theme: p.theme === "light" ? "light" : "dark",
-    defaultProvider: (isProvider(p.defaultProvider) ? p.defaultProvider : "binance") as ProviderId,
+    defaultProvider: (p.defaultProvider === "yahoo" || p.defaultProvider === "demo" ? p.defaultProvider : "binance") as ProviderId,
     defaultSymbol: p.defaultSymbol,
     defaultTimeframe: p.defaultTimeframe as Timeframe,
     quotesPollMs: p.quotesPollMs,
@@ -220,21 +218,18 @@ export function applyBackup(backup: VantickBackup): void {
   if (backup.aiConversations.length > 0) useAi.getState().replaceConversations(backup.aiConversations);
 
   const c = backup.chart;
-  const now = Date.now();
-  const drawingUpdatedAt = Object.fromEntries(Object.keys(c.drawings).map((key) => [key, now]));
   useChart.setState({
     layout: c.layout,
     slots: c.slots.length > 0 ? c.slots : [{ provider: "binance", symbol: "BTCUSDT", timeframe: "1h" }],
     activeSlot: c.activeSlot,
     indicators: c.indicators,
     appearance: { ...DEFAULT_APPEARANCE, ...c.appearance },
-    smc: normalizeSmcSettings(c.smc),
+    smc: { ...DEFAULT_SMC, ...c.smc },
     drawings: c.drawings,
-    drawingUpdatedAt,
     savedLayouts: c.savedLayouts,
     past: [],
     future: [],
-    activeTool: "pointer",
+    activeTool: "cursor",
   });
 }
 

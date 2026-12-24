@@ -1,6 +1,5 @@
 "use client";
 
-import { useMarketStream } from "@/lib/client/market-stream";
 import { useCandles } from "@/lib/client/queries";
 import { cls } from "@/lib/format";
 import type { ChartSlot } from "@/store/chart";
@@ -12,29 +11,32 @@ export interface ChartPaneProps {
   paneIndex: number;
   isActive: boolean;
   onActivate: () => void;
-  selectedDrawingIds: string[];
-  onSelectDrawings: (ids: string[]) => void;
+  selectedDrawingId: string | null;
+  onSelectDrawing: (id: string | null) => void;
   replayIndex?: number;
   activeRing?: boolean;
+  onOpenObjects?: () => void;
+  onOpenChartSettings?: () => void;
 }
 
 /**
  * One chart slot: fetches its own candles (deduplicated by TanStack Query across panes)
- * and hands them to the Lightweight Charts renderer.
+ * and hands them to the Lightweight Charts (Dcom-Tech fork) renderer.
  */
 export function ChartPane({
   slot,
   paneIndex,
   isActive,
   onActivate,
-  selectedDrawingIds,
-  onSelectDrawings,
+  selectedDrawingId,
+  onSelectDrawing,
   replayIndex = 0,
   activeRing = true,
+  onOpenObjects,
+  onOpenChartSettings,
 }: ChartPaneProps) {
   const quotesPollMs = usePreferences((s) => s.quotesPollMs);
   const query = useCandles(slot, quotesPollMs);
-  useMarketStream(slot, query);
   const all = query.data?.candles ?? [];
   const replaying = replayIndex > 0;
   const candles = replaying ? all.slice(0, Math.max(1, Math.min(replayIndex, all.length))) : all;
@@ -49,15 +51,17 @@ export function ChartPane({
         paneIndex={paneIndex}
         isActive={isActive}
         onActivate={onActivate}
-        selectedDrawingIds={isActive ? selectedDrawingIds : []}
-        onSelectDrawings={(ids) => {
-          onSelectDrawings(ids);
-          if (ids.length > 0) onActivate();
+        selectedDrawingId={isActive ? selectedDrawingId : null}
+        onSelectDrawing={(id) => {
+          onSelectDrawing(id);
+          if (id) onActivate();
         }}
         replay={replaying}
         loading={loading}
         error={error}
         onRetry={() => void query.refetch()}
+        onOpenObjects={onOpenObjects}
+        onOpenChartSettings={onOpenChartSettings}
       />
     </div>
   );

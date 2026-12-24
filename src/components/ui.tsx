@@ -143,13 +143,13 @@ export function Badge({ tone = "neutral", className, children }: { tone?: Tone; 
 
 export function StatusPill({ status, label, className }: { status: DataStatus; label?: string; className?: string }) {
   const tone: Tone = status === "live" ? "up" : status === "delayed" ? "warn" : "purple";
-  const text = label ?? (status === "live" ? "Real-time" : status === "delayed" ? "Delayed" : "DEMO");
+  const text = label ?? (status === "live" ? "Live" : status === "delayed" ? "Delayed" : "Sample data");
   const title =
     status === "live"
-      ? "Real-time provider source. Polling is never labelled LIVE — see the chart legend or Data feed panel for the live connection state."
+      ? "Live public market data streamed/polled from the exchange."
       : status === "delayed"
         ? "Delayed / unofficial market data. May lag the live market."
-        : "DEMO sample data for development. Not real market prices.";
+        : "Sample synthetic data for development. Not real market prices.";
   return (
     <span
       title={title}
@@ -281,6 +281,8 @@ export function Modal({
   children,
   footer,
   size = "md",
+  panelClassName,
+  bodyClassName,
 }: {
   open: boolean;
   onClose: () => void;
@@ -289,6 +291,8 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
+  panelClassName?: string;
+  bodyClassName?: string;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -308,8 +312,16 @@ export function Modal({
   const width = size === "sm" ? "max-w-md" : size === "lg" ? "max-w-2xl" : size === "xl" ? "max-w-4xl" : "max-w-lg";
   return (
     <div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-black/45 p-3 backdrop-blur-[2px] sm:items-center sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" className={cls("relative my-auto w-full rounded-[12px] border border-line bg-surface shadow-[var(--c-shadow)] animate-fade-up", width)}>
-        <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-3.5">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={cls(
+          "relative my-auto w-full rounded-[12px] border border-line bg-surface shadow-[var(--c-shadow)] animate-fade-up",
+          width,
+          panelClassName,
+        )}
+      >
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-3.5">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-ink">{title}</h3>
             {subtitle ? <p className="mt-1 text-xs leading-relaxed text-muted">{subtitle}</p> : null}
@@ -318,8 +330,8 @@ export function Modal({
             <X size={16} />
           </button>
         </div>
-        <div className="px-4 py-4">{children}</div>
-        {footer ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3">{footer}</div> : null}
+        <div className={cls("px-4 py-4", bodyClassName)}>{children}</div>
+        {footer ? <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3">{footer}</div> : null}
       </div>
     </div>
   );
