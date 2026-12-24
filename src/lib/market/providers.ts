@@ -1,7 +1,7 @@
 import { aggregateCandles } from "./aggregate";
 import { cached } from "./cache";
 import { findInstrument } from "./instruments";
-import type { Candle, ProviderId, Quote, Timeframe } from "../types";
+import type { BookQuote, Candle, ProviderId, Quote, Timeframe } from "../types";
 import { isTimeframe, providerInfo, timeframeSeconds } from "../types";
 
 export class MarketDataError extends Error {
@@ -38,15 +38,34 @@ const num = (v: unknown): number => {
 const BINANCE_BASES = ["https://data-api.binance.vision", "https://api.binance.com"];
 const BINANCE_INTERVAL: Record<Timeframe, string> = {
   "1m": "1m",
+  "2m": "1m",
+  "3m": "3m",
   "5m": "5m",
+  "10m": "5m",
   "15m": "15m",
   "30m": "30m",
+  "45m": "15m",
   "1h": "1h",
   "2h": "2h",
+  "3h": "1h",
   "4h": "4h",
+  "6h": "6h",
+  "8h": "8h",
+  "12h": "12h",
   "1d": "1d",
+  "2d": "1d",
+  "3d": "3d",
   "1w": "1w",
   "1M": "1M",
+};
+
+/** Binance has no native interval for these; aggregate the base klines instead. */
+const BINANCE_AGG_FACTOR: Partial<Record<Timeframe, number>> = {
+  "2m": 2,
+  "10m": 2,
+  "45m": 3,
+  "3h": 3,
+  "2d": 2,
 };
 
 async function binanceGet(path: string): Promise<unknown> {
@@ -62,10 +81,12 @@ async function binanceGet(path: string): Promise<unknown> {
 }
 
 async function binanceCandles(symbol: string, timeframe: Timeframe, limit: number): Promise<Candle[]> {
-  const path = `/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${BINANCE_INTERVAL[timeframe]}&limit=${limit}`;
+  const factor = BINANCE_AGG_FACTOR[timeframe] ?? 1;
+  const requestLimit = factor > 1 ? Math.min(1000, Math.ceil(limit * factor) + factor) : limit;
+  const path = `/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${BINANCE_INTERVAL[timeframe]}&limit=${requestLimit}`;
   const raw = await binanceGet(path);
   if (!Array.isArray(raw)) throw new MarketDataError("binance", "Unexpected Binance klines response.");
-  return raw
+  const base = raw
     .map((row): Candle | null => {
       if (!Array.isArray(row)) return null;
       const time = Math.floor(num(row[0]) / 1000);
@@ -78,6 +99,8 @@ async function binanceCandles(symbol: string, timeframe: Timeframe, limit: numbe
       return { time, open, high, low, close, volume };
     })
     .filter((c): c is Candle => c !== null);
+  if (factor <= 1) return base;
+  return aggregateCandles(base, timeframeSeconds(timeframe)).slice(-limit);
 }
 
 function parseBinanceTicker(t: Record<string, unknown>, symbol: string): Quote | null {
@@ -102,6 +125,25 @@ async function binanceQuote(symbol: string): Promise<Quote> {
   const q = parseBinanceTicker(raw, symbol);
   if (!q) throw new MarketDataError("binance", `No ticker data for ${symbol}.`);
   return q;
+}
+
+async function binanceBook(symbol: string): Promise<BookQuote> {
+  const raw = (await binanceGet(`/api/v3/ticker/bookTicker?symbol=${encodeURIComponent(symbol)}`)) as Record<string, unknown>;
+  const bid = num(raw.bidPrice);
+  const ask = num(raw.askPrice);
+  if (!Number.isFinite(bid) || !Number.isFinite(ask)) throw new MarketDataError("binance", `No book ticker for ${symbol}.`);
+  const bidQty = num(raw.bidQty);
+  const askQty = num(raw.askQty);
+  return {
+    symbol,
+    provider: "binance",
+    bid,
+    ask,
+    bidQty: Number.isFinite(bidQty) ? bidQty : null,
+    askQty: Number.isFinite(askQty) ? askQty : null,
+    time: Math.floor(Date.now() / 1000),
+    status: "live",
+  };
 }
 
 async function binanceQuotes(symbols: string[]): Promise<Quote[]> {
@@ -133,13 +175,23 @@ async function binanceQuotes(symbols: string[]): Promise<Quote[]> {
 const YAHOO_HOSTS = ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"];
 const YAHOO_PLAN: Record<Timeframe, { interval: string; range: string; aggregate?: number }> = {
   "1m": { interval: "1m", range: "5d" },
+  "2m": { interval: "1m", range: "5d", aggregate: 120 },
+  "3m": { interval: "1m", range: "5d", aggregate: 180 },
   "5m": { interval: "5m", range: "1mo" },
+  "10m": { interval: "5m", range: "1mo", aggregate: 600 },
   "15m": { interval: "15m", range: "1mo" },
   "30m": { interval: "30m", range: "1mo" },
+  "45m": { interval: "15m", range: "1mo", aggregate: 2700 },
   "1h": { interval: "60m", range: "3mo" },
   "2h": { interval: "60m", range: "6mo", aggregate: 7200 },
+  "3h": { interval: "60m", range: "6mo", aggregate: 10800 },
   "4h": { interval: "60m", range: "6mo", aggregate: 14400 },
+  "6h": { interval: "60m", range: "1y", aggregate: 21600 },
+  "8h": { interval: "60m", range: "1y", aggregate: 28800 },
+  "12h": { interval: "60m", range: "1y", aggregate: 43200 },
   "1d": { interval: "1d", range: "2y" },
+  "2d": { interval: "1d", range: "5y", aggregate: 172800 },
+  "3d": { interval: "1d", range: "5y", aggregate: 259200 },
   "1w": { interval: "1wk", range: "5y" },
   "1M": { interval: "1mo", range: "10y" },
 };
@@ -344,6 +396,7 @@ export interface MarketProvider {
   getCandles(symbol: string, timeframe: Timeframe, limit: number): Promise<Candle[]>;
   getQuote(symbol: string): Promise<Quote>;
   getQuotes(symbols: string[]): Promise<Quote[]>;
+  getBook(symbol: string): Promise<BookQuote>;
 }
 
 function clampLimit(limit: number | undefined, fallback = 500): number {
@@ -376,6 +429,10 @@ const providers: Record<ProviderId, MarketProvider> = {
       const key = `binance:quotes:${syms.slice().sort().join(",")}`;
       return cached(key, 4000, () => binanceQuotes(syms));
     },
+    async getBook(symbol) {
+      const sym = normalizeSymbol("binance", symbol);
+      return cached(`binance:book:${sym}`, 1000, () => binanceBook(sym));
+    },
   },
   yahoo: {
     id: "yahoo",
@@ -394,6 +451,10 @@ const providers: Record<ProviderId, MarketProvider> = {
       const syms = [...new Set(symbols.map((s) => normalizeSymbol("yahoo", s)))];
       const settled = await Promise.allSettled(syms.map((s) => this.getQuote(s)));
       return settled.filter((r): r is PromiseFulfilledResult<Quote> => r.status === "fulfilled").map((r) => r.value);
+    },
+    async getBook(symbol) {
+      // Yahoo's public chart/quote endpoints do not publish a comparable real-time book ticker.
+      return { symbol: normalizeSymbol("yahoo", symbol), provider: "yahoo", bid: null, ask: null, bidQty: null, askQty: null, time: null, status: "delayed" };
     },
   },
   demo: {
@@ -414,6 +475,9 @@ const providers: Record<ProviderId, MarketProvider> = {
       const syms = [...new Set(symbols.map((s) => normalizeSymbol("demo", s)))];
       const settled = await Promise.allSettled(syms.map((s) => this.getQuote(s)));
       return settled.filter((r): r is PromiseFulfilledResult<Quote> => r.status === "fulfilled").map((r) => r.value);
+    },
+    async getBook(symbol) {
+      return { symbol: normalizeSymbol("demo", symbol), provider: "demo", bid: null, ask: null, bidQty: null, askQty: null, time: null, status: "sample" };
     },
   },
 };

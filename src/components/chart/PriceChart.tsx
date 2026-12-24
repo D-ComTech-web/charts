@@ -26,6 +26,9 @@ import { BrandMark } from "@/components/brand";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
 import { registerChartSnapshot } from "@/lib/client/chart-registry";
+import { useLiveMarket } from "@/lib/client/use-live-market";
+import { mergeLiveTick } from "@/lib/live";
+import { BarCloseTimer, BookQuote, UtcClock } from "./LiveStatus";
 import { fmtPrice } from "@/lib/format";
 import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
 import { computeIndicatorReadouts } from "@/lib/indicator-readouts";
@@ -159,7 +162,7 @@ function timeAxisLabel(time: number, intraday: boolean): string {
 
 export function PriceChart({
   slot,
-  candles,
+  candles: baseCandles,
   paneIndex,
   isActive,
   onActivate,
@@ -180,6 +183,11 @@ export function PriceChart({
   const toolStyles = useChart((s) => s.toolStyles);
   const volumeProfile = useChart((s) => s.volumeProfile);
   const smcOptions = useChart((s) => s.smcOptions);
+  const live = useLiveMarket(slot.provider, slot.symbol, !replay);
+  const candles = useMemo(
+    () => (replay || slot.provider !== "binance" ? baseCandles : mergeLiveTick(baseCandles, { last: live.last, lastTime: live.lastTime }, slot.timeframe)),
+    [baseCandles, replay, slot.provider, slot.timeframe, live.last, live.lastTime],
+  );
 
   const pal = getChartPalette(theme);
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
@@ -189,6 +197,7 @@ export function PriceChart({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const builtRef = useRef<Built | null>(null);
+  const liveLinesRef = useRef<{ bid: IPriceLine | null; ask: IPriceLine | null; series: AnySeries | null }>({ bid: null, ask: null, series: null });
   const candlesRef = useRef<Candle[]>(candles);
   candlesRef.current = candles;
   const slotKeyRef = useRef(slotKey);
@@ -782,6 +791,53 @@ export function PriceChart({
     applyDataRef.current(false);
   }, [candles, slotKey]);
 
+  // Live bid/ask reference lines on the main price scale (Binance book ticker only, hidden during replay).
+  useEffect(() => {
+    const built = builtRef.current;
+    if (!built || built.slotKey !== slotKey) return;
+    const series = built.mainSeries;
+    if (liveLinesRef.current.series !== series) {
+      liveLinesRef.current = { bid: null, ask: null, series };
+    }
+    const unavailable = replay || slot.provider !== "binance";
+    const applyLine = (key: "bid" | "ask", price: number | null, color: string, title: string) => {
+      const existing = liveLinesRef.current[key];
+      if (unavailable || price === null || !Number.isFinite(price)) {
+        if (existing) {
+          try {
+            series.removePriceLine(existing);
+          } catch {
+            /* series may already be detached after a rebuild */
+          }
+          liveLinesRef.current[key] = null;
+        }
+        return;
+      }
+      if (!existing) {
+        try {
+          liveLinesRef.current[key] = series.createPriceLine({
+            price,
+            color,
+            lineWidth: 1,
+            lineStyle: LineStyle.Dotted,
+            axisLabelVisible: true,
+            title,
+          });
+        } catch {
+          /* ignore */
+        }
+      } else {
+        try {
+          existing.applyOptions({ price, color });
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+    applyLine("bid", live.bid, withAlpha(pal.up, 0.9), "Bid");
+    applyLine("ask", live.ask, withAlpha(pal.down, 0.9), "Ask");
+  }, [live.bid, live.ask, slotKey, slot.provider, replay, theme, buildKey, pal.up, pal.down]);
+
   // -------------------------------------------------------------------------
   // Crosshair mirroring between layout slots
   // -------------------------------------------------------------------------
@@ -1167,6 +1223,7 @@ export function PriceChart({
 
   const selected = selectedDrawingId ? drawings.find((d) => d.id === selectedDrawingId) ?? null : null;
   const legendCandle = hoverIndex !== null ? candles[hoverIndex] ?? null : candles[candles.length - 1] ?? null;
+  const lastBar = candles[candles.length - 1] ?? null;
   const readouts = useMemo(() => computeIndicatorReadouts(indicators, candles), [indicators, candles]);
 
   let profile: VolumeProfileResult | null = null;
@@ -1296,26 +1353,32 @@ export function PriceChart({
               Replay
             </span>
           ) : null}
-          {legendCandle ? (
-            <span className="tabular inline-flex flex-wrap items-center gap-x-1.5 text-[11.5px] leading-4">
-              {(
-                [
-                  ["O", legendCandle.open],
-                  ["H", legendCandle.high],
-                  ["L", legendCandle.low],
-                  ["C", legendCandle.close],
-                ] as const
-              ).map(([label, value]) => (
-                <span key={label} className="text-muted">
-                  {label}{" "}
-                  <span className="font-medium" style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>
-                    {fmtPrice(value)}
-                  </span>
-                </span>
-              ))}
-            </span>
-          ) : null}
         </div>
+        {legendCandle || !replay ? (
+          <div className="tabular flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-4">
+            {legendCandle ? (
+              <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                {(
+                  [
+                    ["O", legendCandle.open],
+                    ["H", legendCandle.high],
+                    ["L", legendCandle.low],
+                    ["C", legendCandle.close],
+                  ] as const
+                ).map(([label, value]) => (
+                  <span key={label} className="text-muted">
+                    {label}{" "}
+                    <span className="font-medium" style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>
+                      {fmtPrice(value)}
+                    </span>
+                  </span>
+                ))}
+              </span>
+            ) : null}
+            {!replay ? <BookQuote provider={slot.provider} live={live} pal={pal} /> : null}
+            {!replay && lastBar ? <BarCloseTimer timeframe={slot.timeframe} barOpenTime={lastBar.time} pal={pal} onExpire={onRetry} /> : null}
+          </div>
+        ) : null}
         {readouts.length > 0 ? (
           <div className="tabular flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-4">
             {readouts.flatMap((r) =>
@@ -1542,6 +1605,8 @@ export function PriceChart({
           </button>
         </>
       ) : null}
+
+      <UtcClock />
 
       {/* Cursor readout when drawing */}
       {activeTool !== "cursor" && activeTool !== "eraser" && isActive && (hoverPoint || draft) ? (

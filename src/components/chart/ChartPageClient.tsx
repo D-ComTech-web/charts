@@ -114,7 +114,7 @@ import { useCandles } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
 import { clamp, cls, fmtDateTime, fmtPrice } from "@/lib/format";
 import { instrumentLabel, searchInstruments } from "@/lib/market/instruments";
-import { isProvider, isTimeframe, providerInfo, TIMEFRAMES, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
+import { isProvider, isTimeframe, providerInfo, TIMEFRAMES, TIMEFRAME_GROUPS, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
 import { useAlerts } from "@/store/alerts";
 import {
   DRAWING_TOOLS,
@@ -311,6 +311,48 @@ const ICON_BTN =
 const TEXT_BTN =
   "focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2 text-[13px] font-normal text-muted transition-colors hover:bg-surface-2 hover:text-ink";
 const POP_MENU = "absolute z-50 rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up";
+
+function TimeframeMenu({
+  active,
+  onSelect,
+  className,
+  title = "All timeframes",
+}: {
+  active: Timeframe;
+  onSelect: (tf: Timeframe) => void;
+  className?: string;
+  title?: string;
+}) {
+  return (
+    <div role="menu" aria-label={title} className={cls(POP_MENU, "w-[236px] p-2", className)}>
+      <p className="px-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">{title}</p>
+      <div className="max-h-[min(58vh,340px)] space-y-2 overflow-y-auto pr-0.5">
+        {TIMEFRAME_GROUPS.map((group) => (
+          <div key={group.label}>
+            <p className="px-1 pb-1 text-[9.5px] font-semibold uppercase tracking-wide text-faint">{group.label}</p>
+            <div className="grid grid-cols-4 gap-1">
+              {group.items.map((tf) => (
+                <button
+                  key={tf.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active === tf.id}
+                  onClick={() => onSelect(tf.id)}
+                  className={cls(
+                    "focus-ring h-8 cursor-pointer rounded-md text-[12px] font-semibold transition-colors",
+                    active === tf.id ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  {tf.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Chart workspace
@@ -934,26 +976,7 @@ export function ChartPageClient() {
               <ChevronDown size={15} />
             </button>
             {toolbarMenu === "timeframes" ? (
-              <div role="menu" className={cls(POP_MENU, "right-0 top-full mt-1.5 w-[204px] p-2")}>
-                <p className="px-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">All timeframes</p>
-                <div className="grid grid-cols-3 gap-1">
-                  {TIMEFRAMES.map((tf) => (
-                    <button
-                      key={tf.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={active.timeframe === tf.id}
-                      onClick={() => setSlotTimeframe(tf.id)}
-                      className={cls(
-                        "focus-ring h-8 cursor-pointer rounded-md text-[12.5px] font-semibold transition-colors",
-                        active.timeframe === tf.id ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                      )}
-                    >
-                      {tf.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <TimeframeMenu active={active.timeframe} onSelect={setSlotTimeframe} className="right-0 top-full mt-1.5" />
             ) : null}
           </div>
         </div>
@@ -1454,26 +1477,7 @@ export function ChartPageClient() {
                   </span>
                 </button>
                 {mobileMenu === "tf" ? (
-                  <div role="menu" className={cls(POP_MENU, "bottom-[calc(100%+10px)] left-0 w-[204px] p-2")}>
-                    <p className="px-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Timeframes</p>
-                    <div className="grid grid-cols-3 gap-1">
-                      {TIMEFRAMES.map((tf) => (
-                        <button
-                          key={tf.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active.timeframe === tf.id}
-                          onClick={() => setSlotTimeframe(tf.id)}
-                          className={cls(
-                            "focus-ring h-9 cursor-pointer rounded-md text-[12.5px] font-semibold transition-colors",
-                            active.timeframe === tf.id ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                          )}
-                        >
-                          {tf.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <TimeframeMenu active={active.timeframe} onSelect={setSlotTimeframe} title="All timeframes" className="bottom-[calc(100%+10px)] left-0" />
                 ) : null}
               </div>
 
