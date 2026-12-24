@@ -3,13 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 import { Clock } from "lucide-react";
 import { fmtPrice } from "@/lib/format";
-import { formatCountdown, formatSpreadBps, formatSpreadPrice, formatUtcClock, nextBarClose, spreadInfo, type LiveMarketState } from "@/lib/live";
+import { formatCountdown, formatSpreadBps, formatSpreadPrice, nextBarClose, spreadInfo, type LiveMarketState } from "@/lib/live";
+import { formatChartClock } from "@/lib/chart-format";
 import { timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
 import type { ChartPalette } from "./palette";
 
-export function BookQuote({ provider, live, pal }: { provider: ProviderId; live: LiveMarketState; pal: ChartPalette }) {
+export function BookQuote({
+  provider,
+  live,
+  pal,
+  showSpread = true,
+}: {
+  provider: ProviderId;
+  live: LiveMarketState;
+  pal: ChartPalette;
+  showSpread?: boolean;
+}) {
   const available = provider === "binance";
-  const spread = available ? spreadInfo(live.bid, live.ask) : null;
+  const spread = available && showSpread ? spreadInfo(live.bid, live.ask) : null;
   const bidText = available && live.bid !== null ? fmtPrice(live.bid) : "—";
   const askText = available && live.ask !== null ? fmtPrice(live.ask) : "—";
   const title = available
@@ -93,7 +104,7 @@ export function BarCloseTimer({
   );
 }
 
-export function UtcClock() {
+export function UtcClock({ timeZone = "utc", hourFormat = "24" }: { timeZone?: "utc" | "local"; hourFormat?: "12" | "24" }) {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
@@ -101,16 +112,17 @@ export function UtcClock() {
     return () => window.clearInterval(id);
   }, []);
   if (now === null) return null;
-  const clock = formatUtcClock(now);
+  const clock = formatChartClock(now.getTime(), { timeZone, hourFormat });
+  const zoneLabel = timeZone === "utc" ? "UTC" : "Local";
   return (
     <div
       className="pointer-events-none absolute bottom-2 right-2 z-30 flex items-center gap-1 rounded-[4px] border border-line bg-surface/90 px-1.5 py-0.5 text-[10.5px] leading-4 text-muted backdrop-blur-sm"
-      title="Current UTC time"
-      aria-label={`Current UTC time ${clock}`}
+      title={`Current ${zoneLabel.toLowerCase()} time`}
+      aria-label={`Current ${zoneLabel} time ${clock}`}
     >
       <Clock size={10} className="text-faint" aria-hidden="true" />
       <span className="tabular font-medium text-ink">{clock}</span>
-      <span className="text-faint">UTC</span>
+      <span className="text-faint">{zoneLabel}</span>
     </div>
   );
 }

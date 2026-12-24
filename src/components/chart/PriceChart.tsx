@@ -17,6 +17,7 @@ import {
   type ISeriesApi,
   type Logical,
   type MouseEventParams,
+  type TickMarkType,
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
@@ -29,7 +30,7 @@ import { registerChartSnapshot } from "@/lib/client/chart-registry";
 import { useLiveMarket } from "@/lib/client/use-live-market";
 import { mergeLiveTick } from "@/lib/live";
 import { BarCloseTimer, BookQuote, UtcClock } from "./LiveStatus";
-import { fmtPrice } from "@/lib/format";
+import { cls, fmtPrice } from "@/lib/format";
 import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
 import { computeIndicatorReadouts } from "@/lib/indicator-readouts";
 import { computeVolumeProfile, selectProfileCandles, type VolumeProfileResult } from "@/lib/volume-profile";
@@ -38,8 +39,20 @@ import { VolumeProfileOverlay } from "./volume-profile-overlay";
 import { SmcOverlay } from "./smc-overlay";
 import { analyzeStructure, type StructureResult } from "@/lib/structure";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
-import { providerInfo, timeframeLabel, type Candle } from "@/lib/types";
-import { drawingToolMeta, useChart, type ChartSlot, type ChartType, type Drawing, type DrawingKind, type DrawingPoint, type DrawingTool } from "@/store/chart";
+import { providerInfo, timeframeLabel, timeframeSeconds, type Candle } from "@/lib/types";
+import { findSessionBreaks, formatCrosshairTime, formatTickMark } from "@/lib/chart-format";
+import type { LineStyleKind } from "@/lib/drawing-geometry";
+import {
+  drawingToolMeta,
+  useChart,
+  type Appearance,
+  type ChartSlot,
+  type ChartType,
+  type Drawing,
+  type DrawingKind,
+  type DrawingPoint,
+  type DrawingTool,
+} from "@/store/chart";
 import { usePreferences } from "@/store/preferences";
 import { getChartPalette, defaultDrawingColor, indicatorColors, withAlpha, type ChartPalette } from "./palette";
 import { renderDrawingShape, type PxPoint } from "./drawing-shapes";
@@ -121,6 +134,73 @@ function nearestHighLow(candle: Candle, price: number): number {
   return Math.abs(candle.high - price) <= Math.abs(candle.low - price) ? candle.high : candle.low;
 }
 
+function lwLineStyle(style: LineStyleKind): LineStyle {
+  return style === "solid" ? LineStyle.Solid : style === "dashed" ? LineStyle.Dashed : LineStyle.Dotted;
+}
+
+function dashForStyle(style: LineStyleKind): string | undefined {
+  return style === "solid" ? undefined : style === "dashed" ? "5 4" : "2 3";
+}
+
+function styleChartOptions(pal: ChartPalette, app: Appearance, intraday: boolean, scaleMargins: { top: number; bottom: number }) {
+  const textColor = app.scalesTextColor ?? pal.muted;
+  const axisLine = app.scalesLines ? app.scalesLinesColor ?? pal.line : "transparent";
+  const background = app.backgroundOverride ?? pal.bg;
+  const crossColor = app.crosshairColor ?? withAlpha(pal.accent, 0.5);
+  const display = { timeZone: app.timeZone, hourFormat: app.timeFormat };
+  return {
+    layout: {
+      background: { type: ColorType.Solid, color: background },
+      textColor,
+      fontSize: app.scalesTextSize,
+      panes: { separatorColor: pal.line, separatorHoverColor: pal.lineStrong, enableResize: true },
+    },
+    grid: {
+      vertLines: { color: app.gridVertColor ?? pal.grid, visible: app.gridVert },
+      horzLines: { color: app.gridHorzColor ?? pal.grid, visible: app.gridHorz },
+    },
+    crosshair: {
+      mode: app.crosshair ? CrosshairMode.Normal : CrosshairMode.Hidden,
+      vertLine: {
+        color: crossColor,
+        width: app.crosshairWidth,
+        style: lwLineStyle(app.crosshairLineStyle),
+        labelBackgroundColor: pal.surface2,
+      },
+      horzLine: {
+        color: crossColor,
+        width: app.crosshairWidth,
+        style: lwLineStyle(app.crosshairLineStyle),
+        labelBackgroundColor: pal.surface2,
+      },
+    },
+    rightPriceScale: {
+      borderColor: axisLine,
+      invertScale: app.invertScale,
+      ticksVisible: app.scalesLines,
+      scaleMargins,
+    },
+    leftPriceScale: { visible: false, borderColor: axisLine },
+    timeScale: {
+      borderColor: axisLine,
+      ticksVisible: app.scalesLines,
+      timeVisible: intraday,
+      secondsVisible: false,
+      rightOffset: 5,
+      barSpacing: 7,
+      minBarSpacing: 0.4,
+      fixLeftEdge: false,
+      lockVisibleTimeRangeOnResize: true,
+      tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) =>
+        formatTickMark(Number(time), tickMarkType, display),
+    },
+    localization: {
+      priceFormatter: (p: number) => fmtPrice(p),
+      timeFormatter: (time: Time) => formatCrosshairTime(Number(time), intraday, display),
+    },
+  };
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }
@@ -154,10 +234,8 @@ function nearestOhlc(candle: Candle, price: number): number {
   return best;
 }
 
-function timeAxisLabel(time: number, intraday: boolean): string {
-  const d = new Date(time * 1000);
-  if (intraday) return d.toLocaleString("en-US", { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
-  return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "2-digit" });
+function timeAxisLabel(time: number, intraday: boolean, app: Appearance): string {
+  return formatCrosshairTime(time, intraday, { timeZone: app.timeZone, hourFormat: app.timeFormat });
 }
 
 export function PriceChart({
@@ -237,7 +315,7 @@ export function PriceChart({
   const structureRef = useRef(structure);
   structureRef.current = structure;
 
-  const intraday = slot.timeframe !== "1d" && slot.timeframe !== "1w" && slot.timeframe !== "1M";
+  const intraday = timeframeSeconds(slot.timeframe) < 86400;
   const info = findInstrument(slot.provider, slot.symbol);
   const display = info?.display ?? instrumentLabel(slot.provider, slot.symbol);
   const providerMeta = providerInfo(slot.provider);
@@ -345,43 +423,17 @@ export function PriceChart({
     const inds = useChart.getState().indicators;
     const seedCandles = candlesRef.current;
 
+    const baseStyle = styleChartOptions(pal, app, intraday, app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 });
     const chart = createChart(container, {
       autoSize: true,
+      ...baseStyle,
       layout: {
-        background: { type: ColorType.Solid, color: pal.bg },
-        textColor: pal.muted,
-        fontSize: 11,
+        ...baseStyle.layout,
         fontFamily: 'Geist, "Geist Fallback", Arial, sans-serif',
         attributionLogo: false,
-        panes: { separatorColor: pal.line, separatorHoverColor: pal.lineStrong, enableResize: true },
-      },
-      grid: {
-        vertLines: { color: pal.grid, visible: app.grid },
-        horzLines: { color: pal.grid, visible: app.grid },
-      },
-      crosshair: {
-        mode: app.crosshair ? CrosshairMode.Normal : CrosshairMode.Hidden,
-        vertLine: { color: withAlpha(pal.accent, 0.5), width: 1, style: LineStyle.Dashed, labelBackgroundColor: pal.surface2 },
-        horzLine: { color: withAlpha(pal.accent, 0.5), width: 1, style: LineStyle.Dashed, labelBackgroundColor: pal.surface2 },
-      },
-      rightPriceScale: {
-        borderColor: pal.line,
-        scaleMargins: app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 },
-      },
-      leftPriceScale: { visible: false, borderColor: pal.line },
-      timeScale: {
-        borderColor: pal.line,
-        timeVisible: intraday,
-        secondsVisible: false,
-        rightOffset: 5,
-        barSpacing: 7,
-        minBarSpacing: 0.4,
-        fixLeftEdge: false,
-        lockVisibleTimeRangeOnResize: true,
       },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
-      localization: { priceFormatter: (p: number) => fmtPrice(p) },
     });
 
     // Main series
@@ -395,9 +447,13 @@ export function PriceChart({
           downColor: app.downColor,
           wickUpColor: app.wickUpColor,
           wickDownColor: app.wickDownColor,
-          borderVisible: false,
-          priceLineVisible: false,
-          lastValueVisible: true,
+          borderVisible: app.borderVisible,
+          borderUpColor: app.borderUpColor,
+          borderDownColor: app.borderDownColor,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
         },
         0,
       ) as unknown as AnySeries;
@@ -408,13 +464,26 @@ export function PriceChart({
           upColor: app.upColor,
           downColor: app.downColor,
           thinBars: false,
-          priceLineVisible: false,
-          lastValueVisible: true,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
         },
         0,
       ) as unknown as AnySeries;
     } else if (app.chartType === "line") {
-      mainSeries = chart.addSeries(LineSeries, { color: app.lineColor, lineWidth: 2, priceLineVisible: false, lastValueVisible: true }, 0) as unknown as AnySeries;
+      mainSeries = chart.addSeries(
+        LineSeries,
+        {
+          color: app.lineColor,
+          lineWidth: 2,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
+        },
+        0,
+      ) as unknown as AnySeries;
     } else if (app.chartType === "area") {
       mainSeries = chart.addSeries(
         AreaSeries,
@@ -423,8 +492,10 @@ export function PriceChart({
           topColor: app.areaTopColor,
           bottomColor: app.areaBottomColor,
           lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: true,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
         },
         0,
       ) as unknown as AnySeries;
@@ -440,8 +511,10 @@ export function PriceChart({
           bottomFillColor1: withAlpha(app.downColor, 0.03),
           bottomFillColor2: withAlpha(app.downColor, 0.28),
           lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: true,
+          priceLineVisible: app.showPriceLine,
+          priceLineColor: app.priceLineColor ?? pal.accent,
+          priceLineWidth: app.priceLineWidth,
+          lastValueVisible: app.showPriceLabel,
         },
         0,
       ) as unknown as AnySeries;
@@ -629,44 +702,43 @@ export function PriceChart({
     if (!built) return;
     const app = appearance;
     const pal = getChartPalette(theme);
-
+    const styled = styleChartOptions(pal, app, intraday, app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 });
     built.chart.applyOptions({
+      ...styled,
       layout: {
-        background: { type: ColorType.Solid, color: pal.bg },
-        textColor: pal.muted,
-        panes: { separatorColor: pal.line, separatorHoverColor: pal.lineStrong, enableResize: true },
+        ...styled.layout,
+        fontFamily: 'Geist, "Geist Fallback", Arial, sans-serif',
+        attributionLogo: false,
       },
-      grid: {
-        vertLines: { color: pal.grid, visible: app.grid },
-        horzLines: { color: pal.grid, visible: app.grid },
-      },
-      crosshair: {
-        mode: app.crosshair ? CrosshairMode.Normal : CrosshairMode.Hidden,
-        vertLine: { color: withAlpha(pal.accent, 0.5), labelBackgroundColor: pal.surface2 },
-        horzLine: { color: withAlpha(pal.accent, 0.5), labelBackgroundColor: pal.surface2 },
-      },
-      rightPriceScale: {
-        borderColor: pal.line,
-        scaleMargins: app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 },
-      },
-      timeScale: { borderColor: pal.line },
     });
+
+    const commonSeriesStyle = {
+      priceLineVisible: app.showPriceLine,
+      priceLineColor: app.priceLineColor ?? pal.accent,
+      priceLineWidth: app.priceLineWidth,
+      lastValueVisible: app.showPriceLabel,
+    };
 
     if (built.kind === "candles") {
       built.mainSeries.applyOptions({
+        ...commonSeriesStyle,
         upColor: app.upColor,
         downColor: app.downColor,
         wickUpColor: app.wickUpColor,
         wickDownColor: app.wickDownColor,
+        borderVisible: app.borderVisible,
+        borderUpColor: app.borderUpColor,
+        borderDownColor: app.borderDownColor,
       });
     } else if (built.kind === "bars") {
-      built.mainSeries.applyOptions({ upColor: app.upColor, downColor: app.downColor });
+      built.mainSeries.applyOptions({ ...commonSeriesStyle, upColor: app.upColor, downColor: app.downColor });
     } else if (built.kind === "line") {
-      built.mainSeries.applyOptions({ color: app.lineColor });
+      built.mainSeries.applyOptions({ ...commonSeriesStyle, color: app.lineColor });
     } else if (built.kind === "area") {
-      built.mainSeries.applyOptions({ lineColor: app.lineColor, topColor: app.areaTopColor, bottomColor: app.areaBottomColor });
+      built.mainSeries.applyOptions({ ...commonSeriesStyle, lineColor: app.lineColor, topColor: app.areaTopColor, bottomColor: app.areaBottomColor });
     } else {
       built.mainSeries.applyOptions({
+        ...commonSeriesStyle,
         topLineColor: app.upColor,
         topFillColor1: withAlpha(app.upColor, 0.28),
         topFillColor2: withAlpha(app.upColor, 0.03),
@@ -799,7 +871,8 @@ export function PriceChart({
     if (liveLinesRef.current.series !== series) {
       liveLinesRef.current = { bid: null, ask: null, series };
     }
-    const unavailable = replay || slot.provider !== "binance";
+    const unavailable = replay || slot.provider !== "binance" || !appearance.bidAskLines;
+    const lineStyle = lwLineStyle(appearance.bidAskLineStyle);
     const applyLine = (key: "bid" | "ask", price: number | null, color: string, title: string) => {
       const existing = liveLinesRef.current[key];
       if (unavailable || price === null || !Number.isFinite(price)) {
@@ -813,30 +886,45 @@ export function PriceChart({
         }
         return;
       }
+      const opts = {
+        price,
+        color,
+        lineWidth: appearance.bidAskLineWidth,
+        lineStyle,
+        axisLabelVisible: appearance.bidAskLineLabels,
+        title,
+      };
       if (!existing) {
         try {
-          liveLinesRef.current[key] = series.createPriceLine({
-            price,
-            color,
-            lineWidth: 1,
-            lineStyle: LineStyle.Dotted,
-            axisLabelVisible: true,
-            title,
-          });
+          liveLinesRef.current[key] = series.createPriceLine(opts);
         } catch {
           /* ignore */
         }
       } else {
         try {
-          existing.applyOptions({ price, color });
+          existing.applyOptions(opts);
         } catch {
           /* ignore */
         }
       }
     };
-    applyLine("bid", live.bid, withAlpha(pal.up, 0.9), "Bid");
-    applyLine("ask", live.ask, withAlpha(pal.down, 0.9), "Ask");
-  }, [live.bid, live.ask, slotKey, slot.provider, replay, theme, buildKey, pal.up, pal.down]);
+    applyLine("bid", live.bid, appearance.bidColor, "Bid");
+    applyLine("ask", live.ask, appearance.askColor, "Ask");
+  }, [
+    live.bid,
+    live.ask,
+    slotKey,
+    slot.provider,
+    replay,
+    theme,
+    buildKey,
+    appearance.bidAskLines,
+    appearance.bidAskLineLabels,
+    appearance.bidColor,
+    appearance.askColor,
+    appearance.bidAskLineWidth,
+    appearance.bidAskLineStyle,
+  ]);
 
   // -------------------------------------------------------------------------
   // Crosshair mirroring between layout slots
@@ -931,7 +1019,7 @@ export function PriceChart({
       out.height = lwcCanvas.height || Math.max(1, container.clientHeight);
       const ctx = out.getContext("2d");
       if (!ctx) return null;
-      ctx.fillStyle = getChartPalette(usePreferences.getState().theme).bg;
+      ctx.fillStyle = useChart.getState().appearance.backgroundOverride ?? getChartPalette(usePreferences.getState().theme).bg;
       ctx.fillRect(0, 0, out.width, out.height);
       ctx.drawImage(lwcCanvas, 0, 0, out.width, out.height);
 
@@ -1225,6 +1313,11 @@ export function PriceChart({
   const legendCandle = hoverIndex !== null ? candles[hoverIndex] ?? null : candles[candles.length - 1] ?? null;
   const lastBar = candles[candles.length - 1] ?? null;
   const readouts = useMemo(() => computeIndicatorReadouts(indicators, candles), [indicators, candles]);
+  const indicatorById = useMemo(() => new Map(indicators.map((ind) => [ind.id, ind])), [indicators]);
+  const sessionBreaks = useMemo(
+    () => (appearance.sessionBreaks ? findSessionBreaks(candles, slot.timeframe) : []),
+    [appearance.sessionBreaks, candles, slot.timeframe],
+  );
 
   let profile: VolumeProfileResult | null = null;
   if (geom && volumeProfile.enabled && candles.length > 0) {
@@ -1306,7 +1399,7 @@ export function PriceChart({
   return (
     <div
       className="chart-shell h-full w-full select-none"
-      style={{ background: pal.bg, cursor: drawingToolActive && isActive ? "crosshair" : undefined }}
+      style={{ background: appearance.backgroundOverride ?? pal.bg, cursor: drawingToolActive && isActive ? "crosshair" : undefined }}
       onPointerDownCapture={() => {
         if (!isActive) onActivate();
       }}
@@ -1320,31 +1413,54 @@ export function PriceChart({
           aria-label="Vantick dashboard"
           title="Back to Vantick workspace"
           className="absolute bottom-[26px] left-3 z-10 flex select-none items-center gap-1.5 opacity-60 transition-opacity hover:opacity-95"
+          style={{ color: appearance.watermarkColor ?? undefined }}
         >
           <BrandMark size={17} />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Vantick</span>
+          <span
+            className={cls("text-[11px] font-semibold uppercase tracking-[0.16em]", appearance.watermarkColor ? "" : "text-muted")}
+            style={appearance.watermarkColor ? { color: appearance.watermarkColor } : undefined}
+          >
+            Vantick
+          </span>
         </Link>
       ) : null}
 
       {/* Legend — SLK-style compact overlay: SYMBOL · TF · SOURCE  Live  O H L C */}
-      <div className="pointer-events-none absolute left-2.5 top-2 z-10 flex max-w-[calc(100%-84px)] flex-col gap-0.5">
+      <div
+        className={cls(
+          "pointer-events-none absolute left-2.5 top-2 z-10 flex max-w-[calc(100%-84px)] flex-col gap-0.5",
+          appearance.statusLineBackground && "rounded-[8px] backdrop-blur-sm",
+        )}
+        style={
+          appearance.statusLineBackground
+            ? {
+                background: withAlpha(pal.surface, Math.min(100, Math.max(0, appearance.statusLineOpacity)) / 100),
+                padding: "4px 6px",
+                marginLeft: -4,
+                marginTop: -4,
+              }
+            : undefined
+        }
+      >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-4">
-          <InstrumentIcon provider={slot.provider} symbol={slot.symbol} display={display} size={18} />
+          {appearance.showLogo ? <InstrumentIcon provider={slot.provider} symbol={slot.symbol} display={display} size={18} /> : null}
           <span className="font-semibold text-ink">{display}</span>
           <span className="text-faint">·</span>
           <span className="font-medium text-muted">{timeframeLabel(slot.timeframe)}</span>
           <span className="text-faint">·</span>
           <span className="text-muted">{providerMeta.label}</span>
-          <span
-            className="ml-0.5 inline-flex items-center gap-1 text-[11px] font-medium"
-            style={{ color: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
-          >
+          {appearance.showMarketStatus ? (
             <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ background: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
-            />
-            {providerMeta.status === "live" ? "Live" : providerMeta.status === "delayed" ? "Delayed" : "Sample"}
-          </span>
+              className="ml-0.5 inline-flex items-center gap-1 text-[11px] font-medium"
+              style={{ color: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
+              />
+              {providerMeta.status === "live" ? "Live" : providerMeta.status === "delayed" ? "Delayed" : "Sample"}
+            </span>
+          ) : null}
           {replay ? (
             <span
               className="ml-0.5 inline-flex items-center rounded-[4px] border px-1 py-px text-[9px] font-bold uppercase tracking-wide"
@@ -1354,9 +1470,9 @@ export function PriceChart({
             </span>
           ) : null}
         </div>
-        {legendCandle || !replay ? (
+        {(appearance.showChartValues && legendCandle) || (!replay && (appearance.showBidAsk || (appearance.showBarTimer && lastBar))) ? (
           <div className="tabular flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-4">
-            {legendCandle ? (
+            {appearance.showChartValues && legendCandle ? (
               <span className="inline-flex flex-wrap items-center gap-x-1.5">
                 {(
                   [
@@ -1375,23 +1491,42 @@ export function PriceChart({
                 ))}
               </span>
             ) : null}
-            {!replay ? <BookQuote provider={slot.provider} live={live} pal={pal} /> : null}
-            {!replay && lastBar ? <BarCloseTimer timeframe={slot.timeframe} barOpenTime={lastBar.time} pal={pal} onExpire={onRetry} /> : null}
+            {!replay && appearance.showBidAsk ? <BookQuote provider={slot.provider} live={live} pal={pal} showSpread={appearance.showSpread} /> : null}
+            {!replay && appearance.showBarTimer && lastBar ? <BarCloseTimer timeframe={slot.timeframe} barOpenTime={lastBar.time} pal={pal} onExpire={onRetry} /> : null}
           </div>
         ) : null}
-        {readouts.length > 0 ? (
+        {readouts.length > 0 && (appearance.showIndicatorValues || appearance.showIndicatorTitles || appearance.showIndicatorInputs) ? (
           <div className="tabular flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-4">
-            {readouts.flatMap((r) =>
-              r.series.map((s, i) => (
-                <span key={`${r.id}-${i}`} className="whitespace-nowrap text-muted">
-                  <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: s.color }} aria-hidden="true" />
-                  <span className="font-medium">{s.label}</span> <span className="font-semibold text-ink">{s.value}</span>
+            {readouts.map((r) => {
+              const indicator = indicatorById.get(r.id);
+              const inputText = indicator && Object.keys(indicator.params).length > 0 ? Object.values(indicator.params).join(", ") : "";
+              const showHead = appearance.showIndicatorTitles || (appearance.showIndicatorInputs && inputText.length > 0);
+              return (
+                <span key={r.id} className="inline-flex max-w-full flex-wrap items-center gap-x-1.5">
+                  {showHead ? (
+                    <span className="whitespace-nowrap text-muted">
+                      {appearance.showIndicatorTitles ? <span className="font-semibold text-ink">{r.label}</span> : null}
+                      {appearance.showIndicatorInputs && inputText ? (
+                        <span className="text-faint">
+                          {appearance.showIndicatorTitles ? " " : ""}({inputText})
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
+                  {appearance.showIndicatorValues
+                    ? r.series.map((s, i) => (
+                        <span key={`${r.id}-${i}`} className="whitespace-nowrap text-muted">
+                          <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: s.color }} aria-hidden="true" />
+                          <span className="font-medium">{s.label}</span> <span className="font-semibold text-ink">{s.value}</span>
+                        </span>
+                      ))
+                    : null}
                 </span>
-              )),
-            )}
+              );
+            })}
           </div>
         ) : null}
-        {profile && profile.hasVolume ? (
+        {appearance.showIndicatorValues && profile && profile.hasVolume ? (
           <div className="tabular flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-4 text-muted">
             <span className="whitespace-nowrap">
               <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: pal.accent }} aria-hidden="true" />
@@ -1452,6 +1587,23 @@ export function PriceChart({
             </clipPath>
           </defs>
           <g clipPath={`url(#${clipId})`}>
+            {sessionBreaks.map((b, i) => {
+              const x = xOfTime(geom, b.time);
+              if (x === null || x < -1 || x > geom.W + 1) return null;
+              return (
+                <line
+                  key={`session-break-${i}`}
+                  x1={x}
+                  y1={0}
+                  x2={x}
+                  y2={geom.H}
+                  stroke={appearance.sessionBreakColor ?? withAlpha(pal.muted, 0.45)}
+                  strokeWidth={appearance.sessionBreakWidth}
+                  strokeDasharray={dashForStyle(appearance.sessionBreakLineStyle)}
+                  style={{ pointerEvents: "none" }}
+                />
+              );
+            })}
             <SmcOverlay
               structure={structure}
               candles={candles}
@@ -1606,7 +1758,7 @@ export function PriceChart({
         </>
       ) : null}
 
-      <UtcClock />
+      {appearance.showClock ? <UtcClock timeZone={appearance.timeZone} hourFormat={appearance.timeFormat} /> : null}
 
       {/* Cursor readout when drawing */}
       {activeTool !== "cursor" && activeTool !== "eraser" && isActive && (hoverPoint || draft) ? (
@@ -1627,7 +1779,7 @@ export function PriceChart({
           {hoverPoint ? (
             <>
               <span className="tabular">{fmtPrice(hoverPoint.price)}</span>
-              <span>{timeAxisLabel(hoverPoint.time, intraday)}</span>
+              <span>{timeAxisLabel(hoverPoint.time, intraday, appearance)}</span>
             </>
           ) : null}
           {magnet ? <span className="text-warn">Magnet</span> : null}

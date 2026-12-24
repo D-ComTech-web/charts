@@ -104,6 +104,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { ChartPane } from "@/components/chart/ChartPane";
+import { AppearanceModal } from "@/components/chart/ChartSettingsModal";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { Button, Field, Input, Modal, Select, Toggle } from "@/components/ui";
@@ -2057,98 +2058,6 @@ function SmcModal({ open, onClose }: { open: boolean; onClose: () => void }) {
 // ---------------------------------------------------------------------------
 // Appearance
 // ---------------------------------------------------------------------------
-
-function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <Field label={label}>
-      <div className="flex items-center gap-2">
-        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="h-8 w-10 cursor-pointer rounded-lg border border-line bg-surface p-1" aria-label={`${label} colour`} />
-        <Input value={value} onChange={(e) => onChange(e.target.value)} className="h-8 font-mono text-xs" aria-label={`${label} value`} />
-      </div>
-    </Field>
-  );
-}
-
-function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; onClose: () => void; onOpenSmc: () => void }) {
-  const appearance = useChart((s) => s.appearance);
-  const update = useChart((s) => s.updateAppearance);
-  const reset = useChart((s) => s.resetAppearance);
-  const showCandleColors = appearance.chartType === "candles" || appearance.chartType === "bars" || appearance.chartType === "baseline";
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Chart settings"
-      subtitle="Global chart styling. Colours are stored as hex so exported snapshots render identically."
-      size="lg"
-      footer={
-        <>
-          <Button
-            variant="ghost"
-            icon={<Layers size={14} />}
-            onClick={() => {
-              onClose();
-              onOpenSmc();
-            }}
-          >
-            Structure overlays
-          </Button>
-          <div className="flex-1" />
-          <Button variant="ghost" icon={<RotateCcw size={14} />} onClick={reset}>
-            Reset defaults
-          </Button>
-          <Button variant="primary" onClick={onClose}>
-            Done
-          </Button>
-        </>
-      }
-    >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Chart type" className="sm:col-span-2">
-          <Select value={appearance.chartType} onChange={(e) => update({ chartType: e.target.value as ChartType })}>
-            {CHART_TYPES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {showCandleColors ? (
-          <div className="grid grid-cols-2 gap-3 sm:col-span-2">
-            <ColorField label="Up candles" value={appearance.upColor} onChange={(v) => update({ upColor: v })} />
-            <ColorField label="Down candles" value={appearance.downColor} onChange={(v) => update({ downColor: v })} />
-            <ColorField label="Up wicks" value={appearance.wickUpColor} onChange={(v) => update({ wickUpColor: v })} />
-            <ColorField label="Down wicks" value={appearance.wickDownColor} onChange={(v) => update({ wickDownColor: v })} />
-          </div>
-        ) : null}
-        {appearance.chartType === "line" || appearance.chartType === "area" || appearance.chartType === "baseline" ? (
-          <div className="grid grid-cols-2 gap-3 sm:col-span-2">
-            <ColorField label="Line colour" value={appearance.lineColor} onChange={(v) => update({ lineColor: v })} />
-          </div>
-        ) : null}
-        {appearance.chartType === "area" || appearance.chartType === "baseline" ? (
-          <div className="grid grid-cols-2 gap-3 sm:col-span-2">
-            <Field label="Area top / fill">
-              <Input value={appearance.areaTopColor} onChange={(e) => update({ areaTopColor: e.target.value })} className="h-8 font-mono text-xs" />
-            </Field>
-            <Field label="Area bottom / fade">
-              <Input value={appearance.areaBottomColor} onChange={(e) => update({ areaBottomColor: e.target.value })} className="h-8 font-mono text-xs" />
-            </Field>
-          </div>
-        ) : null}
-        <div className="space-y-3 sm:col-span-2">
-          <Toggle checked={appearance.showVolume} onChange={(v) => update({ showVolume: v })} label="Volume histogram" description="Shown as an overlay at the bottom of the price pane when candles or bars are selected." />
-          <Toggle checked={appearance.grid} onChange={(v) => update({ grid: v })} label="Grid lines" description="Horizontal and vertical guide lines." />
-          <Toggle checked={appearance.crosshair} onChange={(v) => update({ crosshair: v })} label="Crosshair" description="Dashed crosshair with price and time labels, mirrored across layout slots." />
-          <Toggle checked={appearance.watermark} onChange={(v) => update({ watermark: v })} label="Instrument watermark" description="Large faded symbol and timeframe behind the chart." />
-        </div>
-      </div>
-      <p className="mt-4 text-[11px] leading-relaxed text-faint">
-        Theme (dark / light) follows the theme toggle in the chart toolbar and re-colours the chart engine to match.
-      </p>
-    </Modal>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Saved layouts

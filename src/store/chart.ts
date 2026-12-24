@@ -36,19 +36,72 @@ export interface IndicatorPreset {
   indicators: ChartIndicator[];
 }
 
+export type TimeZoneMode = "utc" | "local";
+export type HourFormat = "12" | "24";
+export type LineWidthSetting = 1 | 2 | 3 | 4;
+
 export interface Appearance {
   chartType: ChartType;
   showVolume: boolean;
+  // Symbol / candles
   upColor: string;
   downColor: string;
   wickUpColor: string;
   wickDownColor: string;
+  borderVisible: boolean;
+  borderUpColor: string;
+  borderDownColor: string;
   lineColor: string;
   areaTopColor: string;
   areaBottomColor: string;
-  grid: boolean;
+  timeZone: TimeZoneMode;
+  timeFormat: HourFormat;
+  // Status line
+  showLogo: boolean;
+  showMarketStatus: boolean;
+  showChartValues: boolean;
+  showBidAsk: boolean;
+  showSpread: boolean;
+  showBarTimer: boolean;
+  showClock: boolean;
+  statusLineBackground: boolean;
+  statusLineOpacity: number;
+  showIndicatorTitles: boolean;
+  showIndicatorInputs: boolean;
+  showIndicatorValues: boolean;
+  // Canvas
+  backgroundOverride: string | null;
+  gridVert: boolean;
+  gridHorz: boolean;
+  gridVertColor: string | null;
+  gridHorzColor: string | null;
   crosshair: boolean;
+  crosshairColor: string | null;
+  crosshairWidth: LineWidthSetting;
+  crosshairLineStyle: LineStyleKind;
   watermark: boolean;
+  watermarkColor: string | null;
+  scalesTextColor: string | null;
+  scalesTextSize: number;
+  scalesLines: boolean;
+  scalesLinesColor: string | null;
+  invertScale: boolean;
+  showPriceLabel: boolean;
+  showPriceLine: boolean;
+  priceLineColor: string | null;
+  priceLineWidth: LineWidthSetting;
+  // Bid/ask lines
+  bidAskLines: boolean;
+  bidAskLineLabels: boolean;
+  bidColor: string;
+  askColor: string;
+  bidAskLineWidth: LineWidthSetting;
+  bidAskLineStyle: LineStyleKind;
+  // Events
+  sessionBreaks: boolean;
+  sessionBreakColor: string | null;
+  sessionBreakWidth: LineWidthSetting;
+  sessionBreakLineStyle: LineStyleKind;
 }
 
 export interface SmcSettings {
@@ -293,12 +346,56 @@ export const DEFAULT_APPEARANCE: Appearance = {
   downColor: "#f23645",
   wickUpColor: "#089981",
   wickDownColor: "#f23645",
+  borderVisible: true,
+  borderUpColor: "#089981",
+  borderDownColor: "#f23645",
   lineColor: "#2962ff",
   areaTopColor: "rgba(41, 98, 255, 0.28)",
   areaBottomColor: "rgba(41, 98, 255, 0.02)",
-  grid: true,
+  timeZone: "utc",
+  timeFormat: "24",
+  showLogo: true,
+  showMarketStatus: true,
+  showChartValues: true,
+  showBidAsk: true,
+  showSpread: true,
+  showBarTimer: true,
+  showClock: true,
+  statusLineBackground: true,
+  statusLineOpacity: 72,
+  showIndicatorTitles: true,
+  showIndicatorInputs: false,
+  showIndicatorValues: true,
+  backgroundOverride: null,
+  gridVert: true,
+  gridHorz: true,
+  gridVertColor: null,
+  gridHorzColor: null,
   crosshair: true,
+  crosshairColor: null,
+  crosshairWidth: 1,
+  crosshairLineStyle: "dashed",
   watermark: true,
+  watermarkColor: null,
+  scalesTextColor: null,
+  scalesTextSize: 11,
+  scalesLines: true,
+  scalesLinesColor: null,
+  invertScale: false,
+  showPriceLabel: true,
+  showPriceLine: true,
+  priceLineColor: null,
+  priceLineWidth: 1,
+  bidAskLines: true,
+  bidAskLineLabels: true,
+  bidColor: "#089981",
+  askColor: "#f23645",
+  bidAskLineWidth: 1,
+  bidAskLineStyle: "dotted",
+  sessionBreaks: false,
+  sessionBreakColor: null,
+  sessionBreakWidth: 1,
+  sessionBreakLineStyle: "dashed",
 };
 
 export const DEFAULT_SMC: SmcSettings = {
@@ -612,18 +709,22 @@ export const useChart = create<ChartState>()(
     }),
     {
       name: "vantick.chart.v1",
-      version: 2,
+      version: 3,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<ChartState>;
+        const appearance = { ...DEFAULT_APPEARANCE, ...(state.appearance ?? {}) } as Appearance;
         if (version < 2) {
           // v2: charts start clean (SLK reference) — drop the legacy default
           // indicators, volume histogram and structure overlays from saved state.
           return {
             ...state,
             indicators: [],
-            appearance: { ...DEFAULT_APPEARANCE, ...state.appearance, showVolume: false },
+            appearance: { ...appearance, showVolume: false },
             smc: { ...DEFAULT_SMC },
           } as ChartState;
+        }
+        if (version < 3) {
+          return { ...state, appearance } as ChartState;
         }
         return state as ChartState;
       },
