@@ -15,6 +15,7 @@ import {
   Layers,
   Lock,
   LockOpen,
+  PanelRight,
   Plus,
   Send,
   SlidersHorizontal,
@@ -384,7 +385,15 @@ export function IndicatorManager() {
 // Watchlist dock panel (real quotes + CRUD through the shared watchlist store)
 // ---------------------------------------------------------------------------
 
-function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelectInstrument?: (provider: ProviderId, symbol: string) => void }) {
+function WatchlistPanel({
+  slot,
+  onSelectInstrument,
+  onClose,
+}: {
+  slot: ChartSlot;
+  onSelectInstrument?: (provider: ProviderId, symbol: string) => void;
+  onClose: () => void;
+}) {
   const lists = useWatchlist((s) => s.lists);
   const activeListId = useWatchlist((s) => s.activeListId);
   const setActiveList = useWatchlist((s) => s.setActiveList);
@@ -442,17 +451,28 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
   const hasYahoo = symbolsByProvider.yahoo.length > 0;
   const hasBinance = symbolsByProvider.binance.length > 0;
   const hasDemo = symbolsByProvider.demo.length > 0;
+  const status = allError
+    ? { dot: "bg-faint", label: "Quotes unavailable", pulse: false }
+    : hasBinance && hasYahoo
+      ? { dot: "bg-warn", label: "Live + delayed", pulse: false }
+      : hasBinance
+        ? { dot: "bg-up", label: "Live", pulse: true }
+        : hasYahoo
+          ? { dot: "bg-warn", label: "Delayed", pulse: false }
+          : hasDemo
+            ? { dot: "bg-purple", label: "Sample", pulse: false }
+            : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-2">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-2">
         <div className="relative min-w-0" ref={menuRef}>
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className="focus-ring flex h-7 max-w-[200px] items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold text-ink transition hover:bg-surface-2"
+            className="focus-ring flex h-7 max-w-[176px] items-center gap-1 rounded-md px-1.5 text-[14px] font-semibold text-ink transition hover:bg-surface-2"
           >
             <span className="truncate">{activeList?.name ?? "Watchlist"}</span>
             <ChevronDown size={13} className="shrink-0 text-muted" />
@@ -496,20 +516,35 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
             </div>
           ) : null}
         </div>
-        <div className="flex-1" />
-        {anyLoading ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" title="Refreshing quotes" /> : null}
+        {status ? (
+          <span className="flex shrink-0 items-center gap-1 text-[11.5px] text-muted">
+            <span className={cls("h-1.5 w-1.5 rounded-full", status.dot, status.pulse && "animate-dot")} />
+            {status.label}
+          </span>
+        ) : null}
+        {anyLoading ? <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" title="Refreshing quotes" /> : null}
+        <div className="min-w-0 flex-1" />
         <button
           type="button"
           onClick={() => setAddOpen(true)}
           title="Add symbol to watchlist"
           aria-label="Add symbol to watchlist"
-          className="focus-ring flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+          className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
         >
           <Plus size={15} />
         </button>
+        <button
+          type="button"
+          onClick={onClose}
+          title="Hide panel"
+          aria-label="Close panel"
+          className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+        >
+          <PanelRight size={15} />
+        </button>
       </div>
 
-      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_64px_60px_20px] gap-2 border-b border-line px-3 py-1.5 text-[10.5px] font-medium uppercase tracking-wide text-faint">
+      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_64px_60px_28px] items-center gap-2 border-b border-line px-3 py-1.5 text-[11px] font-medium text-muted">
         <span>Symbol</span>
         <span className="text-right">Last</span>
         <span className="text-right">Chg%</span>
@@ -531,19 +566,18 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
             const up = q ? q.changePercent >= 0 : true;
             const isCurrent = item.provider === slot.provider && item.symbol === slot.symbol;
             return (
-              <li key={item.id} className={cls("group flex h-8 items-center pr-1 transition-colors hover:bg-surface-2", isCurrent && "bg-surface-2")}>
+              <li key={item.id} className={cls("group flex h-8 items-center pr-1.5 transition-colors hover:bg-surface-2", isCurrent && "bg-surface-2")}>
                 <button
                   type="button"
                   onClick={() => onSelectInstrument?.(item.provider, item.symbol)}
                   title={`Open ${instrumentLabel(item.provider, item.symbol)} on chart`}
                   className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 text-left"
                 >
-                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <InstrumentIcon provider={item.provider} symbol={item.symbol} size={16} />
-                    <span className={cls("truncate text-[13px] font-medium", isCurrent ? "text-ink" : "text-ink/90")}>{instrumentLabel(item.provider, item.symbol)}</span>
-                    <span className="hidden text-[9px] uppercase tracking-wide text-faint xl:inline">{item.provider === "yahoo" ? "YF" : item.provider === "binance" ? "BN" : "SMP"}</span>
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <InstrumentIcon provider={item.provider} symbol={item.symbol} size={17} />
+                    <span className="truncate text-[13px] font-medium text-ink">{instrumentLabel(item.provider, item.symbol)}</span>
                   </span>
-                  <span className="tabular w-[64px] shrink-0 text-right text-[12.5px] text-ink">{q ? fmtPrice(q.price) : "—"}</span>
+                  <span className="tabular w-[64px] shrink-0 text-right text-[12.5px] text-ink/90">{q ? fmtPrice(q.price) : "—"}</span>
                   <span className={cls("tabular w-[60px] shrink-0 text-right text-[12px] font-medium", q ? (up ? "text-up" : "text-down") : "text-faint")}>
                     {q ? fmtPct(q.changePercent) : "—"}
                   </span>
@@ -555,7 +589,7 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
                   }}
                   title={`Remove ${instrumentLabel(item.provider, item.symbol)} from ${activeList?.name ?? "watchlist"}`}
                   aria-label={`Remove ${instrumentLabel(item.provider, item.symbol)} from watchlist`}
-                  className="focus-ring flex h-6 w-5 shrink-0 items-center justify-center rounded text-faint opacity-0 transition hover:bg-down/10 hover:text-down group-hover:opacity-100 max-lg:opacity-60"
+                  className="focus-ring flex h-6 w-5 shrink-0 items-center justify-center rounded text-faint opacity-70 transition hover:bg-down/10 hover:text-down hover:opacity-100"
                 >
                   <X size={12} />
                 </button>
@@ -564,20 +598,6 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
           })}
         </ul>
       )}
-
-      <div className="flex shrink-0 items-center gap-1.5 border-t border-line px-3 py-2 text-[10.5px] text-faint">
-        {allError ? (
-          <span className="text-down">Quotes unavailable — retrying automatically</span>
-        ) : (
-          <>
-            <span className={cls("h-1.5 w-1.5 rounded-full", hasBinance ? "bg-up animate-dot" : hasYahoo ? "bg-warn" : hasDemo ? "bg-purple" : "bg-faint")} />
-            <span>
-              {hasBinance ? "Live · Binance" : hasYahoo ? "Delayed · Yahoo Finance" : hasDemo ? "Sample data" : providerInfo(slot.provider).label}
-              {hasBinance && hasYahoo ? " + Yahoo" : ""}
-            </span>
-          </>
-        )}
-      </div>
 
       <InstrumentPickerModal
         open={addOpen}
@@ -1529,7 +1549,7 @@ export function ChartSidePanel({
   }, [tab]);
   const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "ai";
   let body: ReactNode;
-  if (tab === "watchlist") body = <WatchlistPanel slot={slot} onSelectInstrument={onSelectInstrument} />;
+  if (tab === "watchlist") body = <WatchlistPanel slot={slot} onSelectInstrument={onSelectInstrument} onClose={onClose} />;
   else if (tab === "objects") body = <ObjectsPanel slotKey={slotKey} selectedDrawingId={selectedDrawingId} onSelectDrawing={onSelectDrawing} />;
   else if (tab === "indicators") body = <IndicatorManager />;
   else if (tab === "structure") body = <StructurePanel slot={slot} candles={candles} />;
@@ -1538,12 +1558,14 @@ export function ChartSidePanel({
 
   return (
     <aside className={cls("flex h-full min-h-0 flex-col overflow-hidden border-l border-line bg-surface", className)} aria-label="Chart side panel">
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
-        <p className="truncate text-[13px] font-semibold text-ink">{TAB_TITLES[tab]}</p>
-        <button type="button" onClick={onClose} className="focus-ring rounded-md p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close panel">
-          <X size={15} />
-        </button>
-      </div>
+      {tab !== "watchlist" ? (
+        <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
+          <p className="truncate text-[13px] font-semibold text-ink">{TAB_TITLES[tab]}</p>
+          <button type="button" onClick={onClose} className="focus-ring rounded-md p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close panel">
+            <X size={15} />
+          </button>
+        </div>
+      ) : null}
       {/* Compact panel switcher for overlay mode (below lg, where the right icon rail is hidden) */}
       <div ref={tabsRef} className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5 py-1 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Chart panels">
         {(Object.keys(TAB_TITLES) as PanelTab[]).map((t) => {

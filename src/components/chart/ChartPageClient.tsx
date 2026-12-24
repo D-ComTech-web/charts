@@ -70,19 +70,17 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
-import { BrandMark } from "@/components/brand";
 import { ChartPane } from "@/components/chart/ChartPane";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
-import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { Button, Field, Input, Modal, Select, Toggle } from "@/components/ui";
 import { DEFAULT_STRUCTURE_OPTIONS } from "@/lib/structure";
 import { takeChartSnapshot } from "@/lib/client/chart-registry";
-import { useCandles, useQuotes } from "@/lib/client/queries";
+import { useCandles } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
-import { clamp, cls, fmtCompact, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
+import { clamp, cls, fmtDateTime, fmtPrice } from "@/lib/format";
 import { instrumentLabel, searchInstruments } from "@/lib/market/instruments";
-import { isProvider, isTimeframe, providerInfo, statusLabel, TIMEFRAMES, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
+import { isProvider, isTimeframe, providerInfo, TIMEFRAMES, timeframeLabel, type ProviderId, type Timeframe } from "@/lib/types";
 import { useAlerts } from "@/store/alerts";
 import {
   DRAWING_TOOLS,
@@ -202,7 +200,7 @@ const FEED_ALIASES: Record<string, ProviderId> = {
   sample: "demo",
 };
 
-type ToolbarMenu = "timeframes" | "chartType" | "layout" | "user" | null;
+type ToolbarMenu = "timeframes" | "chartType" | "user" | null;
 type MobileMenu = "tf" | "tools" | "more" | null;
 type ModalId = "symbols" | "indicators" | "smc" | "appearance" | "layouts" | null;
 
@@ -308,7 +306,6 @@ export function ChartPageClient() {
   const theme = usePreferences((s) => s.theme);
   const setTheme = usePreferences((s) => s.setTheme);
   const quotesPollMs = usePreferences((s) => s.quotesPollMs);
-  const compactNumbers = usePreferences((s) => s.compactNumbers);
 
   const alertEvents = useAlerts((s) => s.events);
   const recentAlerts = alertEvents.filter((e) => Date.now() - new Date(e.triggeredAt).getTime() < 24 * 3600 * 1000).length;
@@ -322,13 +319,13 @@ export function ChartPageClient() {
   const [modal, setModal] = useState<ModalId>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState<PanelTab>("watchlist");
+  const [railOpen, setRailOpen] = useState(true);
   const [toolbarMenu, setToolbarMenu] = useState<ToolbarMenu>(null);
   const [mobileMenu, setMobileMenu] = useState<MobileMenu>(null);
   const [addOpen, setAddOpen] = useState(false);
 
   const tfMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "timeframes", () => setToolbarMenu(null));
   const typeMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "chartType", () => setToolbarMenu(null));
-  const layoutMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "layout", () => setToolbarMenu(null));
   const userMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "user", () => setToolbarMenu(null));
   const mobileTfRef = useDismiss<HTMLDivElement>(mobileMenu === "tf", () => setMobileMenu(null));
   const mobileToolsRef = useDismiss<HTMLDivElement>(mobileMenu === "tools", () => setMobileMenu(null));
@@ -391,12 +388,6 @@ export function ChartPageClient() {
     () => (replayOn ? allActive.slice(0, Math.max(1, Math.min(replayIdx, allActive.length || 1))) : allActive),
     [allActive, replayOn, replayIdx],
   );
-
-  // Quote ticker for the active chart
-  const quoteQuery = useQuotes(active.provider, [active.symbol], quotesPollMs);
-  const quote = quoteQuery.data?.quotes.find((q) => q.symbol === active.symbol);
-  const quoteStatus = quoteQuery.data?.status ?? providerInfo(active.provider).status;
-  const quoteUp = quote ? quote.changePercent >= 0 : true;
 
   // Replay playback
   useEffect(() => {
@@ -593,16 +584,7 @@ export function ChartPageClient() {
       {/* ------------------------------------------------------------------ */}
       {/* Top tab bar (36px)                                                  */}
       {/* ------------------------------------------------------------------ */}
-      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line bg-[var(--chart-bar)] px-2">
-        <Link
-          href="/dashboard"
-          title="Vantick dashboard"
-          aria-label="Vantick dashboard"
-          className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-        >
-          <BrandMark size={20} />
-        </Link>
-
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line bg-[var(--chart-bar)] px-2">
         {/* Slot tabs — desktop / tablet */}
         <div className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden">
           {visibleSlots.map((slot, i) => {
@@ -616,13 +598,12 @@ export function ChartPageClient() {
                 title={`Chart ${i + 1}: ${instrumentLabel(slot.provider, slot.symbol)} · ${timeframeLabel(slot.timeframe)} · ${providerInfo(slot.provider).label}`}
                 onClick={() => useChart.getState().setActiveSlot(i)}
                 className={cls(
-                  "focus-ring flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-semibold transition-colors",
+                  "focus-ring flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 text-[13px] transition-colors",
                   isActive ? "bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]" : "text-muted hover:bg-[var(--chart-active)] hover:text-ink",
                 )}
               >
-                <InstrumentIcon provider={slot.provider} symbol={slot.symbol} size={16} />
-                <span className="max-w-[130px] truncate">{instrumentLabel(slot.provider, slot.symbol)}</span>
-                <span className={cls("font-medium", isActive ? "text-muted" : "text-faint")}>{timeframeLabel(slot.timeframe)}</span>
+                <span className={cls("max-w-[130px] truncate", isActive ? "font-semibold" : "font-medium")}>{instrumentLabel(slot.provider, slot.symbol)}</span>
+                <span className={cls("font-medium", isActive ? "text-ink/60" : "text-faint")}>{timeframeLabel(slot.timeframe)}</span>
               </button>
             );
           })}
@@ -670,7 +651,7 @@ export function ChartPageClient() {
       {/* ------------------------------------------------------------------ */}
       {/* Main toolbar (46px desktop; wraps at tablet; hidden on mobile)      */}
       {/* ------------------------------------------------------------------ */}
-      <div className="hidden min-h-[46px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line bg-surface px-3 py-1.5 min-[1360px]:flex-nowrap md:flex">
+      <div className="hidden h-[46px] shrink-0 items-center gap-2 border-b border-line bg-surface px-3 md:flex">
         {/* Symbol picker */}
         <button
           type="button"
@@ -699,36 +680,39 @@ export function ChartPageClient() {
         <button
           type="button"
           title={replayOn ? "Exit bar replay mode" : "Bar-by-bar replay on loaded history"}
+          aria-label={replayOn ? "Exit bar replay" : "Bar replay"}
           aria-pressed={replayOn}
           onClick={() => (replayOn ? exitReplay() : startReplay())}
           className={cls(TEXT_BTN, replayOn && "bg-accent/10 text-accent hover:bg-accent/15 hover:text-accent")}
         >
           <History size={15} />
-          <span>Bar replay</span>
+          <span className="hidden xl:inline">Bar replay</span>
         </button>
 
         {/* Indicators */}
         <button
           type="button"
           title={`Indicators & parameters (${indicators.filter((i) => i.visible).length} visible on this chart)`}
+          aria-label="Indicators"
           onClick={() => openModal("indicators")}
           className={TEXT_BTN}
         >
           <SlidersHorizontal size={15} />
-          <span>Indicators</span>
+          <span className="hidden xl:inline">Indicators</span>
         </button>
 
         {/* Save layout */}
         <button
           type="button"
           title={`Save or restore layouts (${savedLayouts.length} saved)`}
+          aria-label="Save layout"
           onClick={() => openModal("layouts")}
           className="focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-line bg-surface px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-surface-2"
         >
           <Save size={15} className="text-muted" />
-          <span>Save layout</span>
+          <span className="hidden xl:inline">Save layout</span>
           {savedLayouts.length > 0 ? (
-            <span className="rounded-full bg-surface-2 px-1.5 text-[10px] font-semibold leading-4 text-muted">{savedLayouts.length}</span>
+            <span className="hidden rounded-full bg-surface-2 px-1.5 text-[10px] font-semibold leading-4 text-muted xl:inline">{savedLayouts.length}</span>
           ) : null}
         </button>
 
@@ -790,7 +774,7 @@ export function ChartPageClient() {
               </Link>
               <Link
                 href="/signup"
-                className="focus-ring inline-flex h-8 items-center whitespace-nowrap rounded-[7px] bg-ink px-3.5 text-[12.5px] font-semibold text-surface transition-opacity hover:opacity-90"
+                className="focus-ring inline-flex h-9 items-center whitespace-nowrap rounded-[10px] bg-ink px-4 text-[13px] font-semibold text-surface transition-opacity hover:opacity-90"
               >
                 Create free account
               </Link>
@@ -811,21 +795,23 @@ export function ChartPageClient() {
 
         {/* Inline timeframes + All timeframes */}
         <div className="flex shrink-0 items-center gap-0.5">
-          {INLINE_TIMEFRAMES.map((tf) => (
-            <button
-              key={tf}
-              type="button"
-              role="tab"
-              aria-selected={active.timeframe === tf}
-              onClick={() => setSlotTimeframe(tf)}
-              className={cls(
-                "focus-ring h-[34px] min-w-[33px] cursor-pointer rounded-[8px] px-1.5 text-[12.5px] font-semibold transition-colors",
-                active.timeframe === tf ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-              )}
-            >
-              {timeframeLabel(tf)}
-            </button>
-          ))}
+          <div className="hidden items-center gap-0.5 lg:flex">
+            {INLINE_TIMEFRAMES.map((tf) => (
+              <button
+                key={tf}
+                type="button"
+                role="tab"
+                aria-selected={active.timeframe === tf}
+                onClick={() => setSlotTimeframe(tf)}
+                className={cls(
+                  "focus-ring h-[34px] min-w-[33px] cursor-pointer rounded-[8px] px-1.5 text-[12.5px] font-semibold transition-colors",
+                  active.timeframe === tf ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                )}
+              >
+                {timeframeLabel(tf)}
+              </button>
+            ))}
+          </div>
           <div ref={tfMenuRef} className="relative">
             <button
               type="button"
@@ -835,10 +821,11 @@ export function ChartPageClient() {
               aria-expanded={toolbarMenu === "timeframes"}
               onClick={() => setToolbarMenu((m) => (m === "timeframes" ? null : "timeframes"))}
               className={cls(
-                "focus-ring flex h-[34px] w-8 cursor-pointer items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-surface-2 hover:text-ink",
+                "focus-ring flex h-[34px] cursor-pointer items-center justify-center gap-1 rounded-[8px] px-2 text-muted transition-colors hover:bg-surface-2 hover:text-ink lg:w-8 lg:px-0",
                 toolbarMenu === "timeframes" && "bg-[var(--chart-active)] text-ink",
               )}
             >
+              <span className="text-[12.5px] font-semibold text-ink lg:hidden">{timeframeLabel(active.timeframe)}</span>
               <ChevronDown size={15} />
             </button>
             {toolbarMenu === "timeframes" ? (
@@ -869,105 +856,8 @@ export function ChartPageClient() {
         {/* Flexible spacer */}
         <div className="min-w-0 flex-1" />
 
-        {/* Quote ticker (only when the single-row toolbar has room) */}
-        <div className="hidden w-[108px] shrink-0 flex-col justify-center min-[1420px]:flex" title={providerInfo(active.provider).note}>
-          {quote ? (
-            <>
-              <div className="flex items-baseline gap-1.5 leading-none">
-                <span className="tabular truncate text-[13px] font-semibold text-ink">{fmtPrice(quote.price)}</span>
-                <span className={cls("tabular text-[11px] font-semibold", quoteUp ? "text-up" : "text-down")}>{fmtPct(quote.changePercent)}</span>
-              </div>
-              <div className="mt-1 flex items-center gap-1 text-[10px] leading-none text-faint">
-                <span
-                  className={cls(
-                    "inline-block h-1.5 w-1.5 rounded-full",
-                    quoteStatus === "live" ? "bg-up animate-dot" : quoteStatus === "delayed" ? "bg-warn" : "bg-purple",
-                  )}
-                />
-                <span className="truncate">
-                  {statusLabel(quoteStatus)}
-                  {quote.volume !== undefined ? ` · Vol ${fmtCompact(quote.volume, compactNumbers)}` : ""}
-                </span>
-              </div>
-            </>
-          ) : (
-            <span className="truncate text-[11px] text-faint">{quoteQuery.isError ? "Quote unavailable" : "Loading quote…"}</span>
-          )}
-        </div>
-
         {/* Utility icon cluster */}
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <div ref={layoutMenuRef} className="relative">
-            <button
-              type="button"
-              title="Chart layout"
-              aria-label="Chart layout"
-              aria-haspopup="menu"
-              aria-expanded={toolbarMenu === "layout"}
-              onClick={() => setToolbarMenu((m) => (m === "layout" ? null : "layout"))}
-              className={cls(ICON_BTN, toolbarMenu === "layout" && "bg-surface-2 text-ink")}
-            >
-              <Columns3 size={17} />
-            </button>
-            {toolbarMenu === "layout" ? (
-              <div role="menu" className={cls(POP_MENU, "right-0 top-full mt-1.5 w-[246px]")}>
-                <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Chart layout</p>
-                {([1, 2, 3, 4] as LayoutCount[]).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={layout === n}
-                    onClick={() => {
-                      useChart.getState().setLayout(n);
-                      setToolbarMenu(null);
-                    }}
-                    className={cls(
-                      "flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-[13px] transition-colors",
-                      layout === n ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                    )}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <LayoutGlyph n={n} />
-                      {n === 1 ? "Single chart" : `${n} charts`}
-                    </span>
-                    {layout === n ? <Check size={13} className="text-accent" /> : null}
-                  </button>
-                ))}
-                <div className="my-1 h-px bg-line" />
-                {savedLayouts.length > 0 ? (
-                  <>
-                    <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Saved layouts</p>
-                    {savedLayouts.slice(0, 4).map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        onClick={() => {
-                          useChart.getState().restoreLayout(l.id);
-                          toast("Layout restored", { kind: "success", message: `“${l.name}” is now active.` });
-                          setToolbarMenu(null);
-                        }}
-                        className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-                      >
-                        <FolderOpen size={13} className="shrink-0 text-accent" />
-                        <span className="truncate">{l.name}</span>
-                      </button>
-                    ))}
-                    <div className="my-1 h-px bg-line" />
-                  </>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => openModal("layouts")}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-2"
-                >
-                  <Save size={13} className="text-muted" />
-                  {savedLayouts.length > 0 ? "Manage saved layouts…" : "Save current layout…"}
-                </button>
-              </div>
-            ) : null}
-          </div>
-
+        <div className="flex shrink-0 items-center gap-0.5">
           <div ref={typeMenuRef} className="relative">
             <button
               type="button"
@@ -1068,8 +958,15 @@ export function ChartPageClient() {
       {/* ------------------------------------------------------------------ */}
       <div className="flex min-h-0 flex-1">
         {/* Left drawing rail (48px) */}
-        <div className="hidden w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line bg-surface py-1.5 [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
-          {(() => {
+        {railOpen ? (
+          <div className="hidden w-12 shrink-0 flex-col border-r border-line bg-surface md:flex">
+            <div
+              className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              role="toolbar"
+              aria-label="Drawing tools"
+              aria-orientation="vertical"
+            >
+              {(() => {
             const disabledForReplay = (tool: DrawingTool) => replayOn && tool !== "cursor";
             const renderTool = (tool: DrawingTool) => {
               const Icon = TOOL_ICONS[tool];
@@ -1162,7 +1059,30 @@ export function ChartPageClient() {
               </>
             );
           })()}
-        </div>
+            </div>
+            <button
+              type="button"
+              title="Hide drawing tools"
+              aria-label="Hide drawing tools"
+              onClick={() => setRailOpen(false)}
+              className="focus-ring mx-auto flex h-8 w-9 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              <ChevronLeft size={14} />
+            </button>
+          </div>
+        ) : (
+          <div className="hidden w-7 shrink-0 flex-col items-center justify-end border-r border-line bg-surface pb-1.5 md:flex">
+            <button
+              type="button"
+              title="Show drawing tools"
+              aria-label="Show drawing tools"
+              onClick={() => setRailOpen(true)}
+              className="focus-ring flex h-8 w-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        )}
 
         {/* Chart column */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1874,6 +1794,26 @@ function LayoutsModal({ open, onClose }: { open: boolean; onClose: () => void })
       size="lg"
     >
       <div className="space-y-5">
+        <div>
+          <p className="mb-2 text-xs font-semibold text-ink">Chart layout</p>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="group" aria-label="Chart layout">
+            {([1, 2, 3, 4] as LayoutCount[]).map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={layout === n}
+                onClick={() => useChart.getState().setLayout(n)}
+                className={cls(
+                  "focus-ring flex h-9 items-center justify-center gap-2 rounded-[8px] border text-[12.5px] font-medium transition-colors",
+                  layout === n ? "border-accent/40 bg-accent/10 text-accent" : "border-line bg-surface text-muted hover:bg-surface-2 hover:text-ink",
+                )}
+              >
+                <LayoutGlyph n={n} />
+                {n === 1 ? "Single" : `${n} charts`}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="rounded-[10px] border border-line bg-surface-2/60 p-3">
           <p className="text-xs font-semibold text-ink">Save current workspace</p>
           <p className="mt-1 text-[11px] leading-relaxed text-muted">

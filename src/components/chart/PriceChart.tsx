@@ -20,11 +20,13 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
+import Link from "next/link";
 import { Minus, Plus, RotateCcw } from "lucide-react";
+import { BrandMark } from "@/components/brand";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
 import { registerChartSnapshot } from "@/lib/client/chart-registry";
-import { fmtPrice, fmtPct } from "@/lib/format";
+import { fmtPrice } from "@/lib/format";
 import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
 import { computeIndicatorReadouts } from "@/lib/indicator-readouts";
 import { computeVolumeProfile, selectProfileCandles, type VolumeProfileResult } from "@/lib/volume-profile";
@@ -1091,8 +1093,6 @@ export function PriceChart({
 
   const selected = selectedDrawingId ? drawings.find((d) => d.id === selectedDrawingId) ?? null : null;
   const legendCandle = hoverIndex !== null ? candles[hoverIndex] ?? null : candles[candles.length - 1] ?? null;
-  const legendPrev = hoverIndex !== null ? candles[hoverIndex - 1] ?? null : candles[candles.length - 2] ?? null;
-  const legendChange = legendCandle && legendPrev && legendPrev.close !== 0 ? ((legendCandle.close - legendPrev.close) / legendPrev.close) * 100 : null;
   const readouts = useMemo(() => computeIndicatorReadouts(indicators, candles), [indicators, candles]);
 
   let profile: VolumeProfileResult | null = null;
@@ -1170,21 +1170,22 @@ export function PriceChart({
     >
       <div ref={containerRef} className="absolute inset-0" data-chart-canvas={paneIndex} />
 
-      {/* Watermark */}
+      {/* Brand watermark — matches the reference's bottom-left lockup and links back to the workspace */}
       {appearance.watermark ? (
-        <div className="pointer-events-none absolute inset-0 z-[4] flex flex-col items-center justify-center gap-1">
-          <span className="text-3xl font-bold tracking-tight sm:text-4xl" style={{ color: pal.watermark }}>
-            {display}
-          </span>
-          <span className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: pal.watermark }}>
-            {timeframeLabel(slot.timeframe)} · {providerMeta.label}
-          </span>
-        </div>
+        <Link
+          href="/dashboard"
+          aria-label="Vantick dashboard"
+          title="Back to Vantick workspace"
+          className="absolute bottom-[26px] left-3 z-10 flex select-none items-center gap-1.5 opacity-60 transition-opacity hover:opacity-95"
+        >
+          <BrandMark size={17} />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Vantick</span>
+        </Link>
       ) : null}
 
       {/* Legend — SLK-style compact overlay: SYMBOL · TF · SOURCE  Live  O H L C */}
       <div className="pointer-events-none absolute left-2.5 top-2 z-10 flex max-w-[calc(100%-84px)] flex-col gap-0.5">
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-4">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-4">
           <InstrumentIcon provider={slot.provider} symbol={slot.symbol} display={display} size={18} />
           <span className="font-semibold text-ink">{display}</span>
           <span className="text-faint">·</span>
@@ -1209,28 +1210,26 @@ export function PriceChart({
               Replay
             </span>
           ) : null}
-        </div>
-        {legendCandle ? (
-          <div className="tabular flex flex-wrap items-center gap-x-2 gap-y-0 text-[11px] leading-4">
-            {(
-              [
-                ["O", legendCandle.open],
-                ["H", legendCandle.high],
-                ["L", legendCandle.low],
-                ["C", legendCandle.close],
-              ] as const
-            ).map(([label, value]) => (
-              <span key={label} className="text-muted">
-                {label}{" "}
-                <span className="font-medium" style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>
-                  {fmtPrice(value)}
+          {legendCandle ? (
+            <span className="tabular inline-flex flex-wrap items-center gap-x-1.5 text-[11.5px] leading-4">
+              {(
+                [
+                  ["O", legendCandle.open],
+                  ["H", legendCandle.high],
+                  ["L", legendCandle.low],
+                  ["C", legendCandle.close],
+                ] as const
+              ).map(([label, value]) => (
+                <span key={label} className="text-muted">
+                  {label}{" "}
+                  <span className="font-medium" style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>
+                    {fmtPrice(value)}
+                  </span>
                 </span>
-              </span>
-            ))}
-            {legendChange !== null ? <span style={{ color: legendChange >= 0 ? pal.up : pal.down }}>{fmtPct(legendChange)}</span> : null}
-            <span className="hidden text-muted sm:inline">{timeAxisLabel(legendCandle.time, intraday)}</span>
-          </div>
-        ) : null}
+              ))}
+            </span>
+          ) : null}
+        </div>
         {readouts.length > 0 ? (
           <div className="tabular flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-4">
             {readouts.flatMap((r) =>
@@ -1405,7 +1404,10 @@ export function PriceChart({
       {/* Navigation controls — zoom in / out / reset bottom-left, Auto bottom-right (SLK placement) */}
       {candles.length > 0 && !loading && !error ? (
         <>
-          <div className="absolute bottom-[30px] left-2.5 z-30 flex overflow-hidden rounded-[4px] border border-line bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
+          <div
+            className="absolute bottom-[30px] z-30 flex overflow-hidden rounded-[4px] border border-line bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.12)]"
+            style={{ right: `${Math.max(8, geom ? overlaySize.w - geom.W + 8 : 56)}px` }}
+          >
             <button
               type="button"
               title="Zoom in"
