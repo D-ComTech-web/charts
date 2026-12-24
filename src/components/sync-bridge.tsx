@@ -51,7 +51,7 @@ async function pushDomain(userId: string, domain: Domain) {
       return pushWatchlists(userId, useWatchlist.getState().lists);
     case "chart": {
       const c = useChart.getState();
-      return pushChart(userId, c.savedLayouts, c.drawings);
+      return pushChart(userId, c.savedLayouts, c.drawings, c.drawingUpdatedAt);
     }
     case "journal":
       return pushJournal(userId, useJournal.getState().trades);
@@ -88,11 +88,14 @@ function applyRemote(snap: CloudSnapshot) {
     cur.update(patch as Parameters<typeof cur.update>[0]);
   }
   if (snap.watchlists.length > 0) useWatchlist.getState().replaceLists(snap.watchlists);
-  if (snap.layouts.length > 0 || Object.keys(snap.drawings).length > 0) {
-    useChart.setState((state) => ({
-      savedLayouts: snap.layouts.length > 0 ? snap.layouts : state.savedLayouts,
-      drawings: Object.keys(snap.drawings).length > 0 ? { ...state.drawings, ...snap.drawings } : state.drawings,
-    }));
+  if (snap.layouts.length > 0) {
+    useChart.setState((state) => ({ savedLayouts: snap.layouts.length > 0 ? snap.layouts : state.savedLayouts }));
+  }
+  if (Object.keys(snap.drawings).length > 0) {
+    const remote = Object.fromEntries(
+      Object.entries(snap.drawings).map(([key, list]) => [key, { drawings: list, updatedAt: snap.drawingUpdatedAt[key] ?? 0 }]),
+    );
+    useChart.getState().mergeCloudDrawings(remote);
   }
   if (snap.trades.length > 0) useJournal.getState().replaceTrades(snap.trades);
   if (snap.scannerPresets.length > 0) useScannerPresets.getState().replacePresets(snap.scannerPresets);

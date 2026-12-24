@@ -11,8 +11,8 @@ export interface ChartPaneProps {
   paneIndex: number;
   isActive: boolean;
   onActivate: () => void;
-  selectedDrawingId: string | null;
-  onSelectDrawing: (id: string | null) => void;
+  selectedDrawingIds: string[];
+  onSelectDrawings: (ids: string[]) => void;
   replayIndex?: number;
   activeRing?: boolean;
 }
@@ -26,8 +26,8 @@ export function ChartPane({
   paneIndex,
   isActive,
   onActivate,
-  selectedDrawingId,
-  onSelectDrawing,
+  selectedDrawingIds,
+  onSelectDrawings,
   replayIndex = 0,
   activeRing = true,
 }: ChartPaneProps) {
@@ -47,10 +47,10 @@ export function ChartPane({
         paneIndex={paneIndex}
         isActive={isActive}
         onActivate={onActivate}
-        selectedDrawingId={isActive ? selectedDrawingId : null}
-        onSelectDrawing={(id) => {
-          onSelectDrawing(id);
-          if (id) onActivate();
+        selectedDrawingIds={isActive ? selectedDrawingIds : []}
+        onSelectDrawings={(ids) => {
+          onSelectDrawings(ids);
+          if (ids.length > 0) onActivate();
         }}
         replay={replaying}
         loading={loading}

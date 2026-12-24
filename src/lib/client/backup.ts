@@ -218,6 +218,8 @@ export function applyBackup(backup: VantickBackup): void {
   if (backup.aiConversations.length > 0) useAi.getState().replaceConversations(backup.aiConversations);
 
   const c = backup.chart;
+  const now = Date.now();
+  const drawingUpdatedAt = Object.fromEntries(Object.keys(c.drawings).map((key) => [key, now]));
   useChart.setState({
     layout: c.layout,
     slots: c.slots.length > 0 ? c.slots : [{ provider: "binance", symbol: "BTCUSDT", timeframe: "1h" }],
@@ -226,10 +228,11 @@ export function applyBackup(backup: VantickBackup): void {
     appearance: { ...DEFAULT_APPEARANCE, ...c.appearance },
     smc: { ...DEFAULT_SMC, ...c.smc },
     drawings: c.drawings,
+    drawingUpdatedAt,
     savedLayouts: c.savedLayouts,
     past: [],
     future: [],
-    activeTool: "cursor",
+    activeTool: "pointer",
   });
 }
 

@@ -4,18 +4,22 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
   BellPlus,
   BellRing,
   Brain,
   Check,
   ChevronDown,
+  Copy,
   Eye,
   EyeOff,
   Layers,
   Lock,
   LockOpen,
   Plus,
+  Save,
   Send,
   SlidersHorizontal,
   Sparkles,
@@ -41,30 +45,27 @@ import { analyzeStructure } from "@/lib/structure";
 import { providerInfo, timeframeLabel, type Candle, type ProviderId } from "@/lib/types";
 import { useAi } from "@/store/ai";
 import { useAlerts } from "@/store/alerts";
-import { DRAWING_TOOLS, drawingContextKey, drawingToolMeta, useChart, type ChartSlot, type Drawing, type DrawingKind } from "@/store/chart";
+import {
+  DRAWING_FONT_SIZES,
+  DRAWING_LINE_STYLES,
+  DRAWING_TOOLS,
+  DRAWING_WIDTHS,
+  drawingContextKey,
+  drawingToolMeta,
+  supportsFill,
+  supportsLineStyle,
+  supportsText,
+  useChart,
+  type ChartSlot,
+  type Drawing,
+  type DrawingStyle,
+} from "@/store/chart";
 import { usePreferences } from "@/store/preferences";
 import { useWatchlist } from "@/store/watchlist";
 
 export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "alerts" | "ai";
 
 const EMPTY: Drawing[] = [];
-
-const KIND_ICON: Record<DrawingKind, string> = {
-  trend: "／",
-  ray: "↗",
-  extended: "↔",
-  horizontal: "─",
-  vertical: "│",
-  channel: "▱",
-  rect: "▭",
-  fib: "ƒ",
-  fibExt: "ƒ⁺",
-  text: "T",
-  arrow: "→",
-  long: "▲",
-  short: "▼",
-  measure: "⇕",
-};
 
 // ---------------------------------------------------------------------------
 // Indicator manager (used in the side panel and the toolbar modal)
@@ -431,144 +432,448 @@ function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelec
 // Objects / drawings panel
 // ---------------------------------------------------------------------------
 
-function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey: string; selectedDrawingId: string | null; onSelectDrawing: (id: string | null) => void }) {
+function ObjectsPanel({ slotKey, selectedIds, onSelectDrawings }: { slotKey: string; selectedIds: string[]; onSelectDrawings: (ids: string[]) => void }) {
   const stored = useChart((s) => s.drawings[slotKey]);
   const drawings = stored ?? EMPTY;
-  const selected = selectedDrawingId ? drawings.find((d) => d.id === selectedDrawingId) ?? null : null;
+  const templates = useChart((s) => s.drawingTemplates);
+  const toolDefaults = useChart((s) => s.toolDefaults);
+  const favoriteTools = useChart((s) => s.favoriteTools);
+  const [templateName, setTemplateName] = useState("");
 
-  const patch = (id: string, p: Partial<Drawing>, history = true) => useChart.getState().updateDrawing(slotKey, id, p, history);
+  const selectedSet = new Set(selectedIds);
+  const selectedList = drawings.filter((d) => selectedSet.has(d.id));
+  const selected = selectedList.length === 1 ? selectedList[0]! : null;
+  const base = selected ?? selectedList[0] ?? null;
   const selectedMeta = selected ? drawingToolMeta(selected.kind) : null;
+  const ids = selectedList.map((d) => d.id);
+  const anyText = selectedList.some((d) => supportsText(d.kind) || d.kind === "horizontal");
+  const anyFill = selectedList.some((d) => supportsFill(d.kind));
+  const anyLineStyle = selectedList.some((d) => supportsLineStyle(d.kind));
+  const anyRr = selectedList.some((d) => d.kind === "long" || d.kind === "short" || d.kind === "riskReward");
+  const anyArrow = selectedList.some((d) => d.kind === "arrowMarker");
+  const allLocked = drawings.length > 0 && drawings.every((d) => Boolean(d.locked));
+  const allHidden = drawings.length > 0 && drawings.every((d) => Boolean(d.hidden));
+  const selectedAllLocked = selectedList.length > 0 && selectedList.every((d) => Boolean(d.locked));
+  const selectedAllHidden = selectedList.length > 0 && selectedList.every((d) => Boolean(d.hidden));
+
+  const patch = (targets: string[], p: Partial<Drawing>, history = true) => useChart.getState().updateDrawings(slotKey, targets, p, history);
+  const patchOne = (id: string, p: Partial<Drawing>, history = true) => useChart.getState().updateDrawing(slotKey, id, p, history);
+  const snapshot = () => useChart.getState().snapshotDrawings();
+
+  const colorValue = /^#[0-9a-fA-F]{6}$/.test(base?.color ?? "") ? base!.color : "#2962ff";
+  const textColorValue = /^#[0-9a-fA-F]{6}$/.test(base?.textColor ?? "") ? base!.textColor! : colorValue;
+  const lineStyle = base?.lineStyle ?? "solid";
+  const fillPct = Math.round((base?.fillOpacity ?? 0.14) * 100);
+  const fontSize = base?.fontSize ?? 12;
+  const singleKind = selected?.kind ?? null;
+  const visibleTemplates = templates.filter((t) => !t.kind || !singleKind || t.kind === singleKind);
+  const currentStyle: DrawingStyle | null = base
+    ? {
+        color: base.color,
+        width: base.width,
+        lineStyle: base.lineStyle,
+        fillOpacity: base.fillOpacity,
+        fontSize: base.fontSize,
+        textColor: base.textColor,
+      }
+    : null;
+
+  function toggleSelect(id: string, additive: boolean) {
+    if (additive) onSelectDrawings(selectedSet.has(id) ? selectedIds.filter((x) => x !== id) : [...selectedIds, id]);
+    else onSelectDrawings(selectedSet.has(id) ? [] : [id]);
+  }
 
   return (
     <div className="space-y-3">
-      {selected ? (
+      {selectedList.length > 0 && base ? (
         <div className="rounded-[10px] border border-accent/30 bg-accent/[0.04] p-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-ink">Selected · {selectedMeta?.label ?? selected.kind}</p>
-            <button type="button" onClick={() => onSelectDrawing(null)} className="rounded-md p-1 text-faint hover:bg-surface-2 hover:text-ink" aria-label="Deselect drawing">
-              <X size={13} />
-            </button>
+            <p className="truncate text-xs font-semibold text-ink">
+              {selected ? `Selected · ${selectedMeta?.label ?? selected.kind}` : `${selectedList.length} drawings selected`}
+            </p>
+            <div className="flex items-center gap-0.5">
+              {selected ? (
+                <button
+                  type="button"
+                  onClick={() => useChart.getState().toggleFavoriteTool(selected.kind)}
+                  aria-label={favoriteTools.includes(selected.kind) ? "Remove tool from favourites" : "Add tool to favourites"}
+                  aria-pressed={favoriteTools.includes(selected.kind)}
+                  title={favoriteTools.includes(selected.kind) ? "Remove tool from favourites" : "Pin this tool to the toolbar"}
+                  className={cls("rounded-md p-1 transition hover:bg-surface-2", favoriteTools.includes(selected.kind) ? "text-warn" : "text-faint hover:text-ink")}
+                >
+                  <Star size={13} fill={favoriteTools.includes(selected.kind) ? "currentColor" : "none"} />
+                </button>
+              ) : null}
+              <button type="button" onClick={() => onSelectDrawings([])} className="rounded-md p-1 text-faint hover:bg-surface-2 hover:text-ink" aria-label="Deselect drawing">
+                <X size={13} />
+              </button>
+            </div>
           </div>
           <div className="mt-3 space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <Field label="Colour">
                 <input
                   type="color"
-                  value={/^#[0-9a-fA-F]{6}$/.test(selected.color) ? selected.color : "#2962ff"}
-                  onChange={(e) => patch(selected.id, { color: e.target.value })}
+                  value={colorValue}
+                  onPointerDown={snapshot}
+                  onChange={(e) => patch(ids, { color: e.target.value }, false)}
                   className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
                   aria-label="Drawing colour"
                 />
               </Field>
               <Field label="Line width">
-                <Select value={String(selected.width)} onChange={(e) => patch(selected.id, { width: Number(e.target.value) })} className="h-8 text-xs">
-                  <option value="1">Thin (1)</option>
-                  <option value="1.4">Regular (1.4)</option>
-                  <option value="1.8">Medium (1.8)</option>
-                  <option value="2.5">Bold (2.5)</option>
-                  <option value="3.5">Heavy (3.5)</option>
+                <Select value={String(base.width)} onChange={(e) => patch(ids, { width: Number(e.target.value) })} className="h-8 text-xs" aria-label="Line width">
+                  {DRAWING_WIDTHS.map((w) => (
+                    <option key={w.value} value={String(w.value)}>
+                      {w.label}
+                    </option>
+                  ))}
                 </Select>
               </Field>
             </div>
-            {selected.kind === "text" || selected.kind === "horizontal" || selected.kind === "rect" ? (
-              <Field label={selected.kind === "text" ? "Text" : "Label (optional)"}>
+            <div className="grid grid-cols-2 gap-2">
+              {anyLineStyle ? (
+                <Field label="Line style">
+                  <Select value={lineStyle} onChange={(e) => patch(ids, { lineStyle: e.target.value as Drawing["lineStyle"] })} className="h-8 text-xs" aria-label="Line style">
+                    {DRAWING_LINE_STYLES.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : <div />}
+              {anyFill ? (
+                <Field label={`Fill opacity · ${fillPct}%`}>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={fillPct}
+                    aria-label="Fill opacity"
+                    onPointerDown={snapshot}
+                    onChange={(e) => patch(ids, { fillOpacity: Number(e.target.value) / 100 }, false)}
+                    className="h-8 w-full cursor-pointer accent-[var(--c-accent)]"
+                  />
+                </Field>
+              ) : null}
+            </div>
+            {anyText ? (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Text colour">
+                  <input
+                    type="color"
+                    value={textColorValue}
+                    onPointerDown={snapshot}
+                    onChange={(e) => patch(ids, { textColor: e.target.value }, false)}
+                    className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
+                    aria-label="Drawing text colour"
+                  />
+                </Field>
+                <Field label="Font size">
+                  <Select value={String(fontSize)} onChange={(e) => patch(ids, { fontSize: Number(e.target.value) })} className="h-8 text-xs" aria-label="Font size">
+                    {DRAWING_FONT_SIZES.map((f) => (
+                      <option key={f.value} value={String(f.value)}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+            ) : null}
+            {selected && (supportsText(selected.kind) || selected.kind === "horizontal") ? (
+              <Field label={selected.kind === "text" ? "Text" : selected.kind === "note" ? "Note" : "Text (optional)"}>
                 <Input
                   value={selected.text ?? ""}
-                  maxLength={120}
-                  placeholder={selected.kind === "text" ? "Note text" : "e.g. Weekly open"}
-                  onChange={(e) => patch(selected.id, { text: e.target.value })}
+                  maxLength={160}
+                  placeholder={selected.kind === "horizontal" ? "e.g. Weekly open" : "Type text…"}
+                  onFocus={snapshot}
+                  onChange={(e) => patchOne(selected.id, { text: e.target.value }, false)}
                   className="h-8 text-xs"
                 />
               </Field>
             ) : null}
-            {selected.kind === "long" || selected.kind === "short" ? (
+            {anyRr ? (
               <Field label="Risk : reward multiple" hint="The profit zone and target are positioned at entry ± (R:R × risk).">
                 <Input
                   type="number"
                   min={0.1}
                   max={20}
                   step={0.1}
-                  value={selected.extra?.rr ?? 2}
+                  value={base.extra?.rr ?? 2}
                   onChange={(e) => {
                     const v = Number(e.target.value);
                     if (!Number.isFinite(v)) return;
-                    patch(selected.id, { extra: { ...selected.extra, rr: Math.min(20, Math.max(0.1, v)) } });
+                    patch(ids, { extra: { ...base.extra, rr: Math.min(20, Math.max(0.1, v)) } });
                   }}
                   className="h-8 text-xs"
                 />
               </Field>
             ) : null}
+            {anyArrow ? (
+              <Field label="Arrow direction">
+                <Select
+                  value={base.extra?.arrowDir ?? "down"}
+                  onChange={(e) => patch(ids, { extra: { ...base.extra, arrowDir: e.target.value === "up" ? "up" : "down" } })}
+                  className="h-8 text-xs"
+                  aria-label="Arrow direction"
+                >
+                  <option value="down">Points down at the level</option>
+                  <option value="up">Points up at the level</option>
+                </Select>
+              </Field>
+            ) : null}
+            {selected && ids.length === 1 ? (
+              <div className="grid grid-cols-2 gap-2">
+                <Toggle checked={Boolean(selected.locked)} onChange={(v) => patchOne(selected.id, { locked: v })} label={<span className="text-xs">Lock</span>} />
+                <Toggle checked={Boolean(selected.hidden)} onChange={(v) => patchOne(selected.id, { hidden: v })} label={<span className="text-xs">Hide</span>} />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" size="sm" icon={selectedAllHidden ? <Eye size={13} /> : <EyeOff size={13} />} onClick={() => patch(ids, { hidden: !selectedAllHidden })}>
+                  {selectedAllHidden ? "Show" : "Hide"}
+                </Button>
+                <Button variant="outline" size="sm" icon={selectedAllLocked ? <LockOpen size={13} /> : <Lock size={13} />} onClick={() => patch(ids, { locked: !selectedAllLocked })}>
+                  {selectedAllLocked ? "Unlock" : "Lock"}
+                </Button>
+              </div>
+            )}
+            {selected && ids.length === 1 ? (
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={<ArrowDown size={13} />}
+                  disabled={drawings.findIndex((d) => d.id === selected.id) <= 0}
+                  onClick={() => useChart.getState().reorderDrawing(slotKey, selected.id, "backward")}
+                >
+                  Send back
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={<ArrowUp size={13} />}
+                  disabled={drawings.findIndex((d) => d.id === selected.id) >= drawings.length - 1}
+                  onClick={() => useChart.getState().reorderDrawing(slotKey, selected.id, "forward")}
+                >
+                  Bring front
+                </Button>
+              </div>
+            ) : null}
             <div className="grid grid-cols-2 gap-2">
-              <Toggle checked={Boolean(selected.locked)} onChange={(v) => patch(selected.id, { locked: v })} label={<span className="text-xs">Lock</span>} />
-              <Toggle checked={Boolean(selected.hidden)} onChange={(v) => patch(selected.id, { hidden: v })} label={<span className="text-xs">Hide</span>} />
+              <Button
+                variant="outline"
+                size="sm"
+                icon={<Copy size={13} />}
+                onClick={() => {
+                  const copies = useChart.getState().duplicateDrawings(slotKey, ids);
+                  if (copies.length > 0) onSelectDrawings(copies);
+                }}
+              >
+                Duplicate
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                icon={<Trash2 size={13} />}
+                onClick={() => {
+                  useChart.getState().removeDrawings(slotKey, ids);
+                  onSelectDrawings([]);
+                }}
+              >
+                Delete
+              </Button>
             </div>
-            <Button
-              variant="danger"
-              size="sm"
-              className="w-full"
-              icon={<Trash2 size={13} />}
-              onClick={() => {
-                useChart.getState().removeDrawing(slotKey, selected.id);
-                onSelectDrawing(null);
-              }}
-            >
-              Delete drawing
-            </Button>
+            {currentStyle ? (
+              <div className="space-y-1.5 border-t border-line pt-2.5">
+                <p className="text-[11px] font-semibold text-ink">Tool defaults</p>
+                <p className="text-[10.5px] leading-relaxed text-faint">
+                  New {selected ? selectedMeta?.label.toLowerCase() : "drawings"} will start with this style, including colour, width, line style and opacity.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={<Star size={13} />}
+                    onClick={() => {
+                      if (!selected) {
+                        if (base) useChart.getState().setToolDefault(base.kind, currentStyle);
+                      } else {
+                        useChart.getState().setToolDefault(selected.kind, currentStyle);
+                      }
+                      toast("Default style saved", { kind: "success", message: "New drawings of this tool will use these settings." });
+                    }}
+                  >
+                    Set default
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      if (selected) useChart.getState().resetToolDefault(selected.kind);
+                      else if (base) useChart.getState().resetToolDefault(base.kind);
+                    }}
+                    disabled={!singleKind || !toolDefaults[singleKind]}
+                  >
+                    Reset default
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : (
         <p className="rounded-[10px] border border-dashed border-line px-3 py-2.5 text-[11px] leading-relaxed text-muted">
-          Pick a tool from the left rail and click the chart to draw. Click a drawing to select it — drag handles to reshape, or edit colour, text and R:R here. Backspace deletes a selected drawing.
+          Pick a tool from the left toolbar and click the chart to draw. Click a drawing to select it — drag anchors to reshape or drag the body to move it. Double-click text drawings to edit them inline. Backspace deletes selected drawings, Ctrl/⌘+D duplicates them.
         </p>
       )}
 
+      {/* Saved drawing templates */}
       <div>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-ink">Objects on this chart</p>
-          {drawings.length > 0 ? (
-            <button
-              type="button"
+        <p className="mb-1.5 text-xs font-semibold text-ink">Drawing templates</p>
+        {currentStyle ? (
+          <div className="mb-2 flex gap-1.5">
+            <Input
+              value={templateName}
+              maxLength={60}
+              placeholder="Template name"
+              aria-label="Template name"
+              onChange={(e) => setTemplateName(e.target.value)}
+              className="h-8 flex-1 text-xs"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              icon={<Save size={13} />}
               onClick={() => {
-                if (window.confirm(`Remove all ${drawings.length} drawings from this chart? You can undo with Ctrl+Z or the Undo button.`)) {
-                  useChart.getState().clearContextDrawings(slotKey);
-                  onSelectDrawing(null);
+                const id = useChart.getState().saveDrawingTemplate(templateName, singleKind ?? undefined, currentStyle);
+                if (id) {
+                  setTemplateName("");
+                  toast("Template saved", { kind: "success", message: "Apply it to any drawing from this list." });
                 }
               }}
-              className="text-[11px] font-medium text-muted transition hover:text-down"
             >
-              Clear all
-            </button>
+              Save
+            </Button>
+          </div>
+        ) : (
+          <p className="mb-2 text-[10.5px] leading-relaxed text-faint">Select a drawing to save its style as a reusable template.</p>
+        )}
+        {visibleTemplates.length === 0 ? (
+          <p className="text-[10.5px] text-faint">No templates yet.</p>
+        ) : (
+          <ul className="space-y-1">
+            {visibleTemplates.map((t) => (
+              <li key={t.id} className="flex items-center gap-1.5 rounded-lg border border-line px-2 py-1.5">
+                <span className="h-4 w-4 shrink-0 rounded-sm border border-line" style={{ background: t.style.color }} aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-ink">{t.name}</span>
+                  <span className="block truncate text-[10px] text-faint">{t.kind ? drawingToolMeta(t.kind).label : "Any drawing"}</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={ids.length === 0}
+                  onClick={() => useChart.getState().applyTemplate(slotKey, ids, t.id)}
+                  className="focus-ring rounded-md border border-line px-2 py-1 text-[11px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  Apply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => useChart.getState().deleteDrawingTemplate(t.id)}
+                  className="rounded-md p-1 text-faint transition hover:bg-down/10 hover:text-down"
+                  aria-label={`Delete template ${t.name}`}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Object tree */}
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-ink">Object tree · {drawings.length}</p>
+          {drawings.length > 0 ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => useChart.getState().setAllHidden(slotKey, !allHidden)}
+                className="rounded-md border border-line px-1.5 py-0.5 text-[10.5px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+                title={allHidden ? "Show all drawings" : "Hide all drawings"}
+              >
+                {allHidden ? "Show all" : "Hide all"}
+              </button>
+              <button
+                type="button"
+                onClick={() => useChart.getState().setAllLocked(slotKey, !allLocked)}
+                className="rounded-md border border-line px-1.5 py-0.5 text-[10.5px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+                title={allLocked ? "Unlock all drawings" : "Lock all drawings"}
+              >
+                {allLocked ? "Unlock all" : "Lock all"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`Remove all ${drawings.length} drawings from this chart? You can undo with Ctrl+Z or the Undo button.`)) {
+                    useChart.getState().clearContextDrawings(slotKey);
+                    onSelectDrawings([]);
+                  }
+                }}
+                className="text-[11px] font-medium text-muted transition hover:text-down"
+              >
+                Clear all
+              </button>
+            </div>
           ) : null}
         </div>
         {drawings.length === 0 ? (
-          <EmptyState icon={<Layers size={18} />} title="No drawings on this chart" description="Tools include trend lines, channels, Fibonacci, positions and measure." className="rounded-[10px] border border-dashed border-line py-6" />
+          <EmptyState
+            icon={<Layers size={18} />}
+            title="No drawings on this chart"
+            description="Use the grouped toolbar for trend lines, channels, Fibonacci, Gann, patterns, positions, shapes and annotations."
+            className="rounded-[10px] border border-dashed border-line py-6"
+          />
         ) : (
           <ul className="space-y-1">
-            {drawings.map((d) => {
+            {[...drawings].reverse().map((d) => {
               const meta = drawingToolMeta(d.kind);
-              const isSel = d.id === selectedDrawingId;
+              const isSel = selectedSet.has(d.id);
               return (
                 <li
                   key={d.id}
                   className={cls(
                     "flex items-center gap-1.5 rounded-lg border px-2 py-1.5 transition",
                     isSel ? "border-accent/40 bg-accent/10" : "border-transparent hover:border-line hover:bg-surface-2",
+                    d.hidden && "opacity-55",
                   )}
                 >
-                  <button type="button" onClick={() => onSelectDrawing(isSel ? null : d.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title={meta.hint}>
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-[11px] font-semibold" style={{ color: d.color }}>
-                      {KIND_ICON[d.kind]}
+                  <button
+                    type="button"
+                    onClick={(e) => toggleSelect(d.id, e.shiftKey)}
+                    aria-pressed={isSel}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    title={`${meta.hint}${d.locked ? " · Locked" : ""}`}
+                  >
+                    <span
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface font-mono text-[10px] font-bold"
+                      style={{ color: d.textColor || d.color }}
+                    >
+                      {meta.glyph}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate text-xs font-medium text-ink">{d.kind === "text" && d.text ? d.text : meta.label}</span>
+                      <span className="block truncate text-xs font-medium text-ink">{d.text?.trim() ? d.text : meta.label}</span>
                       <span className="block text-[10px] text-faint">
-                        {d.points[0] ? `${fmtPrice(d.points[0].price)} · ${fmtDateTime(d.points[0].time)}` : ""}
+                        {d.points[0] ? `${fmtPrice(d.points[0].price)} · ${fmtDateTime(d.points[0].time * 1000)}${d.points.length > 1 ? ` · ${d.points.length} pts` : ""}` : ""}
                       </span>
                     </span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => patch(d.id, { hidden: !d.hidden })}
+                    onClick={() => patchOne(d.id, { hidden: !d.hidden })}
                     className="rounded-md p-1 text-faint transition hover:bg-surface hover:text-ink"
                     title={d.hidden ? "Show" : "Hide"}
                     aria-label={d.hidden ? "Show drawing" : "Hide drawing"}
@@ -577,7 +882,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                   </button>
                   <button
                     type="button"
-                    onClick={() => patch(d.id, { locked: !d.locked })}
+                    onClick={() => patchOne(d.id, { locked: !d.locked })}
                     className={cls("rounded-md p-1 transition hover:bg-surface", d.locked ? "text-warn" : "text-faint hover:text-ink")}
                     title={d.locked ? "Unlock" : "Lock"}
                     aria-label={d.locked ? "Unlock drawing" : "Lock drawing"}
@@ -588,7 +893,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                     type="button"
                     onClick={() => {
                       useChart.getState().removeDrawing(slotKey, d.id);
-                      if (isSel) onSelectDrawing(null);
+                      if (isSel) onSelectDrawings(selectedIds.filter((id) => id !== d.id));
                     }}
                     className="rounded-md p-1 text-faint transition hover:bg-down/10 hover:text-down"
                     title="Delete"
@@ -1233,8 +1538,8 @@ const TAB_ICONS: Record<PanelTab, LucideIcon> = {
 export function ChartSidePanel({
   slot,
   candles,
-  selectedDrawingId,
-  onSelectDrawing,
+  selectedDrawingIds,
+  onSelectDrawings,
   tab,
   onTab,
   onClose,
@@ -1243,8 +1548,8 @@ export function ChartSidePanel({
 }: {
   slot: ChartSlot;
   candles: Candle[];
-  selectedDrawingId: string | null;
-  onSelectDrawing: (id: string | null) => void;
+  selectedDrawingIds: string[];
+  onSelectDrawings: (ids: string[]) => void;
   tab: PanelTab;
   onTab: (t: PanelTab) => void;
   onClose: () => void;
@@ -1255,7 +1560,7 @@ export function ChartSidePanel({
   const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "ai";
   let body: ReactNode;
   if (tab === "watchlist") body = <WatchlistPanel slot={slot} onSelectInstrument={onSelectInstrument} />;
-  else if (tab === "objects") body = <ObjectsPanel slotKey={slotKey} selectedDrawingId={selectedDrawingId} onSelectDrawing={onSelectDrawing} />;
+  else if (tab === "objects") body = <ObjectsPanel slotKey={slotKey} selectedIds={selectedDrawingIds} onSelectDrawings={onSelectDrawings} />;
   else if (tab === "indicators") body = <IndicatorManager />;
   else if (tab === "structure") body = <StructurePanel slot={slot} candles={candles} />;
   else if (tab === "alerts") body = <AlertsPanel slot={slot} candles={candles} />;

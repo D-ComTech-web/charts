@@ -159,6 +159,123 @@ describe("chart store — drawings", () => {
   });
 });
 
+describe("chart store — Phase 2 drawing management", () => {
+  const key = "binance:BTCUSDT:1h";
+  const p1 = { time: 1_700_000_000, price: 100 };
+  const p2 = { time: 1_700_003_600, price: 110 };
+
+  beforeEach(() => {
+    useChart.setState({
+      drawings: {},
+      drawingUpdatedAt: {},
+      past: [],
+      future: [],
+      activeTool: "pointer",
+      favoriteTools: ["trend", "horizontal"],
+      toolDefaults: {},
+      drawingTemplates: [],
+    });
+  });
+
+  it("tracks per-context timestamps for merge-safe sync", () => {
+    const s = useChart.getState();
+    const id = s.addDrawing(key, { kind: "trend", points: [p1, p2], color: "#fff", width: 1.5 });
+    const firstStamp = useChart.getState().drawingUpdatedAt[key];
+    expect(firstStamp).toBeGreaterThan(0);
+    useChart.getState().updateDrawing(key, id, { color: "#f00" });
+    expect(useChart.getState().drawingUpdatedAt[key]).toBeGreaterThanOrEqual(firstStamp!);
+    useChart.getState().undoDrawings();
+    expect(useChart.getState().drawingUpdatedAt[key]).toBeGreaterThanOrEqual(firstStamp!);
+  });
+
+  it("supports multi-select update, duplicate, delete and z-order", () => {
+    const s = useChart.getState();
+    const a = s.addDrawing(key, { kind: "horizontal", points: [p1], color: "#fff", width: 1 });
+    const b = s.addDrawing(key, { kind: "vertical", points: [p2], color: "#fff", width: 1 });
+    useChart.getState().updateDrawings(key, [a, b], { locked: true, width: 2.5 });
+    expect(useChart.getState().drawings[key]!.every((d) => d.locked && d.width === 2.5)).toBe(true);
+    const copies = useChart.getState().duplicateDrawings(key, [a, b]);
+    expect(copies).toHaveLength(2);
+    expect(new Set(copies).size).toBe(2);
+    expect(useChart.getState().drawings[key]).toHaveLength(4);
+    expect(useChart.getState().drawings[key]!.find((d) => d.id === copies[0])!.locked).toBe(false);
+    useChart.getState().removeDrawings(key, copies);
+    expect(useChart.getState().drawings[key]).toHaveLength(2);
+
+    useChart.getState().reorderDrawing(key, a, "forward");
+    expect(useChart.getState().drawings[key]!.map((d) => d.id)).toEqual([b, a]);
+    useChart.getState().reorderDrawing(key, a, "forward");
+    expect(useChart.getState().drawings[key]!.map((d) => d.id)).toEqual([b, a]);
+    useChart.getState().reorderDrawing(key, a, "backward");
+    expect(useChart.getState().drawings[key]!.map((d) => d.id)).toEqual([a, b]);
+  });
+
+  it("hides and locks all drawings on a chart with undo support", () => {
+    const s = useChart.getState();
+    s.addDrawing(key, { kind: "horizontal", points: [p1], color: "#fff", width: 1 });
+    s.addDrawing(key, { kind: "vertical", points: [p2], color: "#fff", width: 1 });
+    useChart.getState().setAllHidden(key, true);
+    expect(useChart.getState().drawings[key]!.every((d) => d.hidden)).toBe(true);
+    useChart.getState().setAllLocked(key, true);
+    expect(useChart.getState().drawings[key]!.every((d) => d.locked)).toBe(true);
+    const pastLen = useChart.getState().past.length;
+    useChart.getState().setAllLocked(key, true);
+    expect(useChart.getState().past.length).toBe(pastLen);
+    useChart.getState().undoDrawings();
+    expect(useChart.getState().drawings[key]!.every((d) => d.locked)).toBe(false);
+  });
+
+  it("manages favourite tools, per-tool defaults and templates", () => {
+    useChart.getState().toggleFavoriteTool("fib");
+    expect(useChart.getState().favoriteTools).toContain("fib");
+    useChart.getState().toggleFavoriteTool("fib");
+    expect(useChart.getState().favoriteTools).not.toContain("fib");
+
+    useChart.getState().setToolDefault("rect", { color: "#123456", lineStyle: "dashed", fillOpacity: 0.3 });
+    expect(useChart.getState().toolDefaults.rect).toEqual({ color: "#123456", lineStyle: "dashed", fillOpacity: 0.3 });
+    useChart.getState().resetToolDefault("rect");
+    expect(useChart.getState().toolDefaults.rect).toBeUndefined();
+
+    const id = useChart.getState().addDrawing(key, { kind: "rect", points: [p1, p2], color: "#fff", width: 1 });
+    const tpl = useChart.getState().saveDrawingTemplate("My zone", "rect", { color: "#00ff00", width: 2.5, lineStyle: "dotted", fillOpacity: 0.4, fontSize: 14, textColor: "#00ff00" });
+    expect(useChart.getState().drawingTemplates).toHaveLength(1);
+    useChart.getState().applyTemplate(key, [id], tpl);
+    const applied = useChart.getState().drawings[key]![0]!;
+    expect(applied).toMatchObject({ color: "#00ff00", width: 2.5, lineStyle: "dotted", fillOpacity: 0.4, fontSize: 14, textColor: "#00ff00" });
+    useChart.getState().undoDrawings();
+    expect(useChart.getState().drawings[key]![0]!.color).toBe("#fff");
+    useChart.getState().deleteDrawingTemplate(tpl);
+    expect(useChart.getState().drawingTemplates).toHaveLength(0);
+  });
+
+  it("merges cloud drawings by timestamp without clobbering newer local edits", () => {
+    const localId = useChart.getState().addDrawing(key, { kind: "horizontal", points: [p1], color: "#fff", width: 1 });
+    const otherKey = "yahoo:AAPL:1d";
+    const remoteNewer = { drawings: [{ id: "remote-1", kind: "trend" as const, points: [p1, p2], color: "#f00", width: 1, createdAt: "2026-01-01T00:00:00.000Z" }], updatedAt: Date.now() + 10_000 };
+    const remoteOlder = { drawings: [{ id: "remote-2", kind: "trend" as const, points: [p1, p2], color: "#0f0", width: 1, createdAt: "2026-01-01T00:00:00.000Z" }], updatedAt: 1 };
+    useChart.getState().mergeCloudDrawings({ [key]: remoteOlder, [otherKey]: remoteNewer });
+    expect(useChart.getState().drawings[key]!.map((d) => d.id)).toEqual([localId]);
+    expect(useChart.getState().drawings[otherKey]![0]!.id).toBe("remote-1");
+    expect(useChart.getState().drawingUpdatedAt[otherKey]).toBe(remoteNewer.updatedAt);
+  });
+
+  it("migrates legacy v3 state to v4 defaults", () => {
+    const migrate = useChart.persist.getOptions().migrate;
+    expect(migrate).toBeTruthy();
+    const legacy = {
+      activeTool: "cursor",
+      drawings: { [key]: [{ id: "old", kind: "channel", points: [p1, p2], color: "#fff", width: 1, createdAt: "2025-01-01T00:00:00.000Z" }] },
+      appearance: DEFAULT_APPEARANCE,
+    };
+    const migrated = migrate!(legacy, 3) as Partial<ReturnType<typeof useChart.getState>>;
+    expect(migrated.activeTool).toBe("pointer");
+    expect(migrated.favoriteTools?.length).toBeGreaterThan(0);
+    expect(migrated.toolDefaults).toEqual({});
+    expect(migrated.drawingTemplates).toEqual([]);
+    expect(migrated.drawingUpdatedAt?.[key]).toBeGreaterThan(0);
+  });
+});
+
 describe("chart store — saved layouts and persistence", () => {
   it("saves, restores and deletes layouts with the new appearance fields", () => {
     const s = useChart.getState();
@@ -183,15 +300,20 @@ describe("chart store — saved layouts and persistence", () => {
     expect(useChart.getState().savedLayouts).toHaveLength(0);
   });
 
-  it("persists v3 state without undo history", () => {
+  it("persists v4 state without undo history", () => {
     useChart.getState().setAutoScale(false);
     useChart.getState().setPaneStretch("p", [1, 0.5]);
+    useChart.getState().toggleFavoriteTool("fibTimeZones");
     const raw = localStorage.getItem("vantick.chart.v1");
     expect(raw).toBeTruthy();
     const parsed = JSON.parse(raw!) as { version: number; state: Record<string, unknown> };
-    expect(parsed.version).toBe(3);
+    expect(parsed.version).toBe(4);
     expect(parsed.state.autoScale).toBe(false);
     expect(parsed.state.paneStretch).toEqual({ p: [1, 0.5] });
+    expect(parsed.state.favoriteTools).toContain("fibTimeZones");
+    expect(parsed.state.drawingUpdatedAt).toBeDefined();
+    expect(parsed.state.toolDefaults).toBeDefined();
+    expect(parsed.state.drawingTemplates).toBeDefined();
     expect(parsed.state.past).toBeUndefined();
     expect(parsed.state.future).toBeUndefined();
   });

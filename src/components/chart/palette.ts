@@ -107,28 +107,34 @@ export function indicatorColors(type: IndicatorType, seriesIndex: number, instan
   return pal[seriesIndex % pal.length]!;
 }
 
+const FIB_KINDS: DrawingKind[] = ["fib", "fibExt", "fibChannel", "fibFan", "fibArcs", "fibCircles", "fibTimeZones", "fibSpiral"];
+const GANN_KINDS: DrawingKind[] = ["gannFan", "gannBox", "gannSquare", "gannFixedRange"];
+const PATTERN_KINDS: DrawingKind[] = [
+  "abcd",
+  "headShoulders",
+  "inverseHeadShoulders",
+  "elliottImpulse",
+  "elliottCorrection",
+  "elliottTriangle",
+  "trianglePattern",
+];
+const SHAPE_KINDS: DrawingKind[] = ["rect", "rotatedRect", "circle", "ellipse", "triangle", "polyline", "brush", "arc"];
+const RANGE_KINDS: DrawingKind[] = ["measure", "priceRange", "dateRange", "datePriceRange"];
+const WARN_KINDS: DrawingKind[] = ["horizontal", "horizontalRay", "vertical", "fibTimeZones", "priceMarker"];
+const TEXT_KINDS: DrawingKind[] = ["text", "anchoredText", "note", "callout", "priceLabel", "arrowMarker"];
+
 export function defaultDrawingColor(kind: DrawingKind, palette: ChartPalette): string {
-  switch (kind) {
-    case "fib":
-    case "fibExt":
-      return "#f59e0b";
-    case "long":
-      return palette.up;
-    case "short":
-      return palette.down;
-    case "measure":
-      return palette.purple;
-    case "text":
-      return palette.text;
-    case "rect":
-    case "channel":
-      return palette.info;
-    case "horizontal":
-    case "vertical":
-      return palette.warn;
-    case "arrow":
-      return palette.accent;
-    default:
-      return "#2962ff";
-  }
+  if (FIB_KINDS.includes(kind)) return "#f59e0b";
+  if (GANN_KINDS.includes(kind)) return palette.purple;
+  if (PATTERN_KINDS.includes(kind)) return palette.info;
+  if (RANGE_KINDS.includes(kind)) return palette.purple;
+  if (SHAPE_KINDS.includes(kind)) return palette.info;
+  if (kind === "channel" || kind === "regressionChannel") return palette.info;
+  if (kind === "pitchfork" || kind === "schiffPitchfork" || kind === "modifiedSchiffPitchfork") return palette.purple;
+  if (kind === "long" || kind === "riskReward") return palette.up;
+  if (kind === "short") return palette.down;
+  if (WARN_KINDS.includes(kind)) return palette.warn;
+  if (TEXT_KINDS.includes(kind)) return palette.text;
+  if (kind === "arrow" || kind === "arrowMarker") return palette.accent;
+  return palette.accent;
 }

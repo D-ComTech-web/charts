@@ -41,8 +41,8 @@ function render(overrides: Partial<Parameters<typeof PriceChart>[0]> = {}) {
       paneIndex={0}
       isActive
       onActivate={() => {}}
-      selectedDrawingId={null}
-      onSelectDrawing={() => {}}
+      selectedDrawingIds={[]}
+      onSelectDrawings={() => {}}
       {...overrides}
     />,
   );

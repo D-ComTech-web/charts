@@ -5,6 +5,44 @@ import { persist } from "zustand/middleware";
 import { defaultIndicatorParams, type IndicatorType } from "@/lib/indicators";
 import { clamp, uid } from "@/lib/format";
 import type { ProviderId, Timeframe } from "@/lib/types";
+import {
+  CURSOR_TOOLS,
+  DEFAULT_FAVORITE_TOOLS,
+  DRAWING_FONT_SIZES,
+  DRAWING_GROUPS,
+  DRAWING_LINE_STYLES,
+  DRAWING_TOOLS,
+  DRAWING_WIDTHS,
+  drawingToolMeta,
+  supportsFill,
+  supportsLineStyle,
+  supportsText,
+  type CursorTool,
+  type Drawing,
+  type DrawingKind,
+  type DrawingLineStyle,
+  type DrawingMap,
+  type DrawingPoint,
+  type DrawingStyle,
+  type DrawingTemplate,
+  type DrawingTool,
+  type DrawingToolMeta,
+} from "@/lib/chart/drawing-catalog";
+import { mergeRemoteDrawings, type RemoteDrawingContext } from "@/lib/chart/drawing-sync";
+
+export {
+  CURSOR_TOOLS,
+  DRAWING_FONT_SIZES,
+  DRAWING_GROUPS,
+  DRAWING_LINE_STYLES,
+  DRAWING_TOOLS,
+  DRAWING_WIDTHS,
+  drawingToolMeta,
+  supportsFill,
+  supportsLineStyle,
+  supportsText,
+};
+export type { CursorTool, Drawing, DrawingKind, DrawingLineStyle, DrawingMap, DrawingPoint, DrawingStyle, DrawingTemplate, DrawingTool, DrawingToolMeta };
 
 export type ChartType = "candles" | "hollow" | "heikinAshi" | "bars" | "line" | "area" | "baseline" | "renko";
 export type LayoutCount = 1 | 2 | 3 | 4;
@@ -115,74 +153,6 @@ export interface SavedLayout {
   config: ChartConfig;
 }
 
-export type DrawingKind =
-  | "trend"
-  | "ray"
-  | "extended"
-  | "horizontal"
-  | "vertical"
-  | "channel"
-  | "rect"
-  | "fib"
-  | "fibExt"
-  | "text"
-  | "arrow"
-  | "long"
-  | "short"
-  | "measure";
-
-export type DrawingTool = "cursor" | DrawingKind;
-
-export interface DrawingPoint {
-  /** Unix epoch seconds on the chart's time scale. */
-  time: number;
-  price: number;
-}
-
-export interface Drawing {
-  id: string;
-  kind: DrawingKind;
-  points: DrawingPoint[];
-  color: string;
-  width: number;
-  text?: string;
-  locked?: boolean;
-  hidden?: boolean;
-  extra?: { rr?: number };
-  createdAt: string;
-}
-
-export type DrawingMap = Record<string, Drawing[]>;
-
-export interface DrawingToolMeta {
-  kind: DrawingKind;
-  label: string;
-  hint: string;
-  points: 1 | 2;
-  group: "Lines" | "Channels & shapes" | "Fibonacci" | "Positions & measure" | "Annotation";
-}
-
-export const DRAWING_TOOLS: DrawingToolMeta[] = [
-  { kind: "trend", label: "Trend line", hint: "Click start and end points.", points: 2, group: "Lines" },
-  { kind: "ray", label: "Ray", hint: "Click an origin and a direction point.", points: 2, group: "Lines" },
-  { kind: "extended", label: "Extended line", hint: "Click two points; line extends both ways.", points: 2, group: "Lines" },
-  { kind: "horizontal", label: "Horizontal line", hint: "Click a price level.", points: 1, group: "Lines" },
-  { kind: "vertical", label: "Vertical line", hint: "Click a time.", points: 1, group: "Lines" },
-  { kind: "arrow", label: "Arrow", hint: "Click start and arrow tip.", points: 2, group: "Annotation" },
-  { kind: "channel", label: "Parallel channel", hint: "Click two points along the channel.", points: 2, group: "Channels & shapes" },
-  { kind: "rect", label: "Rectangle", hint: "Click two opposite corners.", points: 2, group: "Channels & shapes" },
-  { kind: "fib", label: "Fib retracement", hint: "Click swing start and swing end.", points: 2, group: "Fibonacci" },
-  { kind: "fibExt", label: "Fib extension", hint: "Click swing start and swing end.", points: 2, group: "Fibonacci" },
-  { kind: "long", label: "Long position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Positions & measure" },
-  { kind: "short", label: "Short position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Positions & measure" },
-  { kind: "measure", label: "Measure", hint: "Click start and end to measure move, %, and bars.", points: 2, group: "Positions & measure" },
-  { kind: "text", label: "Text note", hint: "Click a location, then edit the text in properties.", points: 1, group: "Annotation" },
-];
-
-export function drawingToolMeta(kind: DrawingKind): DrawingToolMeta {
-  return DRAWING_TOOLS.find((t) => t.kind === kind) ?? DRAWING_TOOLS[0]!;
-}
-
 export function drawingContextKey(slot: Pick<ChartSlot, "provider" | "symbol" | "timeframe">): string {
   return `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
 }
@@ -264,6 +234,8 @@ export interface ChartState {
   magnet: boolean;
   keepDrawing: boolean;
   drawings: DrawingMap;
+  /** Last local mutation timestamp (epoch ms) per chart context; drives merge-safe cloud sync. */
+  drawingUpdatedAt: Record<string, number>;
   past: DrawingMap[];
   future: DrawingMap[];
   savedLayouts: SavedLayout[];
@@ -271,6 +243,12 @@ export interface ChartState {
   priceScaleLocked: boolean;
   /** Persisted pane stretch factors keyed by `slotKey|indicatorStructureSig`. */
   paneStretch: Record<string, number[]>;
+  /** Tools pinned to the drawing toolbar. */
+  favoriteTools: DrawingKind[];
+  /** Per-tool default style applied to new drawings of that kind. */
+  toolDefaults: Partial<Record<DrawingKind, Partial<DrawingStyle>>>;
+  /** Saved drawing style templates that can be applied to existing drawings. */
+  drawingTemplates: DrawingTemplate[];
 
   setLayout: (layout: LayoutCount) => void;
   setActiveSlot: (index: number) => void;
@@ -297,15 +275,29 @@ export interface ChartState {
   snapshotDrawings: () => void;
   addDrawing: (key: string, drawing: Omit<Drawing, "id" | "createdAt">) => string;
   updateDrawing: (key: string, id: string, patch: Partial<Drawing>, history?: boolean) => void;
+  updateDrawings: (key: string, ids: string[], patch: Partial<Drawing>, history?: boolean) => void;
   removeDrawing: (key: string, id: string) => void;
+  removeDrawings: (key: string, ids: string[]) => void;
+  duplicateDrawings: (key: string, ids: string[]) => string[];
   clearContextDrawings: (key: string) => void;
+  setAllHidden: (key: string, hidden: boolean) => void;
+  setAllLocked: (key: string, locked: boolean) => void;
+  reorderDrawing: (key: string, id: string, direction: "forward" | "backward") => void;
   undoDrawings: () => void;
   redoDrawings: () => void;
+
+  toggleFavoriteTool: (kind: DrawingKind) => void;
+  setToolDefault: (kind: DrawingKind, patch: Partial<DrawingStyle>) => void;
+  resetToolDefault: (kind: DrawingKind) => void;
+  saveDrawingTemplate: (name: string, kind: DrawingKind | undefined, style: DrawingStyle) => string;
+  deleteDrawingTemplate: (id: string) => void;
+  applyTemplate: (key: string, ids: string[], templateId: string) => void;
 
   saveLayout: (name: string) => string;
   restoreLayout: (id: string) => void;
   deleteLayout: (id: string) => void;
   replaceCloud: (layouts: SavedLayout[], drawings: DrawingMap) => void;
+  mergeCloudDrawings: (remote: Record<string, RemoteDrawingContext>) => void;
 }
 
 function snapshotConfig(state: Pick<ChartState, "layout" | "slots" | "activeSlot" | "indicators" | "appearance" | "smc">): ChartConfig {
@@ -325,23 +317,40 @@ function clampActive(layout: LayoutCount, activeSlot: number): number {
 
 export const useChart = create<ChartState>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+      const touchedKeys = (prev: DrawingMap, next: DrawingMap): string[] => {
+        const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+        return [...keys].filter((k) => prev[k] !== next[k]);
+      };
+      const bumpUpdatedAt = (prev: DrawingMap, next: DrawingMap): Record<string, number> => {
+        const keys = touchedKeys(prev, next);
+        if (keys.length === 0) return get().drawingUpdatedAt;
+        const t = Date.now();
+        const nextStamps = { ...get().drawingUpdatedAt };
+        for (const k of keys) nextStamps[k] = t;
+        return nextStamps;
+      };
+      return {
       layout: 1,
       slots: DEFAULT_SLOTS.map((s) => ({ ...s })),
       activeSlot: 0,
       indicators: [],
       appearance: { ...DEFAULT_APPEARANCE },
       smc: { ...DEFAULT_SMC },
-      activeTool: "cursor",
+      activeTool: "pointer",
       magnet: false,
       keepDrawing: false,
       drawings: {},
+      drawingUpdatedAt: {},
       past: [],
       future: [],
       savedLayouts: [],
       autoScale: true,
       priceScaleLocked: false,
       paneStretch: {},
+      favoriteTools: [...DEFAULT_FAVORITE_TOOLS],
+      toolDefaults: {},
+      drawingTemplates: [],
 
       setLayout: (layout) => set({ layout, activeSlot: clampActive(layout, get().activeSlot) }),
       setActiveSlot: (index) => {
@@ -401,48 +410,190 @@ export const useChart = create<ChartState>()(
       },
       addDrawing: (key, drawing) => {
         const id = uid("dr");
-        const full: Drawing = { ...drawing, id, createdAt: new Date().toISOString() };
+        const nowIso = new Date().toISOString();
+        const full: Drawing = { ...drawing, id, createdAt: nowIso, updatedAt: nowIso };
         const { drawings, past } = get();
+        const next = { ...drawings, [key]: [...(drawings[key] ?? []), full] };
         set({
           past: [...past, drawings].slice(-MAX_HISTORY),
           future: [],
-          drawings: { ...drawings, [key]: [...(drawings[key] ?? []), full] },
+          drawings: next,
+          drawingUpdatedAt: bumpUpdatedAt(drawings, next),
         });
         return id;
       },
       updateDrawing: (key, id, patch, history = true) => {
+        get().updateDrawings(key, [id], patch, history);
+      },
+      updateDrawings: (key, ids, patch, history = true) => {
+        if (ids.length === 0) return;
         const { drawings, past } = get();
         const list = drawings[key] ?? [];
-        if (!list.some((d) => d.id === id)) return;
-        const next = { ...drawings, [key]: list.map((d) => (d.id === id ? { ...d, ...patch } : d)) };
-        set(history ? { past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: next } : { drawings: next });
+        const targets = new Set(ids);
+        if (!list.some((d) => targets.has(d.id))) return;
+        const next = {
+          ...drawings,
+          [key]: list.map((d) => (targets.has(d.id) ? { ...d, ...patch, updatedAt: new Date().toISOString() } : d)),
+        };
+        set(
+          history
+            ? { past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: next, drawingUpdatedAt: bumpUpdatedAt(drawings, next) }
+            : { drawings: next, drawingUpdatedAt: bumpUpdatedAt(drawings, next) },
+        );
       },
       removeDrawing: (key, id) => {
+        get().removeDrawings(key, [id]);
+      },
+      removeDrawings: (key, ids) => {
+        if (ids.length === 0) return;
         const { drawings, past } = get();
         const list = drawings[key] ?? [];
-        if (!list.some((d) => d.id === id)) return;
+        const targets = new Set(ids);
+        if (!list.some((d) => targets.has(d.id))) return;
+        const next = { ...drawings, [key]: list.filter((d) => !targets.has(d.id)) };
         set({
           past: [...past, drawings].slice(-MAX_HISTORY),
           future: [],
-          drawings: { ...drawings, [key]: list.filter((d) => d.id !== id) },
+          drawings: next,
+          drawingUpdatedAt: bumpUpdatedAt(drawings, next),
         });
+      },
+      duplicateDrawings: (key, ids) => {
+        const { drawings, past } = get();
+        const list = drawings[key] ?? [];
+        const targets = new Set(ids);
+        const nowIso = new Date().toISOString();
+        const clones: Drawing[] = [];
+        for (const d of list) {
+          if (!targets.has(d.id)) continue;
+          clones.push({
+            ...d,
+            id: uid("dr"),
+            points: d.points.map((p) => ({ ...p })),
+            extra: d.extra ? { ...d.extra } : undefined,
+            locked: false,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        }
+        if (clones.length === 0) return [];
+        const next = { ...drawings, [key]: [...list, ...clones] };
+        set({
+          past: [...past, drawings].slice(-MAX_HISTORY),
+          future: [],
+          drawings: next,
+          drawingUpdatedAt: bumpUpdatedAt(drawings, next),
+        });
+        return clones.map((c) => c.id);
       },
       clearContextDrawings: (key) => {
         const { drawings, past } = get();
         if ((drawings[key] ?? []).length === 0) return;
-        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: { ...drawings, [key]: [] } });
+        const next = { ...drawings, [key]: [] };
+        set({
+          past: [...past, drawings].slice(-MAX_HISTORY),
+          future: [],
+          drawings: next,
+          drawingUpdatedAt: bumpUpdatedAt(drawings, next),
+        });
+      },
+      setAllHidden: (key, hidden) => {
+        const { drawings, past } = get();
+        const list = drawings[key] ?? [];
+        if (list.length === 0 || list.every((d) => Boolean(d.hidden) === hidden)) return;
+        const next = { ...drawings, [key]: list.map((d) => ({ ...d, hidden })) };
+        set({
+          past: [...past, drawings].slice(-MAX_HISTORY),
+          future: [],
+          drawings: next,
+          drawingUpdatedAt: bumpUpdatedAt(drawings, next),
+        });
+      },
+      setAllLocked: (key, locked) => {
+        const { drawings, past } = get();
+        const list = drawings[key] ?? [];
+        if (list.length === 0 || list.every((d) => Boolean(d.locked) === locked)) return;
+        const next = { ...drawings, [key]: list.map((d) => ({ ...d, locked })) };
+        set({
+          past: [...past, drawings].slice(-MAX_HISTORY),
+          future: [],
+          drawings: next,
+          drawingUpdatedAt: bumpUpdatedAt(drawings, next),
+        });
+      },
+      reorderDrawing: (key, id, direction) => {
+        const { drawings, past } = get();
+        const list = drawings[key] ?? [];
+        const index = list.findIndex((d) => d.id === id);
+        if (index < 0) return;
+        const target = direction === "forward" ? index + 1 : index - 1;
+        if (target < 0 || target >= list.length) return;
+        const reordered = [...list];
+        const [item] = reordered.splice(index, 1);
+        reordered.splice(target, 0, item!);
+        const next = { ...drawings, [key]: reordered };
+        set({
+          past: [...past, drawings].slice(-MAX_HISTORY),
+          future: [],
+          drawings: next,
+          drawingUpdatedAt: bumpUpdatedAt(drawings, next),
+        });
       },
       undoDrawings: () => {
         const { past, future, drawings } = get();
         const prev = past[past.length - 1];
         if (!prev) return;
-        set({ drawings: prev, past: past.slice(0, -1), future: [drawings, ...future].slice(0, MAX_HISTORY) });
+        set({
+          drawings: prev,
+          drawingUpdatedAt: bumpUpdatedAt(drawings, prev),
+          past: past.slice(0, -1),
+          future: [drawings, ...future].slice(0, MAX_HISTORY),
+        });
       },
       redoDrawings: () => {
         const { past, future, drawings } = get();
         const next = future[0];
         if (!next) return;
-        set({ drawings: next, past: [...past, drawings].slice(-MAX_HISTORY), future: future.slice(1) });
+        set({
+          drawings: next,
+          drawingUpdatedAt: bumpUpdatedAt(drawings, next),
+          past: [...past, drawings].slice(-MAX_HISTORY),
+          future: future.slice(1),
+        });
+      },
+
+      toggleFavoriteTool: (kind) => {
+        const current = get().favoriteTools;
+        const next = current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind];
+        set({ favoriteTools: next });
+      },
+      setToolDefault: (kind, patch) => {
+        const current = get().toolDefaults[kind] ?? {};
+        set({ toolDefaults: { ...get().toolDefaults, [kind]: { ...current, ...patch } } });
+      },
+      resetToolDefault: (kind) => {
+        const next = { ...get().toolDefaults };
+        delete next[kind];
+        set({ toolDefaults: next });
+      },
+      saveDrawingTemplate: (name, kind, style) => {
+        const id = uid("tpl");
+        const template: DrawingTemplate = {
+          id,
+          name: name.trim().slice(0, 60) || `Template ${get().drawingTemplates.length + 1}`,
+          ...(kind ? { kind } : {}),
+          style: { ...style },
+          createdAt: new Date().toISOString(),
+        };
+        set({ drawingTemplates: [template, ...get().drawingTemplates].slice(0, 40) });
+        return id;
+      },
+      deleteDrawingTemplate: (id) => set({ drawingTemplates: get().drawingTemplates.filter((t) => t.id !== id) }),
+      applyTemplate: (key, ids, templateId) => {
+        const template = get().drawingTemplates.find((t) => t.id === templateId);
+        if (!template || ids.length === 0) return;
+        const { color, width, lineStyle, fillOpacity, fontSize, textColor } = template.style;
+        get().updateDrawings(key, ids, { color, width, lineStyle, fillOpacity, fontSize, textColor }, true);
       },
 
       saveLayout: (name) => {
@@ -475,16 +626,23 @@ export const useChart = create<ChartState>()(
           savedLayouts: layouts ?? [],
           drawings: { ...get().drawings, ...(drawings ?? {}) },
         }),
-    }),
+      mergeCloudDrawings: (remote) => {
+        const { drawings, drawingUpdatedAt } = get();
+        const merged = mergeRemoteDrawings(drawings, drawingUpdatedAt, remote);
+        if (!merged.changed) return;
+        set({ drawings: merged.drawings, drawingUpdatedAt: merged.updatedAt });
+      },
+      };
+    },
     {
       name: "vantick.chart.v1",
-      version: 3,
+      version: 4,
       migrate: (persisted, version) => {
-        const state = (persisted ?? {}) as Partial<ChartState>;
+        let state = (persisted ?? {}) as Partial<ChartState>;
         if (version < 2) {
           // v2: charts start clean (SLK reference) — drop the legacy default
           // indicators, volume histogram and structure overlays from saved state.
-          return {
+          state = {
             ...state,
             indicators: [],
             appearance: normalizeAppearance({ ...state.appearance, showVolume: false }),
@@ -492,17 +650,37 @@ export const useChart = create<ChartState>()(
             autoScale: true,
             priceScaleLocked: false,
             paneStretch: {},
-          } as ChartState;
+          };
         }
-        // v3: chart settings expanded (grid/crosshair colours, borders, precision,
-        // timezone, sessions, scale margins) plus auto-scale/lock/pane stretch.
-        return {
-          ...state,
-          appearance: normalizeAppearance(state.appearance),
-          autoScale: state.autoScale ?? true,
-          priceScaleLocked: state.priceScaleLocked ?? false,
-          paneStretch: state.paneStretch ?? {},
-        } as ChartState;
+        if (version < 3) {
+          // v3: chart settings expanded (grid/crosshair colours, borders, precision,
+          // timezone, sessions, scale margins) plus auto-scale/lock/pane stretch.
+          state = {
+            ...state,
+            appearance: normalizeAppearance(state.appearance),
+            autoScale: state.autoScale ?? true,
+            priceScaleLocked: state.priceScaleLocked ?? false,
+            paneStretch: state.paneStretch ?? {},
+          };
+        }
+        if (version < 4) {
+          // v4: expanded drawing system — cursor tools split from drawing kinds,
+          // favourites, per-tool default styles, templates and per-context sync stamps.
+          const drawings = (state.drawings ?? {}) as DrawingMap;
+          const stamped: Record<string, number> = { ...(state.drawingUpdatedAt ?? {}) };
+          const now = Date.now();
+          for (const key of Object.keys(drawings)) if (!stamped[key]) stamped[key] = now;
+          const legacyTool = state.activeTool as string | undefined;
+          state = {
+            ...state,
+            activeTool: legacyTool === "cursor" || !legacyTool ? "pointer" : state.activeTool,
+            favoriteTools: Array.isArray(state.favoriteTools) ? state.favoriteTools : [...DEFAULT_FAVORITE_TOOLS],
+            toolDefaults: state.toolDefaults ?? {},
+            drawingTemplates: Array.isArray(state.drawingTemplates) ? state.drawingTemplates : [],
+            drawingUpdatedAt: stamped,
+          };
+        }
+        return state as ChartState;
       },
       partialize: (s) => ({
         layout: s.layout,
@@ -515,10 +693,14 @@ export const useChart = create<ChartState>()(
         magnet: s.magnet,
         keepDrawing: s.keepDrawing,
         drawings: s.drawings,
+        drawingUpdatedAt: s.drawingUpdatedAt,
         savedLayouts: s.savedLayouts,
         autoScale: s.autoScale,
         priceScaleLocked: s.priceScaleLocked,
         paneStretch: s.paneStretch,
+        favoriteTools: s.favoriteTools,
+        toolDefaults: s.toolDefaults,
+        drawingTemplates: s.drawingTemplates,
       }),
     },
   ),

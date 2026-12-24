@@ -2,11 +2,8 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown,
-  ArrowRight,
-  ArrowUp,
   ArrowUpRight,
   BellRing,
   BrickWall,
@@ -19,23 +16,18 @@ import {
   ChartNoAxesCombined,
   ChartSpline,
   Check,
-  CheckCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronsRight,
   Columns3,
   Ellipsis,
   FolderOpen,
-  GitBranch,
   History,
   Keyboard,
   Layers,
   LogOut,
-  Magnet,
   Maximize2,
   Minimize2,
-  Minus,
   MousePointer2,
   PanelRight,
   PanelRightClose,
@@ -44,7 +36,6 @@ import {
   Plus,
   Redo2,
   RotateCcw,
-  Ruler,
   Save,
   Settings,
   Settings2,
@@ -52,13 +43,10 @@ import {
   SkipForward,
   SlidersHorizontal,
   Sparkles,
-  Split,
-  Square,
   Star,
   Sun,
   Trash2,
   TrendingUp,
-  Type,
   Undo2,
   UserRound,
   X,
@@ -68,6 +56,7 @@ import { useAuth } from "@/components/auth-provider";
 import { BrandMark } from "@/components/brand";
 import { ChartPane } from "@/components/chart/ChartPane";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
+import { DrawingToolbar, MobileDrawingMenu, toolIconFor } from "@/components/chart/drawing-toolbar";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { Button, Field, Input, Modal, Segmented, Select, Toggle } from "@/components/ui";
@@ -80,12 +69,10 @@ import { isProvider, isTimeframe, providerInfo, statusLabel, TIMEFRAMES, timefra
 import { useAlerts } from "@/store/alerts";
 import {
   CHART_TIMEZONES,
-  DRAWING_TOOLS,
   PRICE_PRECISION_OPTIONS,
   useChart,
   type ChartSlot,
   type ChartType,
-  type DrawingTool,
   type LayoutCount,
 } from "@/store/chart";
 import { getChartPalette } from "./palette";
@@ -95,53 +82,6 @@ import { useWatchlist } from "@/store/watchlist";
 // ---------------------------------------------------------------------------
 // Static maps
 // ---------------------------------------------------------------------------
-
-const TOOL_ICONS: Record<DrawingTool, LucideIcon> = {
-  cursor: MousePointer2,
-  trend: TrendingUp,
-  ray: ArrowUpRight,
-  extended: ChevronsRight,
-  horizontal: Minus,
-  vertical: Columns3,
-  arrow: ArrowRight,
-  channel: Layers,
-  rect: Square,
-  fib: GitBranch,
-  fibExt: Split,
-  long: ArrowUp,
-  short: ArrowDown,
-  measure: Ruler,
-  text: Type,
-};
-
-const SHORT_TOOL_LABEL: Record<DrawingTool, string> = {
-  cursor: "Cursor",
-  trend: "Trend line",
-  ray: "Ray",
-  extended: "Extended line",
-  horizontal: "Horizontal line",
-  vertical: "Vertical line",
-  arrow: "Arrow",
-  channel: "Parallel channel",
-  rect: "Rectangle",
-  fib: "Fib retracement",
-  fibExt: "Fib extension",
-  long: "Long position",
-  short: "Short position",
-  measure: "Measure",
-  text: "Text note",
-};
-
-/** Groups shown in order in the left drawing rail, separated by dividers. */
-const RAIL_GROUPS: Array<{ label: string; tools: DrawingTool[] }> = [
-  { label: "Lines", tools: ["trend", "ray", "extended", "horizontal", "vertical"] },
-  { label: "Channels & shapes", tools: ["channel", "rect"] },
-  { label: "Fibonacci", tools: ["fib", "fibExt"] },
-  { label: "Positions & measure", tools: ["long", "short", "measure"] },
-  { label: "Annotation", tools: ["arrow", "text"] },
-];
-
-const ALL_TOOLS: DrawingTool[] = ["cursor", ...RAIL_GROUPS.flatMap((g) => g.tools)];
 
 const CHART_TYPES: Array<{ value: ChartType; label: string; icon: LucideIcon }> = [
   { value: "candles", label: "Candlesticks", icon: ChartCandlestick },
@@ -170,8 +110,12 @@ const CHART_SHORTCUTS: Array<{ group: string; items: Array<{ keys: string; label
     group: "Drawings",
     items: [
       { keys: "M", label: "Toggle magnet snap" },
-      { keys: "Esc", label: "Cancel drawing / back to cursor" },
-      { keys: "Delete", label: "Remove selected drawing" },
+      { keys: "Esc", label: "Cancel drawing / back to pointer" },
+      { keys: "Enter", label: "Finish a polyline" },
+      { keys: "Shift + Click", label: "Add to / remove from selection" },
+      { keys: "Delete", label: "Remove selected drawings" },
+      { keys: "Ctrl/⌘ + D", label: "Duplicate selected drawings" },
+      { keys: "Double-click", label: "Edit text on a selected text drawing" },
       { keys: "Ctrl/⌘ + Z", label: "Undo drawing change" },
       { keys: "Ctrl/⌘ + Y", label: "Redo drawing change" },
     ],
@@ -329,7 +273,7 @@ export function ChartPageClient() {
   const slotKey = `${active.provider}:${active.symbol}:${active.timeframe}`;
   const display = instrumentLabel(active.provider, active.symbol);
 
-  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const [selectedDrawingIds, setSelectedDrawingIds] = useState<string[]>([]);
   const [modal, setModal] = useState<ModalId>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState<PanelTab>("watchlist");
@@ -388,7 +332,7 @@ export function ChartPageClient() {
 
   // Reset per-chart transient state when the active chart changes
   useEffect(() => {
-    setSelectedDrawingId(null);
+    setSelectedDrawingIds([]);
     setReplayOn(false);
     setPlaying(false);
     setMobileMenu(null);
@@ -579,8 +523,8 @@ export function ChartPageClient() {
       return;
     }
     const store = useChart.getState();
-    store.setActiveTool("cursor");
-    setSelectedDrawingId(null);
+    store.setActiveTool("pointer");
+    setSelectedDrawingIds([]);
     setReplayIdx(Math.max(2, n - 90));
     setReplayOn(true);
     setPlaying(false);
@@ -659,7 +603,7 @@ export function ChartPageClient() {
   const rBar = replayOn ? allActive[rIdx - 1] : undefined;
 
   const ChartTypeIcon = CHART_TYPES.find((c) => c.value === chartType)?.icon ?? ChartCandlestick;
-  const activeToolIcon = TOOL_ICONS[activeTool];
+  const activeToolIcon = toolIconFor(activeTool);
   const ActiveToolIcon = activeToolIcon ?? MousePointer2;
   const initials = initialsOf(displayName || user?.email || "V");
 
@@ -1137,102 +1081,25 @@ export function ChartPageClient() {
       {/* Workspace body: rail + charts + dock + right rail                   */}
       {/* ------------------------------------------------------------------ */}
       <div className="flex min-h-0 flex-1">
-        {/* Left drawing rail (48px) */}
-        <div className="hidden w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line bg-surface py-1.5 [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
-          {(() => {
-            const disabledForReplay = (tool: DrawingTool) => replayOn && tool !== "cursor";
-            const renderTool = (tool: DrawingTool) => {
-              const Icon = TOOL_ICONS[tool];
-              const meta = tool === "cursor" ? null : DRAWING_TOOLS.find((t) => t.kind === tool);
-              const isActive = activeTool === tool;
-              const label = SHORT_TOOL_LABEL[tool];
-              return (
-                <button
-                  key={tool}
-                  type="button"
-                  title={meta ? `${label} — ${meta.hint}${replayOn ? " (disabled during replay)" : ""}` : "Cursor / select and edit drawings"}
-                  aria-label={label}
-                  aria-pressed={isActive}
-                  disabled={disabledForReplay(tool)}
-                  onClick={() => {
-                    useChart.getState().setActiveTool(tool);
-                    if (tool === "cursor") setSelectedDrawingId(null);
-                  }}
-                  className={cls(
-                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                    isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                  )}
-                >
-                  <Icon size={17} />
-                </button>
-              );
-            };
-            return (
-              <>
-                {renderTool("cursor")}
-                {RAIL_GROUPS.map((group) => (
-                  <div key={group.label} className="flex flex-col items-center gap-0.5">
-                    <div className="my-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
-                    {group.tools.map(renderTool)}
-                  </div>
-                ))}
-                <div className="mt-auto flex flex-col items-center gap-0.5 pt-1.5">
-                  <div className="mb-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
-                  <button
-                    type="button"
-                    title="Undo drawing change (Ctrl+Z)"
-                    aria-label="Undo drawing change"
-                    disabled={!canUndo}
-                    onClick={() => useChart.getState().undoDrawings()}
-                    className={cls(
-                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35",
-                    )}
-                  >
-                    <Undo2 size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    title="Redo drawing change (Ctrl+Y)"
-                    aria-label="Redo drawing change"
-                    disabled={!canRedo}
-                    onClick={() => useChart.getState().redoDrawings()}
-                    className="focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
-                  >
-                    <Redo2 size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    title="Magnet: snap drawing points to the nearest open/high/low/close"
-                    aria-label="Toggle magnet mode"
-                    aria-pressed={magnet}
-                    disabled={replayOn}
-                    onClick={() => useChart.getState().setMagnet(!magnet)}
-                    className={cls(
-                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                      magnet ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
-                    )}
-                  >
-                    <Magnet size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    title="Keep drawing: stay on the selected tool after placing a drawing"
-                    aria-label="Toggle keep drawing mode"
-                    aria-pressed={keepDrawing}
-                    disabled={replayOn}
-                    onClick={() => useChart.getState().setKeepDrawing(!keepDrawing)}
-                    className={cls(
-                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                      keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
-                    )}
-                  >
-                    <CheckCheck size={16} />
-                  </button>
-                </div>
-              </>
-            );
-          })()}
-        </div>
+        {/* Left drawing toolbar: cursor group, favourites, grouped tool flyouts and management */}
+        <DrawingToolbar
+          slotKey={slotKey}
+          replayOn={replayOn}
+          selectedIds={selectedDrawingIds}
+          onSelectDrawings={setSelectedDrawingIds}
+          onOpenObjects={() => {
+            setPanelOpen(true);
+            setPanelTab("objects");
+          }}
+          onClearAll={() => {
+            const count = (useChart.getState().drawings[slotKey] ?? []).length;
+            if (count === 0) return;
+            if (window.confirm(`Remove all ${count} drawings from this chart? You can undo with Ctrl+Z or the Undo button.`)) {
+              useChart.getState().clearContextDrawings(slotKey);
+              setSelectedDrawingIds([]);
+            }
+          }}
+        />
 
         {/* Chart column */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1249,10 +1116,10 @@ export function ChartPageClient() {
                       onActivate={() => {
                         if (i !== activeSlot) useChart.getState().setActiveSlot(i);
                       }}
-                      selectedDrawingId={selectedDrawingId}
-                      onSelectDrawing={(id) => {
-                        setSelectedDrawingId(id);
-                        if (id) setPanelTab("objects");
+                      selectedDrawingIds={selectedDrawingIds}
+                      onSelectDrawings={(ids) => {
+                        setSelectedDrawingIds(ids);
+                        if (ids.length > 0) setPanelTab("objects");
                       }}
                       replayIndex={replayOn && i === activeSlot ? replayIdx : 0}
                       activeRing={layout > 1}
@@ -1447,66 +1314,8 @@ export function ChartPageClient() {
                     <ActiveToolIcon size={18} />
                   </button>
                   {mobileMenu === "tools" ? (
-                    <div role="menu" className={cls(POP_MENU, "bottom-[calc(100%+10px)] left-1/2 w-[220px] -translate-x-1/2 p-2")}>
-                      <p className="px-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">
-                        Drawing tools {replayOn ? "· disabled during replay" : ""}
-                      </p>
-                      <div className="grid grid-cols-5 gap-1">
-                        {ALL_TOOLS.map((tool) => {
-                          const Icon = TOOL_ICONS[tool];
-                          const label = SHORT_TOOL_LABEL[tool];
-                          const disabled = replayOn && tool !== "cursor";
-                          return (
-                            <button
-                              key={tool}
-                              type="button"
-                              title={replayOn && tool !== "cursor" ? `${label} (disabled during replay)` : label}
-                              aria-label={label}
-                              aria-pressed={activeTool === tool}
-                              disabled={disabled}
-                              onClick={() => {
-                                useChart.getState().setActiveTool(tool);
-                                if (tool === "cursor") setSelectedDrawingId(null);
-                                setMobileMenu(null);
-                              }}
-                              className={cls(
-                                "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                                activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                              )}
-                            >
-                              <Icon size={16} />
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="mt-1.5 grid grid-cols-2 gap-1 border-t border-line pt-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            useChart.getState().setMagnet(!magnet);
-                          }}
-                          disabled={replayOn}
-                          className={cls(
-                            "focus-ring flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                            magnet ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
-                          )}
-                        >
-                          <Magnet size={14} /> Magnet
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            useChart.getState().setKeepDrawing(!keepDrawing);
-                          }}
-                          disabled={replayOn}
-                          className={cls(
-                            "focus-ring flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                            keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
-                          )}
-                        >
-                          <CheckCheck size={14} /> Keep drawing
-                        </button>
-                      </div>
+                    <div role="menu" className={cls(POP_MENU, "bottom-[calc(100%+10px)] left-1/2 -translate-x-1/2 p-0")}>
+                      <MobileDrawingMenu replayOn={replayOn} onClose={() => setMobileMenu(null)} />
                     </div>
                   ) : null}
                 </div>
@@ -1632,8 +1441,8 @@ export function ChartPageClient() {
           <ChartSidePanel
             slot={active}
             candles={visibleCandles}
-            selectedDrawingId={selectedDrawingId}
-            onSelectDrawing={setSelectedDrawingId}
+            selectedDrawingIds={selectedDrawingIds}
+            onSelectDrawings={setSelectedDrawingIds}
             tab={panelTab}
             onTab={setPanelTab}
             onClose={() => setPanelOpen(false)}
