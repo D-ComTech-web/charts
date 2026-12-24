@@ -17,6 +17,7 @@ import {
 } from "@/lib/chart/drawing-settings";
 import type { PositionSettings } from "@/lib/chart/position-settings";
 import { mergeRemoteDrawings } from "@/lib/chart/drawing-sync";
+import { SLK_DEFAULT_ICON_GLYPH } from "@/lib/slk-glyphs";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
 export type ChartType = "candles" | "hollow" | "heikinAshi" | "bars" | "line" | "area" | "baseline" | "renko";
@@ -592,7 +593,7 @@ export const useChart = create<ChartState>()(
       magnetStrength: "weak",
       keepDrawing: false,
       favouriteTools: [],
-      activeIcon: "◉",
+      activeIcon: SLK_DEFAULT_ICON_GLYPH,
       drawings: {},
       drawingUpdatedAt: {},
       drawingTemplates: [],
@@ -690,7 +691,7 @@ export const useChart = create<ChartState>()(
             ? get().favouriteTools.filter((k) => k !== kind)
             : [...get().favouriteTools, kind].slice(-24),
         }),
-      setActiveIcon: (glyph) => set({ activeIcon: glyph.slice(0, 4) || "◉" }),
+      setActiveIcon: (glyph) => set({ activeIcon: glyph.trim().slice(0, 48) || SLK_DEFAULT_ICON_GLYPH }),
       setToolStyle: (kind, patch) => {
         const prev = get().toolStyles[kind] ?? { color: "#0072f5", width: 1.4, lineStyle: "solid" as LineStyleKind };
         set({ toolStyles: { ...get().toolStyles, [kind]: { ...prev, ...patch } } });

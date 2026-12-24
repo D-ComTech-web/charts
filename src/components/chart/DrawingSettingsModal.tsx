@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, LayoutTemplate, Star, Trash2 } from "lucide-react";
 import { Button, Input, Modal, Select, Toggle } from "@/components/ui";
 import { ColorButton } from "./ChartSettingsModal";
+import { SlkGlyphPicker } from "./SlkGlyphPicker";
 import { defaultDrawingColor, getChartPalette } from "./palette";
 import { cls } from "@/lib/format";
+import { iconGlyphLabel } from "@/lib/slk-glyphs";
 import { drawingToolMeta, useChart, type Drawing, type DrawingKind } from "@/store/chart";
 import { usePreferences } from "@/store/preferences";
 import {
@@ -40,7 +42,7 @@ import {
 type SettingsTab = "inputs" | "style" | "text" | "coordinates" | "visibility";
 
 const TEXT_KINDS = new Set<DrawingKind>(["text", "note", "callout", "horizontal", "horizontalRay", "crossLine", "rect", "priceNote", "priceLabel", "flagMark", "icon", "arrowUp", "arrowDown", "arrowMarker"]);
-const TEXT_FIELD_KINDS = new Set<DrawingKind>(["text", "note", "callout", "horizontal", "horizontalRay", "crossLine", "rect", "priceNote", "priceLabel", "flagMark", "icon"]);
+const TEXT_FIELD_KINDS = new Set<DrawingKind>(["text", "note", "callout", "horizontal", "horizontalRay", "crossLine", "rect", "priceNote", "priceLabel", "flagMark"]);
 
 const WIDTH_OPTIONS = [1, 1.4, 1.8, 2.5, 3.5];
 
@@ -640,16 +642,27 @@ export function DrawingSettingsModal({ slotKey, drawingId, onClose }: { slotKey:
 
       {tab === "text" ? (
         <div className="space-y-2">
+          {draft.kind === "icon" ? (
+            <div className="space-y-1.5">
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <span className="shrink-0 text-[13px] text-ink">Marker glyph</span>
+                <span className="truncate text-[11.5px] text-muted">{iconGlyphLabel(draft.text)}</span>
+              </div>
+              <div className="overflow-hidden rounded-lg border border-line">
+                <SlkGlyphPicker value={draft.text ?? ""} onPick={(encoded) => patchDraft({ text: encoded })} inline />
+              </div>
+            </div>
+          ) : null}
           {TEXT_FIELD_KINDS.has(draft.kind) ? (
             <div className="flex min-h-8 items-center justify-between gap-3">
-              <span className="shrink-0 text-[13px] text-ink">{draft.kind === "icon" ? "Marker glyph" : "Text"}</span>
+              <span className="shrink-0 text-[13px] text-ink">Text</span>
               <Input
                 value={draft.text ?? ""}
-                maxLength={draft.kind === "icon" ? 4 : 120}
+                maxLength={120}
                 onChange={(e) => patchDraft({ text: e.target.value })}
-                placeholder={draft.kind === "icon" ? "◉" : "Label"}
+                placeholder="Label"
                 className="h-8 w-[164px] text-xs"
-                aria-label={draft.kind === "icon" ? "Marker glyph" : "Drawing text"}
+                aria-label="Drawing text"
               />
             </div>
           ) : null}

@@ -24,6 +24,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Copy, Eye, EyeOff, Layers, Lock, LockOpen, Minus, Plus, RotateCcw, Settings2, Trash2 } from "lucide-react";
+import { SlkUiGlyph } from "@/components/chart/slk-tool-icons";
 import { BrandMark } from "@/components/brand";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
@@ -1939,7 +1940,7 @@ export function PriceChart({
               onClick={() => zoomChart(0.8)}
               className="focus-ring flex h-6 w-6 items-center justify-center text-muted transition hover:bg-surface-2 hover:text-ink"
             >
-              <Plus size={13} />
+              <SlkUiGlyph name="zoomIn" size={13} />
             </button>
             <button
               type="button"
@@ -1948,7 +1949,7 @@ export function PriceChart({
               onClick={() => zoomChart(1.25)}
               className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
             >
-              <Minus size={13} />
+              <SlkUiGlyph name="zoomOut" size={13} />
             </button>
             <button
               type="button"
@@ -1957,7 +1958,7 @@ export function PriceChart({
               onClick={resetChartView}
               className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
             >
-              <RotateCcw size={11} />
+              <SlkUiGlyph name="resetView" size={13} />
             </button>
           </div>
           <button

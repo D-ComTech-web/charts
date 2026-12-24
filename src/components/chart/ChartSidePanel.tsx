@@ -33,6 +33,9 @@ import {
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { ObjectsDataDock } from "./ObjectTreeDock";
+import { SlkGlyphPicker } from "./SlkGlyphPicker";
+import { SlkGlyph } from "./slk-tool-icons";
+import { iconGlyphLabel, parseIconGlyph } from "@/lib/slk-glyphs";
 import { BiasAlertsPanel } from "./BiasAlertsPanel";
 import { NewsCalendarPanel, useCalendarFeed } from "./NewsCalendarPanel";
 import { Badge, Button, EmptyState, Field, Input, Select, Toggle } from "@/components/ui";
@@ -120,6 +123,18 @@ const KIND_ICON: Partial<Record<DrawingKind, string>> = {
   anchoredVolumeProfile: "vp",
   icon: "◉",
 };
+
+/** Object-row marker: SLK emoji image or icon glyph for Icon drawings, the compact text hint otherwise. */
+function DrawingRowGlyph({ kind, text, color }: { kind: DrawingKind; text?: string; color: string }) {
+  if (kind !== "icon") return <>{KIND_ICON[kind] ?? "•"}</>;
+  const glyph = parseIconGlyph(text);
+  if (glyph.kind === "emoji") {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={glyph.src} alt="" width={16} height={16} draggable={false} className="select-none" />;
+  }
+  if (glyph.kind === "icon") return <SlkGlyph markup={glyph.markup} size={16} className="text-ink" />;
+  return <span style={{ color }}>{glyph.text}</span>;
+}
 
 // ---------------------------------------------------------------------------
 // Indicator manager (used in the side panel and the toolbar modal)
@@ -739,6 +754,18 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                 <option value="dotted">Dotted</option>
               </Select>
             </Field>
+            {selected.kind === "icon" ? (
+              <Field label="Marker glyph">
+                <div className="space-y-1.5">
+                  <p className="text-[11px] text-muted">
+                    Current marker: <span className="font-medium text-ink">{iconGlyphLabel(selected.text)}</span>
+                  </p>
+                  <div className="overflow-hidden rounded-lg border border-line">
+                    <SlkGlyphPicker value={selected.text ?? ""} onPick={(encoded) => patch(selected.id, { text: encoded })} inline />
+                  </div>
+                </div>
+              </Field>
+            ) : null}
             {selected.kind === "text" ||
             selected.kind === "note" ||
             selected.kind === "callout" ||
@@ -749,7 +776,6 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
             selected.kind === "priceNote" ||
             selected.kind === "priceLabel" ||
             selected.kind === "flagMark" ||
-            selected.kind === "icon" ||
             selected.kind === "arrowUp" ||
             selected.kind === "arrowDown" ||
             selected.kind === "arrowMarker" ? (
@@ -759,26 +785,22 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                     ? "Text"
                     : selected.kind === "callout"
                       ? "Callout text"
-                      : selected.kind === "icon"
-                        ? "Marker glyph"
-                        : selected.kind === "priceNote"
-                          ? "Sub-label (optional)"
-                          : "Label (optional)"
+                      : selected.kind === "priceNote"
+                        ? "Sub-label (optional)"
+                        : "Label (optional)"
                 }
               >
                 <Input
                   value={selected.text ?? ""}
-                  maxLength={selected.kind === "icon" ? 4 : 120}
+                  maxLength={120}
                   placeholder={
                     selected.kind === "text" || selected.kind === "note"
                       ? "Note text"
                       : selected.kind === "callout"
                         ? "Callout text"
-                        : selected.kind === "icon"
-                          ? "◉"
-                          : selected.kind === "priceNote"
-                            ? "e.g. Target zone"
-                            : "e.g. Weekly open"
+                        : selected.kind === "priceNote"
+                          ? "e.g. Target zone"
+                          : "e.g. Weekly open"
                   }
                   onChange={(e) => patch(selected.id, { text: e.target.value })}
                   className="h-8 text-xs"
@@ -861,11 +883,15 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                 >
                   <button type="button" onClick={() => onSelectDrawing(isSel ? null : d.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title={meta.hint}>
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-[10px] font-semibold" style={{ color: d.color }}>
-                      {KIND_ICON[d.kind] ?? "•"}
+                      <DrawingRowGlyph kind={d.kind} text={d.text} color={d.color} />
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate text-xs font-medium text-ink">
-                        {d.kind === "text" || d.kind === "note" || d.kind === "callout" || d.kind === "icon" ? d.text?.trim() || meta.label : meta.label}
+                        {d.kind === "icon"
+                          ? iconGlyphLabel(d.text)
+                          : d.kind === "text" || d.kind === "note" || d.kind === "callout"
+                            ? d.text?.trim() || meta.label
+                            : meta.label}
                       </span>
                       <span className="block text-[10px] text-faint">
                         {d.points[0] ? `${fmtPrice(d.points[0].price)} · ${fmtDateTime(d.points[0].time * 1000)}` : ""}

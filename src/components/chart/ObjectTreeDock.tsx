@@ -12,6 +12,8 @@ import { cls, fmtCompact, fmtPrice } from "@/lib/format";
 import { instrumentLabel } from "@/lib/market/instruments";
 import { providerInfo, timeframeLabel, timeframeSeconds, type Candle } from "@/lib/types";
 import { drawingToolMeta, useChart, type ChartSlot, type Drawing, type DrawingKind } from "@/store/chart";
+import { SlkGlyph } from "./slk-tool-icons";
+import { iconGlyphLabel, parseIconGlyph } from "@/lib/slk-glyphs";
 import { DrawingSettingsModal } from "./DrawingSettingsModal";
 import { usePreferences } from "@/store/preferences";
 
@@ -189,7 +191,8 @@ function ObjectTreeList({
       <ul className="space-y-0.5">
         {drawings.map((d) => {
           const meta = drawingToolMeta(d.kind);
-          const name = meta.label;
+          const glyph = d.kind === "icon" ? parseIconGlyph(d.text) : null;
+          const name = glyph ? glyph.label : meta.label;
           const isSel = d.id === selectedDrawingId;
           return (
             <li
@@ -208,7 +211,16 @@ function ObjectTreeList({
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
                 <span className="flex w-4 shrink-0 items-center justify-center text-[12px] font-semibold leading-none" style={{ color: d.color }}>
-                  {DRAWING_ICON[d.kind] ?? "•"}
+                  {glyph?.kind === "emoji" ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={glyph.src} alt="" width={15} height={15} draggable={false} className="select-none" />
+                  ) : glyph?.kind === "icon" ? (
+                    <SlkGlyph markup={glyph.markup} size={15} className="text-ink" />
+                  ) : glyph ? (
+                    glyph.text
+                  ) : (
+                    (DRAWING_ICON[d.kind] ?? "•")
+                  )}
                 </span>
                 <span className="truncate text-[12.5px] text-ink">{name}</span>
               </button>

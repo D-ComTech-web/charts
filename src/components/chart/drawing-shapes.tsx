@@ -23,6 +23,7 @@ import {
   smoothPath,
 } from "@/lib/drawing-geometry";
 import { computeVolumeProfile } from "@/lib/volume-profile";
+import { parseIconGlyph } from "@/lib/slk-glyphs";
 import {
   fibLevelColor,
   fibLevelFraction,
@@ -1580,14 +1581,26 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
     case "icon": {
       if (pts.length < 1) return null;
       const p = pts[0]!;
-      const glyph = d.text?.trim() || "◉";
+      const glyph = parseIconGlyph(d.text);
+      const size = 28;
+      const half = size / 2;
       return (
         <g key={d.id}>
-          <circle cx={p.x} cy={p.y} r={12} fill={withAlpha(pal.surface2, 0.88)} stroke={withAlpha(color, 0.65)} strokeWidth={1} style={{ pointerEvents: "none" }} />
-          <text x={p.x} y={p.y + 5} textAnchor="middle" fill={color} fontSize={15} fontWeight={700} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ pointerEvents: "none", userSelect: "none" }}>
-            {glyph}
-          </text>
-          <circle cx={p.x} cy={p.y} r={15} {...allHit} />
+          {glyph.kind === "emoji" ? (
+            <image href={glyph.src} x={p.x - half} y={p.y - half} width={size} height={size} preserveAspectRatio="xMidYMid meet" style={{ pointerEvents: "none" }} />
+          ) : glyph.kind === "icon" ? (
+            <g
+              color={color}
+              style={{ pointerEvents: "none" }}
+              transform={`translate(${p.x - half} ${p.y - half}) scale(${size / 24})`}
+              dangerouslySetInnerHTML={{ __html: glyph.markup }}
+            />
+          ) : (
+            <text x={p.x} y={p.y + 7} textAnchor="middle" fill={color} fontSize={22} fontWeight={700} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ pointerEvents: "none", userSelect: "none" }}>
+              {glyph.text}
+            </text>
+          )}
+          <circle cx={p.x} cy={p.y} r={half + 2} {...allHit} />
         </g>
       );
     }
