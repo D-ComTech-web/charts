@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { defaultIndicatorParams, type IndicatorType } from "@/lib/indicators";
+import type { LineStyleKind } from "@/lib/drawing-geometry";
 import { uid } from "@/lib/format";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
@@ -71,13 +72,23 @@ export type DrawingKind =
   | "vertical"
   | "channel"
   | "rect"
+  | "ellipse"
+  | "triangle"
+  | "pitchfork"
   | "fib"
   | "fibExt"
+  | "fibChannel"
+  | "fibTimeZone"
   | "text"
   | "arrow"
+  | "callout"
+  | "brush"
   | "long"
   | "short"
-  | "measure";
+  | "measure"
+  | "dateRange"
+  | "priceRange"
+  | "abcd";
 
 export type DrawingTool = "cursor" | DrawingKind;
 
@@ -93,6 +104,7 @@ export interface Drawing {
   points: DrawingPoint[];
   color: string;
   width: number;
+  lineStyle?: LineStyleKind;
   text?: string;
   locked?: boolean;
   hidden?: boolean;
@@ -100,14 +112,23 @@ export interface Drawing {
   createdAt: string;
 }
 
+export interface ToolStyle {
+  color: string;
+  width: number;
+  lineStyle: LineStyleKind;
+}
+
 export type DrawingMap = Record<string, Drawing[]>;
+
+export type DrawingGroup = "Lines" | "Channels & shapes" | "Fibonacci" | "Patterns" | "Positions & measure" | "Annotation";
 
 export interface DrawingToolMeta {
   kind: DrawingKind;
   label: string;
   hint: string;
-  points: 1 | 2;
-  group: "Lines" | "Channels & shapes" | "Fibonacci" | "Positions & measure" | "Annotation";
+  /** Number of anchor points; 0 = freehand drag tool. */
+  points: number;
+  group: DrawingGroup;
 }
 
 export const DRAWING_TOOLS: DrawingToolMeta[] = [
@@ -116,15 +137,25 @@ export const DRAWING_TOOLS: DrawingToolMeta[] = [
   { kind: "extended", label: "Extended line", hint: "Click two points; line extends both ways.", points: 2, group: "Lines" },
   { kind: "horizontal", label: "Horizontal line", hint: "Click a price level.", points: 1, group: "Lines" },
   { kind: "vertical", label: "Vertical line", hint: "Click a time.", points: 1, group: "Lines" },
-  { kind: "arrow", label: "Arrow", hint: "Click start and arrow tip.", points: 2, group: "Annotation" },
   { kind: "channel", label: "Parallel channel", hint: "Click two points along the channel.", points: 2, group: "Channels & shapes" },
   { kind: "rect", label: "Rectangle", hint: "Click two opposite corners.", points: 2, group: "Channels & shapes" },
+  { kind: "ellipse", label: "Ellipse", hint: "Click two opposite corners of the bounding box.", points: 2, group: "Channels & shapes" },
+  { kind: "triangle", label: "Triangle", hint: "Click three corners of the triangle.", points: 3, group: "Channels & shapes" },
+  { kind: "pitchfork", label: "Pitchfork", hint: "Click the pivot, then two swing points for the tines.", points: 3, group: "Channels & shapes" },
   { kind: "fib", label: "Fib retracement", hint: "Click swing start and swing end.", points: 2, group: "Fibonacci" },
   { kind: "fibExt", label: "Fib extension", hint: "Click swing start and swing end.", points: 2, group: "Fibonacci" },
+  { kind: "fibChannel", label: "Fib channel", hint: "Click trend start, trend end, then the channel width point.", points: 3, group: "Fibonacci" },
+  { kind: "fibTimeZone", label: "Fib time zone", hint: "Click the start and end of the time unit.", points: 2, group: "Fibonacci" },
+  { kind: "abcd", label: "ABCD pattern", hint: "Click A, B, C then D to complete the pattern.", points: 4, group: "Patterns" },
   { kind: "long", label: "Long position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Positions & measure" },
   { kind: "short", label: "Short position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Positions & measure" },
   { kind: "measure", label: "Measure", hint: "Click start and end to measure move, %, and bars.", points: 2, group: "Positions & measure" },
-  { kind: "text", label: "Text note", hint: "Click a location, then edit the text in properties.", points: 1, group: "Annotation" },
+  { kind: "priceRange", label: "Price range", hint: "Click two prices to measure the range and percentage.", points: 2, group: "Positions & measure" },
+  { kind: "dateRange", label: "Date range", hint: "Click the start and end dates to measure duration and bars.", points: 2, group: "Positions & measure" },
+  { kind: "arrow", label: "Arrow", hint: "Click start and arrow tip.", points: 2, group: "Annotation" },
+  { kind: "text", label: "Text note", hint: "Click a location, then type inline or edit in properties.", points: 1, group: "Annotation" },
+  { kind: "callout", label: "Callout", hint: "Click the chart point, then the label position.", points: 2, group: "Annotation" },
+  { kind: "brush", label: "Brush", hint: "Click and drag to draw a freehand line.", points: 0, group: "Annotation" },
 ];
 
 export function drawingToolMeta(kind: DrawingKind): DrawingToolMeta {
@@ -183,6 +214,8 @@ export interface ChartState {
   magnet: boolean;
   keepDrawing: boolean;
   drawings: DrawingMap;
+  /** Last used style per tool, so new drawings of the same kind reuse it. */
+  toolStyles: Partial<Record<DrawingKind, ToolStyle>>;
   past: DrawingMap[];
   future: DrawingMap[];
   savedLayouts: SavedLayout[];
@@ -205,6 +238,7 @@ export interface ChartState {
   setActiveTool: (tool: DrawingTool) => void;
   setMagnet: (on: boolean) => void;
   setKeepDrawing: (on: boolean) => void;
+  setToolStyle: (kind: DrawingKind, patch: Partial<ToolStyle>) => void;
 
   snapshotDrawings: () => void;
   addDrawing: (key: string, drawing: Omit<Drawing, "id" | "createdAt">) => string;
@@ -248,6 +282,7 @@ export const useChart = create<ChartState>()(
       magnet: false,
       keepDrawing: false,
       drawings: {},
+      toolStyles: {},
       past: [],
       future: [],
       savedLayouts: [],
@@ -299,6 +334,10 @@ export const useChart = create<ChartState>()(
       setActiveTool: (tool) => set({ activeTool: tool }),
       setMagnet: (on) => set({ magnet: on }),
       setKeepDrawing: (on) => set({ keepDrawing: on }),
+      setToolStyle: (kind, patch) => {
+        const prev = get().toolStyles[kind] ?? { color: "#2962ff", width: 1.4, lineStyle: "solid" as LineStyleKind };
+        set({ toolStyles: { ...get().toolStyles, [kind]: { ...prev, ...patch } } });
+      },
 
       snapshotDrawings: () => {
         const { drawings, past } = get();
@@ -409,6 +448,7 @@ export const useChart = create<ChartState>()(
         magnet: s.magnet,
         keepDrawing: s.keepDrawing,
         drawings: s.drawings,
+        toolStyles: s.toolStyles,
         savedLayouts: s.savedLayouts,
       }),
     },

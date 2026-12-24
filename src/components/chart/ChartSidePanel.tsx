@@ -57,13 +57,23 @@ const KIND_ICON: Record<DrawingKind, string> = {
   vertical: "│",
   channel: "▱",
   rect: "▭",
+  ellipse: "○",
+  triangle: "△",
+  pitchfork: "⑂",
   fib: "ƒ",
   fibExt: "ƒ⁺",
+  fibChannel: "ƒc",
+  fibTimeZone: "ƒt",
   text: "T",
   arrow: "→",
+  callout: "▣",
+  brush: "✎",
   long: "▲",
   short: "▼",
   measure: "⇕",
+  dateRange: "▤",
+  priceRange: "↕",
+  abcd: "AB",
 };
 
 // ---------------------------------------------------------------------------
@@ -438,6 +448,15 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
 
   const patch = (id: string, p: Partial<Drawing>, history = true) => useChart.getState().updateDrawing(slotKey, id, p, history);
   const selectedMeta = selected ? drawingToolMeta(selected.kind) : null;
+  const patchStyle = (p: Partial<Pick<Drawing, "color" | "width" | "lineStyle">>) => {
+    if (!selected) return;
+    patch(selected.id, p);
+    useChart.getState().setToolStyle(selected.kind, {
+      color: p.color ?? selected.color,
+      width: p.width ?? selected.width,
+      lineStyle: p.lineStyle ?? selected.lineStyle ?? "solid",
+    });
+  };
 
   return (
     <div className="space-y-3">
@@ -455,13 +474,13 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                 <input
                   type="color"
                   value={/^#[0-9a-fA-F]{6}$/.test(selected.color) ? selected.color : "#2962ff"}
-                  onChange={(e) => patch(selected.id, { color: e.target.value })}
+                  onChange={(e) => patchStyle({ color: e.target.value })}
                   className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
                   aria-label="Drawing colour"
                 />
               </Field>
               <Field label="Line width">
-                <Select value={String(selected.width)} onChange={(e) => patch(selected.id, { width: Number(e.target.value) })} className="h-8 text-xs">
+                <Select value={String(selected.width)} onChange={(e) => patchStyle({ width: Number(e.target.value) })} className="h-8 text-xs">
                   <option value="1">Thin (1)</option>
                   <option value="1.4">Regular (1.4)</option>
                   <option value="1.8">Medium (1.8)</option>
@@ -470,12 +489,24 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                 </Select>
               </Field>
             </div>
-            {selected.kind === "text" || selected.kind === "horizontal" || selected.kind === "rect" ? (
-              <Field label={selected.kind === "text" ? "Text" : "Label (optional)"}>
+            <Field label="Line style" hint="New drawings of this tool reuse the selected colour, width and line style.">
+              <Select
+                value={selected.lineStyle ?? "solid"}
+                onChange={(e) => patchStyle({ lineStyle: e.target.value as Drawing["lineStyle"] })}
+                className="h-8 text-xs"
+                aria-label="Drawing line style"
+              >
+                <option value="solid">Solid</option>
+                <option value="dashed">Dashed</option>
+                <option value="dotted">Dotted</option>
+              </Select>
+            </Field>
+            {selected.kind === "text" || selected.kind === "callout" || selected.kind === "horizontal" || selected.kind === "rect" ? (
+              <Field label={selected.kind === "text" ? "Text" : selected.kind === "callout" ? "Callout text" : "Label (optional)"}>
                 <Input
                   value={selected.text ?? ""}
                   maxLength={120}
-                  placeholder={selected.kind === "text" ? "Note text" : "e.g. Weekly open"}
+                  placeholder={selected.kind === "text" ? "Note text" : selected.kind === "callout" ? "Callout text" : "e.g. Weekly open"}
                   onChange={(e) => patch(selected.id, { text: e.target.value })}
                   className="h-8 text-xs"
                 />
@@ -518,7 +549,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
         </div>
       ) : (
         <p className="rounded-[10px] border border-dashed border-line px-3 py-2.5 text-[11px] leading-relaxed text-muted">
-          Pick a tool from the left rail and click the chart to draw. Click a drawing to select it — drag handles to reshape, or edit colour, text and R:R here. Backspace deletes a selected drawing.
+          Pick a tool from the left rail and click the chart to draw (multi-point tools ask for each anchor, Brush is click-and-drag). Click a drawing to select it — drag handles to reshape, or edit colour, line style, text and R:R here. Backspace deletes a selected drawing.
         </p>
       )}
 
@@ -541,7 +572,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
           ) : null}
         </div>
         {drawings.length === 0 ? (
-          <EmptyState icon={<Layers size={18} />} title="No drawings on this chart" description="Tools include trend lines, channels, Fibonacci, positions and measure." className="rounded-[10px] border border-dashed border-line py-6" />
+          <EmptyState icon={<Layers size={18} />} title="No drawings on this chart" description="Tools include trend lines, channels, shapes, pitchfork, Fibonacci, ABCD patterns, positions, measure and freehand brush." className="rounded-[10px] border border-dashed border-line py-6" />
         ) : (
           <ul className="space-y-1">
             {drawings.map((d) => {
@@ -560,9 +591,9 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                       {KIND_ICON[d.kind]}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate text-xs font-medium text-ink">{d.kind === "text" && d.text ? d.text : meta.label}</span>
+                      <span className="block truncate text-xs font-medium text-ink">{d.kind === "text" || d.kind === "callout" ? d.text?.trim() || meta.label : meta.label}</span>
                       <span className="block text-[10px] text-faint">
-                        {d.points[0] ? `${fmtPrice(d.points[0].price)} · ${fmtDateTime(d.points[0].time)}` : ""}
+                        {d.points[0] ? `${fmtPrice(d.points[0].price)} · ${fmtDateTime(d.points[0].time * 1000)}` : ""}
                       </span>
                     </span>
                   </button>

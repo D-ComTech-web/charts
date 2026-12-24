@@ -111,7 +111,20 @@ export function defaultDrawingColor(kind: DrawingKind, palette: ChartPalette): s
   switch (kind) {
     case "fib":
     case "fibExt":
+    case "fibChannel":
+    case "fibTimeZone":
+    case "abcd":
       return "#f59e0b";
+    case "ellipse":
+    case "triangle":
+    case "priceRange":
+      return palette.info;
+    case "pitchfork":
+    case "dateRange":
+      return palette.purple;
+    case "callout":
+    case "brush":
+      return palette.accent;
     case "long":
       return palette.up;
     case "short":
