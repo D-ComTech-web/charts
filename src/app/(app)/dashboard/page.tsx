@@ -23,6 +23,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { InstrumentIcon } from "@/components/instrument-icon";
 import { Badge, Callout, Card, CardHeader, EmptyState, PageHeader, Skeleton, StatCard, StatusPill } from "@/components/ui";
 import { fetchAiStatus } from "@/lib/client/api";
 import { useQuotes } from "@/lib/client/queries";
@@ -237,9 +238,7 @@ export default function DashboardPage() {
                         <tr key={symbol} className="transition-colors hover:bg-surface-2/60">
                           <td className="px-4 py-2.5 sm:px-5">
                             <div className="flex items-center gap-2.5">
-                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 text-[10px] font-bold text-accent">
-                                {instrumentLabel(provider, symbol).slice(0, 4).toUpperCase()}
-                              </span>
+                              <InstrumentIcon provider={provider} symbol={symbol} display={instrumentLabel(provider, symbol)} size={28} />
                               <div className="min-w-0">
                                 <p className="truncate text-sm font-semibold text-ink">{instrumentLabel(provider, symbol)}</p>
                                 <p className="truncate text-[10.5px] text-faint">{symbol}</p>

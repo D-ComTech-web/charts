@@ -18,6 +18,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Modal, PageHeader, Skeleton, StatusPill, Textarea } from "@/components/ui";
 import { fetchQuotes, type QuotesResponse } from "@/lib/client/api";
@@ -253,9 +254,7 @@ export default function WatchlistPage() {
                         <td className="px-4 py-3 text-center text-[11px] text-faint sm:px-5">{idx + 1}</td>
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-2.5">
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 text-[10px] font-bold text-accent">
-                              {instrumentLabel(item.provider, item.symbol).slice(0, 4).toUpperCase()}
-                            </span>
+                            <InstrumentIcon provider={item.provider} symbol={item.symbol} display={instrumentLabel(item.provider, item.symbol)} size={30} />
                             <div className="min-w-0">
                               <p className="flex items-center gap-2">
                                 <span className="truncate text-sm font-semibold text-ink">{instrumentLabel(item.provider, item.symbol)}</span>

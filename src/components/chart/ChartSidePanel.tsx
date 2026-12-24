@@ -1,31 +1,51 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpRight,
+  BellPlus,
+  BellRing,
   Brain,
+  Check,
+  ChevronDown,
   Eye,
   EyeOff,
   Layers,
   Lock,
   LockOpen,
   Plus,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  Star,
   Trash2,
+  TrendingUp,
   X,
+  type LucideIcon,
 } from "lucide-react";
+import { InstrumentIcon } from "@/components/instrument-icon";
+import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { Badge, Button, EmptyState, Field, Input, Select, Toggle } from "@/components/ui";
-import { fmtDateTime, fmtPct, fmtPrice, cls } from "@/lib/format";
+import { fetchAiStatus, streamAi } from "@/lib/client/api";
+import { useQuotes } from "@/lib/client/queries";
+import { toast } from "@/lib/client/toast";
+import { buildAnalysisContext } from "@/lib/ai-context";
+import { ALERT_CONDITIONS, alertConditionDef, type AlertConditionType } from "@/lib/alerts";
+import { cls, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
 import { INDICATOR_DEFS, indicatorDef, latestIndicatorSnapshot, type IndicatorType } from "@/lib/indicators";
-import { DRAWING_TOOLS, drawingToolMeta, type ChartSlot, type Drawing, type DrawingKind } from "@/store/chart";
-import { useChart } from "@/store/chart";
+import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { analyzeStructure } from "@/lib/structure";
-import type { Candle } from "@/lib/types";
-import { timeframeLabel } from "@/lib/types";
-import { instrumentLabel } from "@/lib/market/instruments";
-import { useMemo } from "react";
+import { providerInfo, timeframeLabel, type Candle, type ProviderId } from "@/lib/types";
+import { useAi } from "@/store/ai";
+import { useAlerts } from "@/store/alerts";
+import { DRAWING_TOOLS, drawingContextKey, drawingToolMeta, useChart, type ChartSlot, type Drawing, type DrawingKind } from "@/store/chart";
+import { usePreferences } from "@/store/preferences";
+import { useWatchlist } from "@/store/watchlist";
 
-export type PanelTab = "objects" | "indicators" | "structure";
+export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "alerts" | "ai";
 
 const EMPTY: Drawing[] = [];
 
@@ -65,15 +85,15 @@ export function IndicatorManager() {
   const selectedDisabled = !addable.some((d) => d.type === addType);
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-xl border border-line bg-surface-2/60 p-3">
+    <div className="space-y-3">
+      <div className="rounded-[10px] border border-line bg-surface-2/60 p-3">
         <p className="text-xs font-semibold text-ink">Add indicator</p>
         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
           <Select
             value={selectedDisabled ? (addable[0]?.type ?? "rsi") : addType}
             onChange={(e) => setAddType(e.target.value as IndicatorType)}
             aria-label="Indicator to add"
-            className="flex-1"
+            className="h-8 flex-1 text-xs"
           >
             {addable.map((d) => (
               <option key={d.type} value={d.type}>
@@ -83,7 +103,8 @@ export function IndicatorManager() {
           </Select>
           <Button
             variant="primary"
-            icon={<Plus size={15} />}
+            size="sm"
+            icon={<Plus size={14} />}
             onClick={() => {
               const t = selectedDisabled ? addable[0]?.type : addType;
               if (!t) return;
@@ -106,13 +127,13 @@ export function IndicatorManager() {
           <span className="text-[11px] text-faint">{indicators.filter((i) => i.visible).length} visible</span>
         </div>
         {indicators.length === 0 ? (
-          <EmptyState icon={<Layers size={18} />} title="No indicators yet" description="Add a moving average, oscillator or overlay above." className="rounded-xl border border-dashed border-line" />
+          <EmptyState icon={<Layers size={18} />} title="No indicators yet" description="Add a moving average, oscillator or overlay above." className="rounded-[10px] border border-dashed border-line" />
         ) : (
           <ul className="space-y-2">
             {indicators.map((ind) => {
               const def = indicatorDef(ind.type);
               return (
-                <li key={ind.id} className={cls("rounded-xl border border-line bg-surface p-3", !ind.visible && "opacity-60")}>
+                <li key={ind.id} className={cls("rounded-[10px] border border-line bg-surface p-2.5", !ind.visible && "opacity-60")}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2 font-mono text-[10px] font-semibold text-accent">
@@ -145,7 +166,7 @@ export function IndicatorManager() {
                     </div>
                   </div>
                   {def.params.length > 0 ? (
-                    <div className="mt-2.5 grid grid-cols-2 gap-2">
+                    <div className="mt-2 grid grid-cols-2 gap-2">
                       {def.params.map((p) => {
                         const value = ind.params[p.key] ?? p.default;
                         return (
@@ -183,6 +204,230 @@ export function IndicatorManager() {
 }
 
 // ---------------------------------------------------------------------------
+// Watchlist dock panel (real quotes + CRUD through the shared watchlist store)
+// ---------------------------------------------------------------------------
+
+function WatchlistPanel({ slot, onSelectInstrument }: { slot: ChartSlot; onSelectInstrument?: (provider: ProviderId, symbol: string) => void }) {
+  const lists = useWatchlist((s) => s.lists);
+  const activeListId = useWatchlist((s) => s.activeListId);
+  const setActiveList = useWatchlist((s) => s.setActiveList);
+  const addList = useWatchlist((s) => s.addList);
+  const addItem = useWatchlist((s) => s.addItem);
+  const removeItem = useWatchlist((s) => s.removeItem);
+  const quotesPollMs = usePreferences((s) => s.quotesPollMs);
+
+  const activeList = lists.find((l) => l.id === activeListId) ?? lists[0];
+  const items = activeList?.items ?? [];
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  const symbolsByProvider = useMemo(() => {
+    const groups: Record<ProviderId, string[]> = { binance: [], yahoo: [], demo: [] };
+    for (const it of items) groups[it.provider].push(it.symbol);
+    return groups;
+  }, [items]);
+
+  const binanceQ = useQuotes("binance", symbolsByProvider.binance, quotesPollMs);
+  const yahooQ = useQuotes("yahoo", symbolsByProvider.yahoo, quotesPollMs);
+  const demoQ = useQuotes("demo", symbolsByProvider.demo, quotesPollMs);
+
+  const quoteMap = useMemo(() => {
+    const map = new Map<string, { price: number; changePercent: number; status: string }>();
+    for (const [provider, q] of [
+      ["binance", binanceQ.data],
+      ["yahoo", yahooQ.data],
+      ["demo", demoQ.data],
+    ] as const) {
+      for (const quote of q?.quotes ?? []) map.set(`${provider}:${quote.symbol}`, quote);
+    }
+    return map;
+  }, [binanceQ.data, yahooQ.data, demoQ.data]);
+
+  const anyLoading = binanceQ.isFetching || yahooQ.isFetching || demoQ.isFetching;
+  const allError = items.length > 0 && binanceQ.isError && yahooQ.isError && demoQ.isError;
+  const hasYahoo = symbolsByProvider.yahoo.length > 0;
+  const hasBinance = symbolsByProvider.binance.length > 0;
+  const hasDemo = symbolsByProvider.demo.length > 0;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-2">
+        <div className="relative min-w-0" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            className="focus-ring flex h-7 max-w-[200px] items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold text-ink transition hover:bg-surface-2"
+          >
+            <span className="truncate">{activeList?.name ?? "Watchlist"}</span>
+            <ChevronDown size={13} className="shrink-0 text-muted" />
+          </button>
+          {menuOpen ? (
+            <div className="absolute left-0 top-full z-50 mt-1 w-60 rounded-[10px] border border-line bg-surface p-1 shadow-[var(--c-shadow)] animate-fade-up" role="menu">
+              <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-faint">Watchlists</p>
+              {lists.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActiveList(l.id);
+                    setMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-ink transition hover:bg-surface-2"
+                >
+                  <span className="truncate">{l.name}</span>
+                  {l.id === activeList?.id ? <Check size={13} className="text-accent" /> : <span className="text-[10px] text-faint">{l.items.length}</span>}
+                </button>
+              ))}
+              <div className="my-1 h-px bg-line" />
+              <button
+                type="button"
+                onClick={() => {
+                  addList("New watchlist");
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-ink transition hover:bg-surface-2"
+              >
+                <Plus size={13} /> New watchlist
+              </button>
+              <Link
+                href="/watchlist"
+                onClick={() => setMenuOpen(false)}
+                className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition hover:bg-surface-2 hover:text-ink"
+              >
+                Manage watchlists <ArrowUpRight size={12} />
+              </Link>
+            </div>
+          ) : null}
+        </div>
+        <div className="flex-1" />
+        {anyLoading ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" title="Refreshing quotes" /> : null}
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          title="Add symbol to watchlist"
+          aria-label="Add symbol to watchlist"
+          className="focus-ring flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+        >
+          <Plus size={15} />
+        </button>
+      </div>
+
+      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_64px_60px_20px] gap-2 border-b border-line px-3 py-1.5 text-[10.5px] font-medium uppercase tracking-wide text-faint">
+        <span>Symbol</span>
+        <span className="text-right">Last</span>
+        <span className="text-right">Chg%</span>
+        <span />
+      </div>
+
+      {items.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 text-center">
+          <p className="text-[13px] font-medium text-ink">No symbols in this list</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted">Add a market to start tracking live quotes next to your chart.</p>
+          <Button variant="primary" size="sm" icon={<Plus size={14} />} className="mt-3" onClick={() => setAddOpen(true)}>
+            Add symbol
+          </Button>
+        </div>
+      ) : (
+        <ul className="min-h-0 flex-1 overflow-y-auto py-1">
+          {items.map((item) => {
+            const q = quoteMap.get(`${item.provider}:${item.symbol}`);
+            const up = q ? q.changePercent >= 0 : true;
+            const isCurrent = item.provider === slot.provider && item.symbol === slot.symbol;
+            return (
+              <li key={item.id} className={cls("group flex h-8 items-center pr-1 transition-colors hover:bg-surface-2", isCurrent && "bg-surface-2")}>
+                <button
+                  type="button"
+                  onClick={() => onSelectInstrument?.(item.provider, item.symbol)}
+                  title={`Open ${instrumentLabel(item.provider, item.symbol)} on chart`}
+                  className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 text-left"
+                >
+                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <InstrumentIcon provider={item.provider} symbol={item.symbol} size={16} />
+                    <span className={cls("truncate text-[13px] font-medium", isCurrent ? "text-ink" : "text-ink/90")}>{instrumentLabel(item.provider, item.symbol)}</span>
+                    <span className="hidden text-[9px] uppercase tracking-wide text-faint xl:inline">{item.provider === "yahoo" ? "YF" : item.provider === "binance" ? "BN" : "SMP"}</span>
+                  </span>
+                  <span className="tabular w-[64px] shrink-0 text-right text-[12.5px] text-ink">{q ? fmtPrice(q.price) : "—"}</span>
+                  <span className={cls("tabular w-[60px] shrink-0 text-right text-[12px] font-medium", q ? (up ? "text-up" : "text-down") : "text-faint")}>
+                    {q ? fmtPct(q.changePercent) : "—"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeList) removeItem(activeList.id, item.id);
+                  }}
+                  title={`Remove ${instrumentLabel(item.provider, item.symbol)} from ${activeList?.name ?? "watchlist"}`}
+                  aria-label={`Remove ${instrumentLabel(item.provider, item.symbol)} from watchlist`}
+                  className="focus-ring flex h-6 w-5 shrink-0 items-center justify-center rounded text-faint opacity-0 transition hover:bg-down/10 hover:text-down group-hover:opacity-100 max-lg:opacity-60"
+                >
+                  <X size={12} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <div className="flex shrink-0 items-center gap-1.5 border-t border-line px-3 py-2 text-[10.5px] text-faint">
+        {allError ? (
+          <span className="text-down">Quotes unavailable — retrying automatically</span>
+        ) : (
+          <>
+            <span className={cls("h-1.5 w-1.5 rounded-full", hasBinance ? "bg-up animate-dot" : hasYahoo ? "bg-warn" : hasDemo ? "bg-purple" : "bg-faint")} />
+            <span>
+              {hasBinance ? "Live · Binance" : hasYahoo ? "Delayed · Yahoo Finance" : hasDemo ? "Sample data" : providerInfo(slot.provider).label}
+              {hasBinance && hasYahoo ? " + Yahoo" : ""}
+            </span>
+          </>
+        )}
+      </div>
+
+      <InstrumentPickerModal
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        current={null}
+        title="Add symbol to watchlist"
+        subtitle={`Pick a market to add to “${activeList?.name ?? "Watchlist"}”.`}
+        onSelect={(provider, symbol) => {
+          if (!activeList) {
+            toast("No watchlist selected", { kind: "warning", message: "Create a watchlist first from the list menu." });
+            setAddOpen(false);
+            return;
+          }
+          const added = addItem(activeList.id, provider, symbol);
+          if (added) {
+            toast("Added to watchlist", { kind: "success", message: `${instrumentLabel(provider, symbol)} is now tracked in “${activeList.name}”.` });
+          } else {
+            toast("Already in watchlist", { kind: "info", message: `${instrumentLabel(provider, symbol)} is already in “${activeList.name}”.` });
+          }
+          setAddOpen(false);
+        }}
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Objects / drawings panel
 // ---------------------------------------------------------------------------
 
@@ -195,9 +440,9 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
   const selectedMeta = selected ? drawingToolMeta(selected.kind) : null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {selected ? (
-        <div className="rounded-xl border border-accent/30 bg-accent/[0.04] p-3">
+        <div className="rounded-[10px] border border-accent/30 bg-accent/[0.04] p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-ink">Selected · {selectedMeta?.label ?? selected.kind}</p>
             <button type="button" onClick={() => onSelectDrawing(null)} className="rounded-md p-1 text-faint hover:bg-surface-2 hover:text-ink" aria-label="Deselect drawing">
@@ -209,9 +454,9 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
               <Field label="Colour">
                 <input
                   type="color"
-                  value={/^#[0-9a-fA-F]{6}$/.test(selected.color) ? selected.color : "#38bdf8"}
+                  value={/^#[0-9a-fA-F]{6}$/.test(selected.color) ? selected.color : "#2962ff"}
                   onChange={(e) => patch(selected.id, { color: e.target.value })}
-                  className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface-2 p-1"
+                  className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
                   aria-label="Drawing colour"
                 />
               </Field>
@@ -254,16 +499,8 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
               </Field>
             ) : null}
             <div className="grid grid-cols-2 gap-2">
-              <Toggle
-                checked={Boolean(selected.locked)}
-                onChange={(v) => patch(selected.id, { locked: v })}
-                label={<span className="text-xs">Lock</span>}
-              />
-              <Toggle
-                checked={Boolean(selected.hidden)}
-                onChange={(v) => patch(selected.id, { hidden: v })}
-                label={<span className="text-xs">Hide</span>}
-              />
+              <Toggle checked={Boolean(selected.locked)} onChange={(v) => patch(selected.id, { locked: v })} label={<span className="text-xs">Lock</span>} />
+              <Toggle checked={Boolean(selected.hidden)} onChange={(v) => patch(selected.id, { hidden: v })} label={<span className="text-xs">Hide</span>} />
             </div>
             <Button
               variant="danger"
@@ -280,7 +517,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
           </div>
         </div>
       ) : (
-        <p className="rounded-xl border border-dashed border-line px-3 py-2.5 text-[11px] leading-relaxed text-muted">
+        <p className="rounded-[10px] border border-dashed border-line px-3 py-2.5 text-[11px] leading-relaxed text-muted">
           Pick a tool from the left rail and click the chart to draw. Click a drawing to select it — drag handles to reshape, or edit colour, text and R:R here. Backspace deletes a selected drawing.
         </p>
       )}
@@ -292,7 +529,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
             <button
               type="button"
               onClick={() => {
-                if (window.confirm(`Remove all ${drawings.length} drawings from this chart? You can undo with Ctrl+Z in your browser or the Undo button.`)) {
+                if (window.confirm(`Remove all ${drawings.length} drawings from this chart? You can undo with Ctrl+Z or the Undo button.`)) {
                   useChart.getState().clearContextDrawings(slotKey);
                   onSelectDrawing(null);
                 }
@@ -304,7 +541,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
           ) : null}
         </div>
         {drawings.length === 0 ? (
-          <EmptyState icon={<Layers size={18} />} title="No drawings on this chart" description="Tools include trend lines, channels, Fibonacci, positions and measure." className="rounded-xl border border-dashed border-line py-6" />
+          <EmptyState icon={<Layers size={18} />} title="No drawings on this chart" description="Tools include trend lines, channels, Fibonacci, positions and measure." className="rounded-[10px] border border-dashed border-line py-6" />
         ) : (
           <ul className="space-y-1">
             {drawings.map((d) => {
@@ -314,7 +551,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                 <li
                   key={d.id}
                   className={cls(
-                    "flex items-center gap-2 rounded-lg border px-2 py-1.5 transition",
+                    "flex items-center gap-1.5 rounded-lg border px-2 py-1.5 transition",
                     isSel ? "border-accent/40 bg-accent/10" : "border-transparent hover:border-line hover:bg-surface-2",
                   )}
                 >
@@ -323,9 +560,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                       {KIND_ICON[d.kind]}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate text-xs font-medium text-ink">
-                        {d.kind === "text" && d.text ? d.text : meta.label}
-                      </span>
+                      <span className="block truncate text-xs font-medium text-ink">{d.kind === "text" && d.text ? d.text : meta.label}</span>
                       <span className="block text-[10px] text-faint">
                         {d.points[0] ? `${fmtPrice(d.points[0].price)} · ${fmtDateTime(d.points[0].time)}` : ""}
                       </span>
@@ -402,9 +637,9 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
   const display = instrumentLabel(slot.provider, slot.symbol);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={trendTone}>Trend · {trendLabel}</Badge>
           {structure.lastEvent ? (
             <Badge tone={structure.lastEvent.direction === "bullish" ? "up" : "down"}>
@@ -431,13 +666,12 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
         ].map((x) => (
           <div key={x.label} className="rounded-lg border border-line bg-surface-2/60 px-2.5 py-2">
             <p className="text-[10px] font-medium uppercase tracking-wide text-faint">{x.label}</p>
-            <p className="tabular mt-0.5 text-sm font-semibold text-ink">{x.value}</p>
+            <p className="tabular mt-0.5 text-[13px] font-semibold text-ink">{x.value}</p>
           </div>
         ))}
       </div>
 
-      {/* Dealing range */}
-      <div className="rounded-xl border border-line bg-surface p-3">
+      <div className="rounded-[10px] border border-line bg-surface p-3">
         <div className="flex items-center justify-between">
           <p className="text-xs font-semibold text-ink">Dealing range</p>
           <Badge tone={dr.zone === "premium" ? "warn" : dr.zone === "discount" ? "up" : "neutral"}>{dr.zone}</Badge>
@@ -516,7 +750,7 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
         )}
       </div>
 
-      <div className="rounded-xl border border-line bg-surface-2/60 p-3 text-[11px] leading-relaxed text-muted">
+      <div className="rounded-[10px] border border-line bg-surface-2/60 p-3 text-[11px] leading-relaxed text-muted">
         <p className="flex items-center gap-1.5 font-semibold text-ink"><Brain size={13} className="text-accent" /> Want the full picture?</p>
         <p className="mt-1">The Intelligence page adds multi-timeframe alignment, liquidity sweeps and indicator context.</p>
         <div className="mt-2.5 flex flex-col gap-1.5">
@@ -540,8 +774,461 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
 }
 
 // ---------------------------------------------------------------------------
+// Alerts dock panel (inline real alert creation + management)
+// ---------------------------------------------------------------------------
+
+function AlertsPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
+  const alerts = useAlerts((s) => s.alerts);
+  const events = useAlerts((s) => s.events);
+  const addAlert = useAlerts((s) => s.addAlert);
+  const toggleAlert = useAlerts((s) => s.toggleAlert);
+  const removeAlert = useAlerts((s) => s.removeAlert);
+
+  const latestClose = candles.length > 0 ? candles[candles.length - 1]!.close : null;
+  const display = instrumentLabel(slot.provider, slot.symbol);
+  const [cond, setCond] = useState<AlertConditionType>("price_above");
+  const [threshold, setThreshold] = useState("");
+  const def = alertConditionDef(cond);
+
+  // Reset the level input when the active chart changes.
+  const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
+  useEffect(() => {
+    setCond("price_above");
+    setThreshold(latestClose !== null ? String(Number(latestClose.toFixed(6))) : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotKey]);
+
+  function onConditionChange(next: AlertConditionType) {
+    setCond(next);
+    const nextDef = alertConditionDef(next);
+    if (nextDef.defaultThreshold !== null) setThreshold(String(nextDef.defaultThreshold));
+    else if (nextDef.thresholdLabel !== null) setThreshold(latestClose !== null ? String(Number(latestClose.toFixed(6))) : "");
+    else setThreshold("");
+  }
+
+  function createAlert() {
+    const needs = def.thresholdLabel !== null;
+    const parsed = Number(threshold);
+    if (needs && (threshold.trim() === "" || !Number.isFinite(parsed))) {
+      toast("Enter a threshold", { kind: "warning", message: `${def.thresholdLabel ?? "Threshold"} is required for “${def.label}”.` });
+      return;
+    }
+    const levelText = needs ? ` @ ${parsed}` : "";
+    addAlert({
+      name: `${display} · ${def.label}${levelText} (${timeframeLabel(slot.timeframe)})`,
+      provider: slot.provider,
+      symbol: slot.symbol,
+      timeframe: slot.timeframe,
+      conditionType: cond,
+      threshold: needs ? parsed : null,
+      params: {},
+      active: true,
+    });
+    toast("Alert created", { kind: "success", message: `Monitoring ${display} ${timeframeLabel(slot.timeframe)} for “${def.label}”.` });
+  }
+
+  const chartAlerts = alerts.filter((a) => a.provider === slot.provider && a.symbol === slot.symbol);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 space-y-2.5 border-b border-line p-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+            <BellPlus size={14} className="text-accent" /> New alert on {display}
+          </p>
+          <Link
+            href={`/alerts?new=1&provider=${slot.provider}&symbol=${encodeURIComponent(slot.symbol)}&timeframe=${slot.timeframe}`}
+            className="text-[11px] font-medium text-accent hover:underline"
+            title="Open the full alert form on the Alerts page"
+          >
+            Full form
+          </Link>
+        </div>
+        <Field label="Condition">
+          <Select value={cond} onChange={(e) => onConditionChange(e.target.value as AlertConditionType)} className="h-8 text-xs" aria-label="Alert condition">
+            {ALERT_CONDITIONS.map((c) => (
+              <option key={c.type} value={c.type}>
+                {c.group} · {c.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {def.thresholdLabel !== null ? (
+          <Field label={def.thresholdLabel}>
+            <Input
+              type="number"
+              step="any"
+              value={threshold}
+              onChange={(e) => setThreshold(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") createAlert();
+              }}
+              placeholder={def.thresholdLabel}
+              className="tabular h-8 text-xs"
+              aria-label={def.thresholdLabel}
+            />
+          </Field>
+        ) : null}
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[10.5px] leading-relaxed text-faint">
+            {latestClose !== null ? `Last ${display} price: ${fmtPrice(latestClose)}` : "Waiting for candles to load."}
+          </p>
+          <Button variant="primary" size="sm" onClick={createAlert}>
+            Create
+          </Button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-xs font-semibold text-ink">On this chart · {chartAlerts.length}</p>
+          <span className="text-[10.5px] text-faint">{events.length} events logged</span>
+        </div>
+        {chartAlerts.length === 0 ? (
+          <EmptyState icon={<BellRing size={18} />} title="No alerts on this symbol" description="Create a level, indicator or structure alert above. AlertMonitor evaluates them against live candles in this browser, and the backend route evaluates synced alerts on a schedule." />
+        ) : (
+          <ul className="space-y-1.5">
+            {chartAlerts.map((a) => (
+              <li key={a.id} className={cls("rounded-[10px] border border-line bg-surface p-2.5", !a.active && "opacity-60")}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-ink">{a.name}</p>
+                    <p className="mt-0.5 text-[10.5px] text-muted">
+                      {alertConditionDef(a.conditionType).label}
+                      {a.threshold !== null ? ` · ${fmtPrice(a.threshold)}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={a.active}
+                      aria-label={a.active ? `Pause alert ${a.name}` : `Resume alert ${a.name}`}
+                      title={a.active ? "Pause alert" : "Resume alert"}
+                      onClick={() => toggleAlert(a.id)}
+                      className={cls("focus-ring h-4 w-7 rounded-full border transition-colors", a.active ? "border-accent bg-accent" : "border-line-strong bg-surface-3")}
+                    >
+                      <span className={cls("block h-2.5 w-2.5 rounded-full bg-white shadow transition-transform", a.active ? "translate-x-[13px]" : "translate-x-[2px]")} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeAlert(a.id)}
+                      title="Delete alert"
+                      aria-label={`Delete alert ${a.name}`}
+                      className="rounded-md p-1 text-faint transition hover:bg-down/10 hover:text-down"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+                {a.lastMessage ? (
+                  <p className="mt-1.5 rounded-md bg-surface-2 px-2 py-1 text-[10.5px] leading-relaxed text-muted">
+                    Last: {a.lastMessage}
+                    {a.lastTriggeredAt ? ` · ${fmtDateTime(a.lastTriggeredAt)}` : ""}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {alerts.length > chartAlerts.length ? (
+          <div className="mt-4">
+            <p className="mb-1.5 text-xs font-semibold text-ink">Other alerts · {alerts.length - chartAlerts.length}</p>
+            <ul className="space-y-1">
+              {alerts
+                .filter((a) => !(a.provider === slot.provider && a.symbol === slot.symbol))
+                .slice(0, 6)
+                .map((a) => (
+                  <li key={a.id} className="flex items-center justify-between gap-2 rounded-lg px-1 py-1 text-[11px]">
+                    <span className="truncate text-muted">
+                      {instrumentLabel(a.provider, a.symbol)} · {alertConditionDef(a.conditionType).label}
+                    </span>
+                    <span className={cls("shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold", a.active ? "bg-up/10 text-up" : "bg-surface-2 text-faint")}>
+                      {a.active ? "Active" : "Paused"}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="shrink-0 border-t border-line px-3 py-2">
+        <Link href="/alerts" className="focus-ring flex items-center justify-between rounded-lg px-1 py-1 text-[11px] font-medium text-muted transition hover:text-ink">
+          Open Alerts page (history, notifications, editing) <ArrowUpRight size={12} />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// AI dock panel — real chart context, streamed through /api/ai
+// ---------------------------------------------------------------------------
+
+const AI_PROMPTS = ["Summarise the trend and key levels", "What would invalidate the current structure?", "Where are the nearest FVG and order block zones?"];
+
+function AiPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
+  const conversations = useAi((s) => s.conversations);
+  const activeId = useAi((s) => s.activeId);
+  const quotesPollMs = usePreferences((s) => s.quotesPollMs);
+  const quoteQ = useQuotes(slot.provider, [slot.symbol], quotesPollMs);
+  const aiStatus = useQuery({ queryKey: ["ai-status"], queryFn: ({ signal }) => fetchAiStatus(signal), staleTime: 120_000, retry: 0 });
+
+  const [input, setInput] = useState("");
+  const [streaming, setStreaming] = useState<{ conversationId: string; messageId: string } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const display = instrumentLabel(slot.provider, slot.symbol);
+  const inst = findInstrument(slot.provider, slot.symbol);
+  const quote = quoteQ.data?.quotes.find((q) => q.symbol === slot.symbol) ?? null;
+
+  const conv =
+    conversations.find((c) => c.provider === slot.provider && c.symbol === slot.symbol && c.timeframe === slot.timeframe) ??
+    (activeId ? conversations.find((c) => c.id === activeId && c.provider === slot.provider && c.symbol === slot.symbol && c.timeframe === slot.timeframe) : undefined) ??
+    null;
+  const messages = conv?.messages ?? [];
+
+  const structure = useMemo(() => analyzeStructure(candles, { swingLength: 3 }), [candles]);
+  const drawingCount = useChart((s) => (s.drawings[drawingContextKey(slot)] ?? []).filter((d) => !d.hidden).length);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, streaming, conv?.id]);
+
+  async function send(textOverride?: string) {
+    if (streaming) return;
+    const text = (textOverride ?? input).trim();
+    if (!text) return;
+    if (candles.length < 30) {
+      toast("Not enough candles for context", {
+        kind: "warning",
+        message: `Only ${candles.length} candle${candles.length === 1 ? "" : "s"} loaded for ${display} ${timeframeLabel(slot.timeframe)}. At least 30 are needed to compute indicators and structure — the AI is never asked to analyse missing data.`,
+      });
+      return;
+    }
+
+    const store = useAi.getState();
+    let cid = conv?.id ?? null;
+    if (!cid) {
+      cid = store.createConversation({ provider: slot.provider, symbol: slot.symbol, timeframe: slot.timeframe });
+    } else {
+      store.setActive(cid);
+    }
+    const conversationId = cid;
+    const existing = useAi.getState().conversations.find((c) => c.id === conversationId);
+    const history = (existing?.messages ?? [])
+      .filter((m) => m.content.trim().length > 0 && !m.error)
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }));
+
+    store.addMessage(conversationId, "user", text);
+    if (!(existing?.messages ?? []).some((m) => m.role === "user")) store.setTitle(conversationId, text.replace(/\s+/g, " ").slice(0, 60));
+    history.push({ role: "user", content: text });
+    const assistantId = store.addMessage(conversationId, "assistant", "");
+    setInput("");
+
+    const savedDrawings = useChart.getState().drawings[drawingContextKey(slot)] ?? [];
+    const drawingsPayload = savedDrawings
+      .filter((d) => !d.hidden)
+      .map((d) => ({ type: d.kind, label: d.text || undefined, points: d.points.map((p) => ({ time: p.time, price: p.price })) }));
+    const context = buildAnalysisContext({
+      symbol: slot.symbol,
+      display,
+      name: inst?.name,
+      provider: slot.provider,
+      dataStatus: providerInfo(slot.provider).status,
+      timeframe: slot.timeframe,
+      candles,
+      quote: quote
+        ? { price: quote.price, changePercent: quote.changePercent, high: quote.high, low: quote.low, volume: quote.volume, time: quote.time }
+        : null,
+      drawings: drawingsPayload,
+      extras: {
+        source: `Loaded ${slot.provider} candles in the chart workspace`,
+        candlesLoaded: candles.length,
+        chartDrawingsAttached: drawingsPayload.length,
+        note: "Computed from the active chart's loaded candles and saved drawings immediately before this question. The model has no access to other market data, news or fundamentals.",
+      },
+    });
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setStreaming({ conversationId, messageId: assistantId });
+    let received = "";
+    try {
+      const res = await streamAi(
+        { messages: history, context },
+        (chunk) => {
+          received += chunk;
+          useAi.getState().appendToMessage(conversationId, assistantId, chunk);
+        },
+        controller.signal,
+      );
+      if (!res.ok) {
+        const hint =
+          res.code === "ai_not_configured"
+            ? " Add GROQ_API_KEY to .env.local and restart the app to enable live responses — every deterministic chart tool still works without it."
+            : "";
+        const failure = received.trim() ? `${received}\n\n⚠ ${res.error}${hint}` : `${res.error}${hint}`;
+        useAi.getState().setMessage(conversationId, assistantId, failure, true);
+      } else if (!res.text.trim()) {
+        useAi.getState().setMessage(conversationId, assistantId, "The model returned an empty response. Try rephrasing your question or asking about a specific level from the context.", true);
+      }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        if (received.trim()) useAi.getState().setMessage(conversationId, assistantId, `${received}\n\n_(Generation stopped.)_`);
+        else useAi.getState().setMessage(conversationId, assistantId, "Generation stopped before any text was returned.", true);
+      } else {
+        const msg = e instanceof Error ? e.message : "Unexpected error";
+        useAi.getState().setMessage(conversationId, assistantId, received.trim() ? `${received}\n\n⚠ ${msg}` : `Something went wrong while streaming: ${msg}`, true);
+      }
+    } finally {
+      abortRef.current = null;
+      setStreaming((cur) => (cur && cur.messageId === assistantId ? null : cur));
+    }
+  }
+
+  const queryStr = `provider=${slot.provider}&symbol=${encodeURIComponent(slot.symbol)}&timeframe=${slot.timeframe}`;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 space-y-2 border-b border-line p-3">
+        <div className="rounded-[10px] border border-line bg-surface-2/60 px-2.5 py-2 text-[10.5px] leading-relaxed text-muted">
+          <span className="font-semibold text-ink">Context snapshot:</span> {candles.length} candles · {display} {timeframeLabel(slot.timeframe)} · structure{" "}
+          {structure.trend === "bullish" ? "bullish" : structure.trend === "bearish" ? "bearish" : "ranging"}
+          {structure.lastEvent ? ` · last ${structure.lastEvent.kind}` : ""} · {drawingCount} drawing{drawingCount === 1 ? "" : "s"}. The model only sees these computed values.
+        </div>
+        {aiStatus.data && !aiStatus.data.configured ? (
+          <div className="rounded-lg border border-warn/30 bg-warn/5 px-2.5 py-2 text-[10.5px] leading-relaxed text-muted">
+            <span className="font-semibold text-ink">AI responses are not configured on this server.</span> {aiStatus.data.note}{" "}
+            <Link href="/settings" className="font-semibold text-accent hover:underline">
+              Settings
+            </Link>
+          </div>
+        ) : null}
+        {aiStatus.isError ? (
+          <div className="rounded-lg border border-warn/30 bg-warn/5 px-2.5 py-2 text-[10.5px] leading-relaxed text-muted">
+            Could not verify the AI server status. You can still send a question — endpoint errors appear in the conversation.
+          </div>
+        ) : null}
+      </div>
+
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+        {messages.length === 0 ? (
+          <div className="space-y-2">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+              <Sparkles size={14} className="text-accent" /> Ask about {display} {timeframeLabel(slot.timeframe)}
+            </p>
+            <p className="text-[11px] leading-relaxed text-muted">Answers are grounded in the candle snapshot above. Nothing is fetched by the model itself.</p>
+            <div className="flex flex-col gap-1.5 pt-1">
+              {AI_PROMPTS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => void send(p)}
+                  className="focus-ring rounded-lg border border-line bg-surface px-2.5 py-2 text-left text-[11.5px] text-muted transition hover:bg-surface-2 hover:text-ink"
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {messages.map((m) => (
+              <div key={m.id} className={cls("text-[12px] leading-relaxed", m.role === "user" ? "flex justify-end" : "")}>
+                {m.role === "user" ? (
+                  <div className="max-w-[90%] rounded-[10px] rounded-br-sm border border-line bg-surface-2 px-2.5 py-2 text-ink">{m.content}</div>
+                ) : (
+                  <div className={cls("whitespace-pre-wrap break-words", m.error ? "text-down" : "text-ink")}>
+                    {m.content || (streaming?.messageId === m.id ? <span className="text-muted">Thinking…</span> : null)}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="shrink-0 border-t border-line p-2.5">
+        <div className="flex items-end gap-1.5">
+          <textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            rows={2}
+            placeholder={`Ask about ${display}…`}
+            aria-label="Ask AI about this chart"
+            className="min-h-[56px] w-full resize-none rounded-lg border border-line bg-surface px-2.5 py-2 text-[12px] text-ink placeholder:text-faint outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15"
+          />
+          {streaming ? (
+            <button
+              type="button"
+              title="Stop generating"
+              aria-label="Stop generating"
+              onClick={() => abortRef.current?.abort()}
+              className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted transition hover:bg-surface-2 hover:text-ink"
+            >
+              <Square size={13} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              title="Send question"
+              aria-label="Send question"
+              disabled={!input.trim()}
+              onClick={() => void send()}
+              className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-white transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Send size={14} />
+            </button>
+          )}
+        </div>
+        <Link
+          href={`/assistant?${queryStr}`}
+          className="focus-ring mt-2 flex items-center justify-between rounded-md px-1 py-1 text-[10.5px] font-medium text-muted transition hover:text-ink"
+        >
+          Open full AI Assistant <ArrowUpRight size={12} />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Side panel shell
 // ---------------------------------------------------------------------------
+
+const TAB_TITLES: Record<PanelTab, string> = {
+  watchlist: "Watchlist",
+  objects: "Object tree",
+  indicators: "Indicators",
+  structure: "Structure",
+  alerts: "Alerts",
+  ai: "AI analyst",
+};
+
+const TAB_ICONS: Record<PanelTab, LucideIcon> = {
+  watchlist: Star,
+  objects: Layers,
+  indicators: SlidersHorizontal,
+  structure: TrendingUp,
+  alerts: BellRing,
+  ai: Sparkles,
+};
 
 export function ChartSidePanel({
   slot,
@@ -551,6 +1238,7 @@ export function ChartSidePanel({
   tab,
   onTab,
   onClose,
+  onSelectInstrument,
   className,
 }: {
   slot: ChartSlot;
@@ -560,47 +1248,52 @@ export function ChartSidePanel({
   tab: PanelTab;
   onTab: (t: PanelTab) => void;
   onClose: () => void;
+  onSelectInstrument?: (provider: ProviderId, symbol: string) => void;
   className?: string;
 }) {
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
-  const tabs: Array<{ id: PanelTab; label: string }> = [
-    { id: "objects", label: "Objects" },
-    { id: "indicators", label: "Indicators" },
-    { id: "structure", label: "Structure" },
-  ];
+  const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "ai";
   let body: ReactNode;
-  if (tab === "objects") body = <ObjectsPanel slotKey={slotKey} selectedDrawingId={selectedDrawingId} onSelectDrawing={onSelectDrawing} />;
+  if (tab === "watchlist") body = <WatchlistPanel slot={slot} onSelectInstrument={onSelectInstrument} />;
+  else if (tab === "objects") body = <ObjectsPanel slotKey={slotKey} selectedDrawingId={selectedDrawingId} onSelectDrawing={onSelectDrawing} />;
   else if (tab === "indicators") body = <IndicatorManager />;
-  else body = <StructurePanel slot={slot} candles={candles} />;
+  else if (tab === "structure") body = <StructurePanel slot={slot} candles={candles} />;
+  else if (tab === "alerts") body = <AlertsPanel slot={slot} candles={candles} />;
+  else body = <AiPanel slot={slot} candles={candles} />;
 
   return (
-    <aside className={cls("flex h-full min-h-0 flex-col overflow-hidden border border-line bg-surface", className)} aria-label="Chart side panel">
-      <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
-        <div className="min-w-0">
-          <p className="truncate text-xs font-semibold text-ink">{instrumentLabel(slot.provider, slot.symbol)} · {timeframeLabel(slot.timeframe)}</p>
-          <p className="text-[10px] text-faint">Active chart</p>
-        </div>
-        <button type="button" onClick={onClose} className="focus-ring rounded-lg p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close panel">
+    <aside className={cls("flex h-full min-h-0 flex-col overflow-hidden border-l border-line bg-surface", className)} aria-label="Chart side panel">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
+        <p className="truncate text-[13px] font-semibold text-ink">{TAB_TITLES[tab]}</p>
+        <button type="button" onClick={onClose} className="focus-ring rounded-md p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close panel">
           <X size={15} />
         </button>
       </div>
-      <div className="flex gap-0.5 border-b border-line px-2 pt-1.5">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => onTab(t.id)}
-            className={cls(
-              "focus-ring relative rounded-t-lg px-3 py-2 text-xs font-medium transition",
-              tab === t.id ? "text-ink" : "text-muted hover:text-ink",
-            )}
-          >
-            {t.label}
-            {tab === t.id ? <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-accent" /> : null}
-          </button>
-        ))}
+      {/* Compact panel switcher for overlay mode (below lg, where the right icon rail is hidden) */}
+      <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5 py-1 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Chart panels">
+        {(Object.keys(TAB_TITLES) as PanelTab[]).map((t) => {
+          const Icon = TAB_ICONS[t];
+          const active = t === tab;
+          return (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              title={TAB_TITLES[t]}
+              onClick={() => onTab(t)}
+              className={cls(
+                "focus-ring flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium transition-colors",
+                active ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+              )}
+            >
+              <Icon size={14} />
+              <span className="hidden sm:inline">{TAB_TITLES[t]}</span>
+            </button>
+          );
+        })}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">{body}</div>
+      <div className={cls("min-h-0 flex-1", isFlexBody ? "flex flex-col overflow-hidden" : "overflow-y-auto p-3")}>{body}</div>
     </aside>
   );
 }

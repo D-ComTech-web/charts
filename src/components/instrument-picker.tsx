@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
+import { InstrumentIcon } from "@/components/instrument-icon";
 import { Badge, Input, Modal } from "@/components/ui";
 import { cls } from "@/lib/format";
 import { ASSET_CLASS_LABEL, instrumentLabel, searchInstruments } from "@/lib/market/instruments";
@@ -97,9 +98,7 @@ export function InstrumentPickerModal({
                       )}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 text-[10px] font-bold text-accent">
-                          {inst.display.slice(0, 4).toUpperCase()}
-                        </span>
+                        <InstrumentIcon provider={inst.provider} symbol={inst.symbol} display={inst.display} size={30} />
                         <span className="min-w-0">
                           <span className="flex items-center gap-2">
                             <span className="truncate text-sm font-semibold text-ink">{instrumentLabel(inst.provider, inst.symbol)}</span>

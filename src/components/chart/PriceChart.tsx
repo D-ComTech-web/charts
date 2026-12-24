@@ -20,9 +20,11 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
+import { Minus, Plus, RotateCcw } from "lucide-react";
+import { InstrumentIcon } from "@/components/instrument-icon";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
 import { registerChartSnapshot } from "@/lib/client/chart-registry";
-import { fmtCompact, fmtPrice, fmtPct } from "@/lib/format";
+import { fmtPrice, fmtPct } from "@/lib/format";
 import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
 import { analyzeStructure, type StructureResult } from "@/lib/structure";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
@@ -125,7 +127,6 @@ export function PriceChart({
   onRetry,
 }: PriceChartProps) {
   const theme = usePreferences((s) => s.theme);
-  const compactNumbers = usePreferences((s) => s.compactNumbers);
   const appearance = useChart((s) => s.appearance);
   const smc = useChart((s) => s.smc);
   const indicators = useChart((s) => s.indicators);
@@ -178,6 +179,41 @@ export function PriceChart({
   // -------------------------------------------------------------------------
   // Geometry helpers (read live refs; callers re-render via tick state)
   // -------------------------------------------------------------------------
+  function zoomChart(factor: number) {
+    const built = builtRef.current;
+    if (!built) return;
+    const ts = built.chart.timeScale();
+    const range = ts.getVisibleLogicalRange();
+    if (!range) {
+      ts.fitContent();
+      return;
+    }
+    const width = Math.max(2, range.to - range.from);
+    const nextWidth = Math.min(5000, Math.max(8, width * factor));
+    const to = factor < 1 ? range.to : range.from + nextWidth;
+    const from = factor < 1 ? range.to - nextWidth : range.from;
+    ts.setVisibleLogicalRange({ from, to });
+  }
+
+  function resetChartView() {
+    const built = builtRef.current;
+    if (!built) return;
+    built.chart.timeScale().fitContent();
+  }
+
+  function scrollToLatestBars() {
+    const built = builtRef.current;
+    if (!built) return;
+    const n = candlesRef.current.length;
+    if (n === 0) return;
+    const ts = built.chart.timeScale();
+    try {
+      ts.setVisibleLogicalRange({ from: Math.max(0, n - 150), to: n + 5 });
+    } catch {
+      ts.fitContent();
+    }
+  }
+
   function getGeom(): { W: number; H: number; chart: IChartApi; built: Built } | null {
     const built = builtRef.current;
     const container = containerRef.current;
@@ -243,7 +279,7 @@ export function PriceChart({
         background: { type: ColorType.Solid, color: pal.bg },
         textColor: pal.muted,
         fontSize: 11,
-        fontFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+        fontFamily: 'Geist, "Geist Fallback", Arial, sans-serif',
         attributionLogo: false,
         panes: { separatorColor: pal.line, separatorHoverColor: pal.lineStrong, enableResize: true },
       },
@@ -926,41 +962,53 @@ export function PriceChart({
         </div>
       ) : null}
 
-      {/* Legend */}
-      <div className="pointer-events-none absolute left-3 top-2 z-10 flex max-w-[calc(100%-90px)] flex-col gap-0.5">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+      {/* Legend — SLK-style compact overlay: SYMBOL · TF · SOURCE  Live  O H L C */}
+      <div className="pointer-events-none absolute left-2.5 top-2 z-10 flex max-w-[calc(100%-84px)] flex-col gap-0.5">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-4">
+          <InstrumentIcon provider={slot.provider} symbol={slot.symbol} display={display} size={18} />
           <span className="font-semibold text-ink">{display}</span>
           <span className="text-faint">·</span>
           <span className="font-medium text-muted">{timeframeLabel(slot.timeframe)}</span>
           <span className="text-faint">·</span>
           <span className="text-muted">{providerMeta.label}</span>
           <span
-            className="inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide"
-            style={{
-              color: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple,
-              borderColor: withAlpha(providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple, 0.35),
-              background: withAlpha(providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple, 0.1),
-            }}
+            className="ml-0.5 inline-flex items-center gap-1 text-[11px] font-medium"
+            style={{ color: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
           >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ background: providerMeta.status === "live" ? pal.up : providerMeta.status === "delayed" ? pal.warn : pal.purple }}
+            />
             {providerMeta.status === "live" ? "Live" : providerMeta.status === "delayed" ? "Delayed" : "Sample"}
           </span>
           {replay ? (
-            <span className="inline-flex items-center rounded-full border px-1.5 py-px text-[9px] font-bold uppercase tracking-wide" style={{ color: pal.warn, borderColor: withAlpha(pal.warn, 0.45), background: withAlpha(pal.warn, 0.12) }}>
+            <span
+              className="ml-0.5 inline-flex items-center rounded-[4px] border px-1 py-px text-[9px] font-bold uppercase tracking-wide"
+              style={{ color: pal.warn, borderColor: withAlpha(pal.warn, 0.45), background: withAlpha(pal.warn, 0.12) }}
+            >
               Replay
             </span>
           ) : null}
         </div>
         {legendCandle ? (
-          <div className="tabular flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-muted">
-            <span>O <span style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>{fmtPrice(legendCandle.open)}</span></span>
-            <span>H <span style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>{fmtPrice(legendCandle.high)}</span></span>
-            <span>L <span style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>{fmtPrice(legendCandle.low)}</span></span>
-            <span>C <span style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>{fmtPrice(legendCandle.close)}</span></span>
-            {legendChange !== null ? (
-              <span style={{ color: legendChange >= 0 ? pal.up : pal.down }}>{fmtPct(legendChange)}</span>
-            ) : null}
-            <span className="hidden sm:inline">Vol <span style={{ color: pal.muted }}>{fmtCompact(legendCandle.volume, compactNumbers)}</span></span>
-            <span className="hidden md:inline text-faint">{timeAxisLabel(legendCandle.time, intraday)}</span>
+          <div className="tabular flex flex-wrap items-center gap-x-2 gap-y-0 text-[11px] leading-4">
+            {(
+              [
+                ["O", legendCandle.open],
+                ["H", legendCandle.high],
+                ["L", legendCandle.low],
+                ["C", legendCandle.close],
+              ] as const
+            ).map(([label, value]) => (
+              <span key={label} className="text-muted">
+                {label}{" "}
+                <span className="font-medium" style={{ color: legendCandle.close >= legendCandle.open ? pal.up : pal.down }}>
+                  {fmtPrice(value)}
+                </span>
+              </span>
+            ))}
+            {legendChange !== null ? <span style={{ color: legendChange >= 0 ? pal.up : pal.down }}>{fmtPct(legendChange)}</span> : null}
+            <span className="hidden text-muted sm:inline">{timeAxisLabel(legendCandle.time, intraday)}</span>
           </div>
         ) : null}
       </div>
@@ -1056,6 +1104,49 @@ export function PriceChart({
             {previewNode}
           </g>
         </svg>
+      ) : null}
+
+      {/* Navigation controls — zoom in / out / reset bottom-left, Auto bottom-right (SLK placement) */}
+      {candles.length > 0 && !loading && !error ? (
+        <>
+          <div className="absolute bottom-[30px] left-2.5 z-30 flex overflow-hidden rounded-[4px] border border-line bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
+            <button
+              type="button"
+              title="Zoom in"
+              aria-label="Zoom in"
+              onClick={() => zoomChart(0.8)}
+              className="focus-ring flex h-6 w-6 items-center justify-center text-muted transition hover:bg-surface-2 hover:text-ink"
+            >
+              <Plus size={13} />
+            </button>
+            <button
+              type="button"
+              title="Zoom out"
+              aria-label="Zoom out"
+              onClick={() => zoomChart(1.25)}
+              className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
+            >
+              <Minus size={13} />
+            </button>
+            <button
+              type="button"
+              title="Reset view (fit all candles)"
+              aria-label="Reset chart view"
+              onClick={resetChartView}
+              className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
+            >
+              <RotateCcw size={11} />
+            </button>
+          </div>
+          <button
+            type="button"
+            title="Auto-fit latest bars (scroll to real time)"
+            onClick={scrollToLatestBars}
+            className="focus-ring absolute bottom-[30px] right-2 z-30 h-5 rounded-[4px] border border-accent/45 bg-surface px-1.5 text-[11px] font-medium leading-none text-accent transition hover:bg-accent/10"
+          >
+            Auto
+          </button>
+        </>
       ) : null}
 
       {/* Cursor readout when drawing */}

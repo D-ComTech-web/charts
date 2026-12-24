@@ -24,7 +24,7 @@ export interface PreferencesState {
 }
 
 const DEFAULTS = {
-  theme: "dark" as ThemeMode,
+  theme: "light" as ThemeMode,
   defaultProvider: "binance" as ProviderId,
   defaultSymbol: "BTCUSDT",
   defaultTimeframe: "1h" as Timeframe,

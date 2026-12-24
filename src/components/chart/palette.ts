@@ -21,42 +21,44 @@ export interface ChartPalette {
   watermark: string;
 }
 
+/** Measured SLK Radar dark chart workspace (#131316 canvas, #27272a lines, #f23645 / #089981 candles). */
 const DARK: ChartPalette = {
-  bg: "#0d131d",
-  text: "#e6edf7",
-  muted: "#8fa1b9",
-  faint: "#5d6e85",
-  line: "#1f2a3c",
-  lineStrong: "#2b3a52",
-  grid: "rgba(143, 161, 185, 0.065)",
-  up: "#0ecb81",
-  down: "#f6465d",
-  accent: "#2dd4bf",
+  bg: "#131316",
+  text: "#fafafa",
+  muted: "#a1a1aa",
+  faint: "#71717a",
+  line: "#27272a",
+  lineStrong: "#3f3f46",
+  grid: "rgba(250, 250, 250, 0.05)",
+  up: "#089981",
+  down: "#f23645",
+  accent: "#2962ff",
   warn: "#f59e0b",
-  info: "#60a5fa",
+  info: "#2962ff",
   purple: "#a78bfa",
-  surface: "#0d131d",
-  surface2: "#121a27",
-  watermark: "rgba(143, 161, 185, 0.055)",
+  surface: "#131316",
+  surface2: "#1e1e21",
+  watermark: "rgba(250, 250, 250, 0.045)",
 };
 
+/** Measured SLK Radar light chart workspace (#ffffff canvas, #e4e4e7 lines, #18181b text, #2962ff accent). */
 const LIGHT: ChartPalette = {
   bg: "#ffffff",
-  text: "#0f1826",
-  muted: "#52607a",
-  faint: "#7b899d",
-  line: "#d9e2ee",
-  lineStrong: "#bfcbdb",
-  grid: "rgba(15, 24, 38, 0.06)",
-  up: "#059669",
-  down: "#dc2626",
-  accent: "#0d9488",
+  text: "#18181b",
+  muted: "#71717a",
+  faint: "#a1a1aa",
+  line: "#e4e4e7",
+  lineStrong: "#d4d4d8",
+  grid: "rgba(24, 24, 27, 0.045)",
+  up: "#089981",
+  down: "#f23645",
+  accent: "#2962ff",
   warn: "#d97706",
-  info: "#2563eb",
+  info: "#2962ff",
   purple: "#7c3aed",
   surface: "#ffffff",
-  surface2: "#f5f8fc",
-  watermark: "rgba(15, 24, 38, 0.05)",
+  surface2: "#f4f4f5",
+  watermark: "rgba(24, 24, 27, 0.045)",
 };
 
 export function getChartPalette(theme: ThemeMode): ChartPalette {
@@ -76,31 +78,31 @@ export function withAlpha(hex: string, alpha: number): string {
 }
 
 const TYPE_PALETTES: Partial<Record<IndicatorType, string[]>> = {
-  sma: ["#38bdf8", "#f59e0b", "#a78bfa", "#f472b6", "#34d399", "#fb923c"],
-  ema: ["#f59e0b", "#38bdf8", "#f472b6", "#34d399", "#a78bfa", "#fb923c"],
-  rsi: ["#c084fc"],
-  macd: ["#38bdf8", "#f59e0b", "#22c55e"],
-  atr: ["#fb7185"],
-  stochastic: ["#38bdf8", "#f59e0b"],
-  volume: ["#26a69a", "#ef5350"],
-  vwap: ["#a78bfa"],
-  supertrend: ["#22c55e", "#ef4444"],
-  bollinger: ["#94a3b8", "#60a5fa", "#94a3b8"],
-  ichimoku: ["#f472b6", "#38bdf8", "#22c55e", "#ef4444"],
-  fibonacci: ["#fbbf24"],
+  sma: ["#2962ff", "#f59e0b", "#7c3aed", "#ec4899", "#089981", "#f97316"],
+  ema: ["#f59e0b", "#2962ff", "#ec4899", "#089981", "#7c3aed", "#f97316"],
+  rsi: ["#7c3aed"],
+  macd: ["#2962ff", "#f59e0b", "#089981"],
+  atr: ["#f23645"],
+  stochastic: ["#2962ff", "#f59e0b"],
+  volume: ["#089981", "#f23645"],
+  vwap: ["#7c3aed"],
+  supertrend: ["#089981", "#f23645"],
+  bollinger: ["#94a3b8", "#2962ff", "#94a3b8"],
+  ichimoku: ["#ec4899", "#2962ff", "#089981", "#f23645"],
+  fibonacci: ["#f59e0b"],
 };
 
 /** Resolve palette colours for an indicator series by index (clamped to its palette length). */
 export function indicatorColors(type: IndicatorType, seriesIndex: number, instanceIndex: number): string {
   const pal = TYPE_PALETTES[type];
-  if (!pal || pal.length === 0) return "#38bdf8";
+  if (!pal || pal.length === 0) return "#2962ff";
   if (type === "sma" || type === "ema") {
     if (seriesIndex === 0) return pal[instanceIndex % pal.length]!;
     return pal[seriesIndex % pal.length]!;
   }
   if (type === "macd" && seriesIndex === 2) {
     // Histogram is coloured per bar by direction upstream; base colour fallback.
-    return "#22c55e";
+    return "#089981";
   }
   return pal[seriesIndex % pal.length]!;
 }
@@ -127,6 +129,6 @@ export function defaultDrawingColor(kind: DrawingKind, palette: ChartPalette): s
     case "arrow":
       return palette.accent;
     default:
-      return "#38bdf8";
+      return "#2962ff";
   }
 }

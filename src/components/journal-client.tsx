@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { InstrumentIcon } from "@/components/instrument-icon";
 import {
   Badge,
   Button,
@@ -711,14 +712,12 @@ export default function JournalPage() {
                     <tr key={t.id} className="align-top transition-colors hover:bg-surface-2/50">
                       <td className="px-4 py-3 sm:px-5">
                         <div className="flex items-start gap-2.5">
-                          <span
-                            className={cls(
-                              "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[10px] font-bold",
-                              dir ? "border-up/30 bg-up/10 text-up" : "border-down/30 bg-down/10 text-down",
-                            )}
-                          >
-                            {t.symbol.slice(0, 4).toUpperCase()}
-                          </span>
+                          <InstrumentIcon
+                            provider={t.provider ?? (t.symbol.toUpperCase().endsWith("USDT") ? "binance" : "yahoo")}
+                            symbol={t.symbol}
+                            size={30}
+                            className="mt-0.5"
+                          />
                           <div className="min-w-0">
                             <button type="button" onClick={() => setDetailId(t.id)} className="focus-ring flex items-center gap-1.5 text-sm font-semibold text-ink hover:text-accent">
                               {t.symbol}

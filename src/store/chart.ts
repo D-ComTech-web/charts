@@ -144,34 +144,31 @@ const DEFAULT_SLOTS: ChartSlot[] = [
 
 export const DEFAULT_APPEARANCE: Appearance = {
   chartType: "candles",
-  showVolume: true,
-  upColor: "#0ecb81",
-  downColor: "#f6465d",
-  wickUpColor: "#0ecb81",
-  wickDownColor: "#f6465d",
-  lineColor: "#2dd4bf",
-  areaTopColor: "rgba(45, 212, 191, 0.35)",
-  areaBottomColor: "rgba(45, 212, 191, 0.02)",
+  showVolume: false,
+  upColor: "#089981",
+  downColor: "#f23645",
+  wickUpColor: "#089981",
+  wickDownColor: "#f23645",
+  lineColor: "#2962ff",
+  areaTopColor: "rgba(41, 98, 255, 0.28)",
+  areaBottomColor: "rgba(41, 98, 255, 0.02)",
   grid: true,
   crosshair: true,
   watermark: true,
 };
 
 export const DEFAULT_SMC: SmcSettings = {
-  swings: true,
-  labels: true,
-  events: true,
-  fvg: true,
-  orderBlocks: true,
+  swings: false,
+  labels: false,
+  events: false,
+  fvg: false,
+  orderBlocks: false,
   liquidity: false,
   dealingRange: false,
 };
 
-export const DEFAULT_INDICATORS: ChartIndicator[] = [
-  { id: "ind_sma20", type: "sma", params: { period: 20 }, visible: true },
-  { id: "ind_sma50", type: "sma", params: { period: 50 }, visible: true },
-  { id: "ind_rsi", type: "rsi", params: { period: 14 }, visible: true },
-];
+/** Charts start clean like the SLK reference: no indicators, no volume pane. */
+export const DEFAULT_INDICATORS: ChartIndicator[] = [];
 
 const MAX_HISTORY = 40;
 
@@ -244,7 +241,7 @@ export const useChart = create<ChartState>()(
       layout: 1,
       slots: DEFAULT_SLOTS.map((s) => ({ ...s })),
       activeSlot: 0,
-      indicators: DEFAULT_INDICATORS.map((i) => ({ ...i, params: { ...i.params } })),
+      indicators: [],
       appearance: { ...DEFAULT_APPEARANCE },
       smc: { ...DEFAULT_SMC },
       activeTool: "cursor",
@@ -386,7 +383,21 @@ export const useChart = create<ChartState>()(
     }),
     {
       name: "vantick.chart.v1",
-      version: 1,
+      version: 2,
+      migrate: (persisted, version) => {
+        const state = (persisted ?? {}) as Partial<ChartState>;
+        if (version < 2) {
+          // v2: charts start clean (SLK reference) — drop the legacy default
+          // indicators, volume histogram and structure overlays from saved state.
+          return {
+            ...state,
+            indicators: [],
+            appearance: { ...DEFAULT_APPEARANCE, ...state.appearance, showVolume: false },
+            smc: { ...DEFAULT_SMC },
+          } as ChartState;
+        }
+        return state as ChartState;
+      },
       partialize: (s) => ({
         layout: s.layout,
         slots: s.slots,

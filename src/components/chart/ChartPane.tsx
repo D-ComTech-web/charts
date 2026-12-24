@@ -40,7 +40,7 @@ export function ChartPane({
   const error = query.isError ? (query.error instanceof Error ? query.error.message : "Market data request failed.") : null;
 
   return (
-    <div className={cls("h-full w-full overflow-hidden rounded-xl transition-shadow", activeRing ? (isActive ? "shadow-[0_0_0_1px_var(--c-accent)]" : "shadow-[0_0_0_1px_var(--c-line)]") : "")}>
+    <div className={cls("h-full w-full overflow-hidden bg-surface transition-shadow", activeRing ? (isActive ? "shadow-[inset_0_0_0_1px_var(--c-accent)]" : "") : "")}>
       <PriceChart
         slot={slot}
         candles={candles}

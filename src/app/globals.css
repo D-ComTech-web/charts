@@ -1,53 +1,91 @@
 @import "tailwindcss";
 @source not "../../lightweight-charts";
 
-:root,
-[data-theme="dark"] {
-  color-scheme: dark;
-  --c-bg: #070b12;
-  --c-bg-soft: #0a1019;
-  --c-surface: #0d131d;
-  --c-surface-2: #121a27;
-  --c-surface-3: #182233;
-  --c-line: #1f2a3c;
-  --c-line-strong: #2b3a52;
-  --c-ink: #e6edf7;
-  --c-muted: #8fa1b9;
-  --c-faint: #5d6e85;
-  --c-accent: #2dd4bf;
-  --c-accent-strong: #14b8a6;
-  --c-accent-ink: #032a26;
-  --c-up: #0ecb81;
-  --c-down: #f6465d;
-  --c-warn: #f59e0b;
-  --c-info: #60a5fa;
-  --c-purple: #a78bfa;
-  --c-shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.7);
-  --grid-line: rgba(45, 212, 191, 0.04);
-}
+/* ---------------------------------------------------------------------------
+   SLK Radar measured design tokens.
+   Default (light) matches the reference chart workspace; [data-theme="dark"]
+   matches its dark toggle; `.landing` scopes the fixed dark marketing palette.
+--------------------------------------------------------------------------- */
 
+:root,
 [data-theme="light"] {
   color-scheme: light;
-  --c-bg: #f2f5f9;
-  --c-bg-soft: #e9eef5;
+  --c-bg: #f4f4f5;
+  --c-bg-soft: #fafafa;
   --c-surface: #ffffff;
-  --c-surface-2: #f5f8fc;
-  --c-surface-3: #e9eff7;
-  --c-line: #d9e2ee;
-  --c-line-strong: #bfcbdb;
-  --c-ink: #0f1826;
-  --c-muted: #51607a;
-  --c-faint: #7b899d;
-  --c-accent: #0d9488;
-  --c-accent-strong: #0f766e;
+  --c-surface-2: #f4f4f5;
+  --c-surface-3: #ebebed;
+  --c-line: #e4e4e7;
+  --c-line-strong: #d4d4d8;
+  --c-ink: #18181b;
+  --c-muted: #71717a;
+  --c-faint: #a1a1aa;
+  --c-accent: #2962ff;
+  --c-accent-strong: #1e54e8;
   --c-accent-ink: #ffffff;
-  --c-up: #059669;
-  --c-down: #dc2626;
+  --c-up: #089981;
+  --c-down: #f23645;
   --c-warn: #d97706;
-  --c-info: #2563eb;
+  --c-info: #2962ff;
   --c-purple: #7c3aed;
-  --c-shadow: 0 18px 45px -22px rgba(15, 23, 42, 0.25);
-  --grid-line: rgba(13, 148, 136, 0.04);
+  --c-shadow: 0 8px 24px -10px rgba(24, 24, 27, 0.18);
+  --grid-line: rgba(24, 24, 27, 0.04);
+  --chart-bar: #f4f4f5;
+  --chart-active: #ebebed;
+  --chart-overlay: rgba(255, 255, 255, 0.92);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: #000000;
+  --c-bg-soft: #0a0a0b;
+  --c-surface: #131316;
+  --c-surface-2: #1e1e21;
+  --c-surface-3: #27272a;
+  --c-line: #27272a;
+  --c-line-strong: #3f3f46;
+  --c-ink: #fafafa;
+  --c-muted: #a1a1aa;
+  --c-faint: #71717a;
+  --c-accent: #2962ff;
+  --c-accent-strong: #3b74ff;
+  --c-accent-ink: #ffffff;
+  --c-up: #089981;
+  --c-down: #f23645;
+  --c-warn: #f59e0b;
+  --c-info: #2962ff;
+  --c-purple: #a78bfa;
+  --c-shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.78);
+  --grid-line: rgba(250, 250, 250, 0.05);
+  --chart-bar: #1e1e21;
+  --chart-active: #27272a;
+  --chart-overlay: rgba(19, 19, 22, 0.92);
+}
+
+/* Fixed-dark SLK-style marketing palette (landing page only). */
+.landing {
+  --c-bg: #0a0b0e;
+  --c-bg-soft: #0d0f13;
+  --c-surface: #111318;
+  --c-surface-2: #151920;
+  --c-surface-3: #1c2029;
+  --c-line: rgba(255, 255, 255, 0.08);
+  --c-line-strong: rgba(255, 255, 255, 0.16);
+  --c-ink: #f3f5f9;
+  --c-muted: #a3abbb;
+  --c-faint: #6f7787;
+  --c-accent: #0b5cff;
+  --c-accent-strong: #2a70ff;
+  --c-accent-ink: #ffffff;
+  --c-up: #089981;
+  --c-down: #f23645;
+  --c-warn: #f59e0b;
+  --c-info: #6ea4ff;
+  --c-purple: #a78bfa;
+  --c-shadow: 0 28px 70px -28px rgba(0, 0, 0, 0.85);
+  --grid-line: rgba(255, 255, 255, 0.035);
+  color: var(--c-ink);
+  background: var(--c-bg);
 }
 
 @theme inline {
@@ -69,8 +107,8 @@
   --color-warn: var(--c-warn);
   --color-info: var(--c-info);
   --color-purple: var(--c-purple);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --font-sans: var(--font-geist-sans), "Geist", "Geist Fallback", Arial, sans-serif;
+  --font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 
 * {
@@ -91,7 +129,7 @@ body {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--c-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--c-accent) 26%, transparent);
 }
 
 * {
@@ -100,8 +138,8 @@ body {
 }
 
 *::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
 }
 *::-webkit-scrollbar-thumb {
   background: var(--c-line-strong);
@@ -125,8 +163,8 @@ body {
 }
 
 .glass {
-  background: color-mix(in srgb, var(--c-surface) 82%, transparent);
-  backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--c-surface) 92%, transparent);
+  backdrop-filter: blur(12px);
 }
 
 .focus-ring:focus-visible {
@@ -139,10 +177,39 @@ input[type="number"]::-webkit-outer-spin-button {
   opacity: 0.45;
 }
 
+/* SLK-style range slider (bar replay) */
+input[type="range"].slk-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--c-line);
+  outline: none;
+}
+input[type="range"].slk-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--c-accent);
+  border: 2px solid var(--c-surface);
+  box-shadow: 0 0 0 1px var(--c-accent);
+  cursor: pointer;
+}
+input[type="range"].slk-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--c-accent);
+  border: 2px solid var(--c-surface);
+  cursor: pointer;
+}
+
 @keyframes vt-fade-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -172,7 +239,7 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 .animate-fade-up {
-  animation: vt-fade-up 0.35s ease-out both;
+  animation: vt-fade-up 0.22s ease-out both;
 }
 
 .animate-dot {
@@ -183,7 +250,7 @@ input[type="number"]::-webkit-outer-spin-button {
   background: linear-gradient(90deg, var(--c-surface-2) 0%, var(--c-surface-3) 50%, var(--c-surface-2) 100%);
   background-size: 800px 100%;
   animation: vt-shimmer 1.4s linear infinite;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -196,13 +263,13 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-/* Lightweight Charts container sits on top of our themed surface */
+/* Lightweight Charts container sits flush inside the workspace like SLK Radar */
 .chart-shell {
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--c-surface);
 }
 

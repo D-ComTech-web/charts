@@ -17,6 +17,7 @@ import {
   TrendingUp,
   TriangleAlert,
 } from "lucide-react";
+import { InstrumentIcon } from "@/components/instrument-icon";
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, StatusPill } from "@/components/ui";
 import { useScanner } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
@@ -355,7 +356,7 @@ function ScannerRow({ row, rank }: { row: ScanResult; rank: number }) {
       <td className="px-4 py-3.5 text-center text-[11px] text-faint sm:px-5">{rank}</td>
       <td className="px-3 py-3.5">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 text-[10px] font-bold text-accent">{row.display.slice(0, 4).toUpperCase()}</span>
+          <InstrumentIcon provider={row.provider} symbol={row.symbol} display={row.display} size={30} />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-ink">{row.display}</p>
             <p className="flex items-center gap-1.5 text-[10.5px] text-faint">

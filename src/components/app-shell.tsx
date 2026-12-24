@@ -23,27 +23,13 @@ import { useAuth } from "@/components/auth-provider";
 import { BrandMark } from "@/components/brand";
 import { CommandPalette } from "@/components/command-palette";
 import { AlertMonitor } from "@/components/alert-monitor";
-import { NAV_ITEMS, findNav } from "@/components/nav-config";
+import { NAV_ITEMS } from "@/components/nav-config";
 import { Kbd } from "@/components/ui";
 import { cls } from "@/lib/format";
 import { toast } from "@/lib/client/toast";
 import { useAlerts } from "@/store/alerts";
 import { usePreferences } from "@/store/preferences";
 import { useSyncStatus } from "@/store/sync";
-
-export function Brand({ compact = false }: { compact?: boolean }) {
-  return (
-    <Link href="/" className="focus-ring flex items-center gap-2.5 rounded-lg" aria-label="Vantick home">
-      <BrandMark />
-      {!compact ? (
-        <span className="flex flex-col leading-none">
-          <span className="text-[17px] font-semibold tracking-tight text-ink">Vantick</span>
-          <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.18em] text-faint">AI trading workspace</span>
-        </span>
-      ) : null}
-    </Link>
-  );
-}
 
 function SyncBadge() {
   const { configured, user } = useAuth();
@@ -106,11 +92,14 @@ function UserMenu() {
   if (!user) {
     return (
       <div className="flex items-center gap-1.5">
-        <Link href="/login" className="focus-ring hidden rounded-lg px-3 py-1.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink sm:inline-flex">
+        <Link href="/login" className="focus-ring hidden h-8 items-center rounded-[7px] px-2.5 text-[12.5px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink sm:inline-flex">
           Sign in
         </Link>
-        <Link href="/signup" className="focus-ring inline-flex h-8 items-center rounded-lg bg-accent px-3 text-xs font-semibold text-accent-ink transition hover:bg-accent-strong">
-          Get started
+        <Link
+          href="/signup"
+          className="focus-ring inline-flex h-8 items-center rounded-[7px] bg-accent px-3 text-[12px] font-semibold text-accent-ink transition hover:bg-accent-strong"
+        >
+          Create free account
         </Link>
       </div>
     );
@@ -125,22 +114,28 @@ function UserMenu() {
 
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen((v) => !v)} className="focus-ring flex items-center gap-1.5 rounded-lg p-1 pr-1.5 transition hover:bg-surface-2" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="focus-ring flex cursor-pointer items-center gap-1.5 rounded-lg p-1 pr-1.5 transition hover:bg-surface-2"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Account menu"
+      >
         <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent/15 text-[11px] font-semibold text-accent ring-1 ring-accent/30">{initials || "V"}</span>
         <ChevronDown size={13} className="text-faint" />
       </button>
       {open ? (
-        <div className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-xl animate-fade-up" role="menu">
+        <div className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-[10px] border border-line bg-surface shadow-[var(--c-shadow)] animate-fade-up" role="menu">
           <div className="border-b border-line px-3.5 py-3">
-            <p className="truncate text-sm font-semibold text-ink">{displayName}</p>
-            <p className="truncate text-xs text-muted">{user.email}</p>
+            <p className="truncate text-[13px] font-semibold text-ink">{displayName}</p>
+            <p className="truncate text-[11.5px] text-muted">{user.email}</p>
             {configured ? <p className="mt-1 text-[10px] uppercase tracking-wider text-accent">Cloud account</p> : null}
           </div>
           <div className="p-1.5">
-            <Link href="/profile" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-muted transition hover:bg-surface-2 hover:text-ink" role="menuitem">
+            <Link href="/profile" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-muted transition hover:bg-surface-2 hover:text-ink" role="menuitem">
               <UserRound size={15} /> Profile
             </Link>
-            <Link href="/settings" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-muted transition hover:bg-surface-2 hover:text-ink" role="menuitem">
+            <Link href="/settings" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-muted transition hover:bg-surface-2 hover:text-ink" role="menuitem">
               <Settings size={15} /> Settings
             </Link>
             <button
@@ -150,7 +145,7 @@ function UserMenu() {
                 toast("Signed out", { kind: "info", message: "Your local workspace data remains on this device." });
                 router.push("/");
               }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-muted transition hover:bg-down/10 hover:text-down"
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-muted transition hover:bg-down/10 hover:text-down"
               role="menuitem"
             >
               <LogOut size={15} /> Sign out
@@ -171,13 +166,16 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
   ];
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center justify-between border-b border-line px-4">
-        <Brand />
+      <div className="flex h-12 items-center gap-2 border-b border-line px-4">
+        <Link href="/" className="focus-ring flex items-center gap-2 rounded-lg" aria-label="Vantick home">
+          <BrandMark size={24} />
+          <span className="text-[15px] font-semibold tracking-tight text-ink">Vantick</span>
+        </Link>
       </div>
-      <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Primary">
+      <nav className="flex-1 overflow-y-auto px-2.5 py-4" aria-label="Primary">
         {sections.map((sec) => (
           <div key={sec.title} className="mb-5">
-            <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">{sec.title}</p>
+            <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">{sec.title}</p>
             <ul className="space-y-0.5">
               {sec.items.map((item) => {
                 const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -189,12 +187,11 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
                       className={cls(
-                        "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
-                        active ? "bg-accent/12 text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                        "focus-ring flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
+                        active ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                       )}
                     >
-                      {active ? <span className="absolute left-0 top-1/2 h-4 w-[2.5px] -translate-y-1/2 rounded-full bg-accent" /> : null}
-                      <Icon size={16} className={cls("shrink-0 transition-colors", active ? "text-accent" : "text-faint group-hover:text-muted")} />
+                      <Icon size={16} className={cls("shrink-0", active ? "text-accent" : "text-faint")} />
                       <span className="flex-1 truncate">{item.label}</span>
                       {item.href === "/alerts" && activeAlerts > 0 ? (
                         <span className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-accent">{activeAlerts}</span>
@@ -209,9 +206,7 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
       </nav>
       <div className="border-t border-line p-3">
         <SyncBadge />
-        <p className="mt-2 px-1 text-[10px] leading-relaxed text-faint">
-          Analysis workspace only — no brokerage connection or order execution. Not financial advice.
-        </p>
+        <p className="mt-2 px-1 text-[10px] leading-relaxed text-faint">Analysis workspace only — no brokerage connection or order execution. Not financial advice.</p>
       </div>
     </div>
   );
@@ -219,14 +214,13 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || "/";
-  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const theme = usePreferences((s) => s.theme);
   const setTheme = usePreferences((s) => s.setTheme);
   const events = useAlerts((s) => s.events);
-  const nav = findNav(pathname);
   const alertsCount = events.filter((e) => Date.now() - new Date(e.triggeredAt).getTime() < 24 * 3600 * 1000).length;
+  const isChart = pathname === "/charts" || pathname.startsWith("/charts/");
 
   useEffect(() => {
     setMobileOpen(false);
@@ -248,46 +242,90 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  return (
-    <div className="min-h-screen bg-bg">
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r border-line bg-surface lg:block">
-        <SidebarContent pathname={pathname} />
-      </aside>
+  // Chart workspace is full-bleed and manages its own SLK-style tabbar/toolbar.
+  if (isChart) {
+    return (
+      <>
+        <div className="min-h-[100dvh] bg-bg">{children}</div>
+        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+        <AlertMonitor />
+      </>
+    );
+  }
 
-      <div className="flex min-h-screen flex-col lg:pl-60">
-        <header className="glass sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line px-3 sm:gap-3 sm:px-5">
-          <button onClick={() => setMobileOpen(true)} className="focus-ring rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-ink lg:hidden" aria-label="Open navigation">
+  return (
+    <div className="flex min-h-screen flex-col bg-bg">
+      <header className="glass sticky top-0 z-40 border-b border-line">
+        <div className="mx-auto flex h-12 w-full max-w-[1560px] items-center gap-2 px-3 sm:gap-3 sm:px-4 lg:px-5">
+          <button
+            onClick={() => setMobileOpen(true)}
+            className="focus-ring -ml-1 rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-ink lg:hidden"
+            aria-label="Open navigation"
+          >
             <Menu size={18} />
           </button>
-          <div className="flex min-w-0 items-center gap-2 lg:hidden">
-            <Brand compact />
-          </div>
-          <div className="hidden min-w-0 items-center gap-2 lg:flex">
-            <span className="truncate text-sm font-semibold text-ink">{nav?.label ?? "Vantick"}</span>
-            <span className="text-faint">/</span>
-            <span className="truncate text-xs text-muted">{nav?.description ?? "AI trading workspace"}</span>
-          </div>
 
-          <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
+          <Link href="/" className="focus-ring flex shrink-0 items-center gap-2 rounded-lg py-1 pr-1" aria-label="Vantick home">
+            <BrandMark size={24} />
+            <span className="hidden text-[15px] font-semibold tracking-tight text-ink sm:inline">Vantick</span>
+          </Link>
+
+          <nav
+            className="hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1 lg:flex [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            aria-label="Primary"
+          >
+            {NAV_ITEMS.filter((n) => n.section !== "Account").map((item) => {
+              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  title={item.description}
+                  className={cls(
+                    "focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12.5px] transition-colors",
+                    active ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  {item.label}
+                  {item.href === "/alerts" && alertsCount > 0 ? (
+                    <span className="rounded-full bg-down/10 px-1.5 text-[10px] font-semibold leading-4 text-down">{alertsCount}</span>
+                  ) : null}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="ml-auto flex items-center gap-1">
             <button
               onClick={() => setPaletteOpen(true)}
-              className="focus-ring mr-1 hidden h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-xs text-faint transition hover:border-line-strong hover:text-muted md:flex"
+              className="focus-ring hidden h-8 w-[200px] items-center gap-2 rounded-[8px] border border-line bg-surface px-2.5 text-[12px] text-faint transition hover:border-line-strong hover:text-muted xl:flex"
               aria-label="Open command palette"
             >
               <Search size={13} />
-              <span className="pr-6">Search symbols, pages…</span>
-              <Kbd>Ctrl K</Kbd>
+              <span>Search symbols, pages…</span>
+              <span className="ml-auto">
+                <Kbd>Ctrl K</Kbd>
+              </span>
             </button>
-            <button onClick={() => setPaletteOpen(true)} className="focus-ring rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-ink md:hidden" aria-label="Search">
+            <button onClick={() => setPaletteOpen(true)} className="focus-ring rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-ink xl:hidden" aria-label="Search">
               <Search size={17} />
             </button>
-            <Link href="/alerts" className="focus-ring relative rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-ink" aria-label={`Alerts${alertsCount ? `, ${alertsCount} triggered in the last 24 hours` : ""}`} title="Alerts">
+
+            <Link
+              href="/alerts"
+              className="focus-ring relative rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-ink"
+              aria-label={`Alerts${alertsCount ? `, ${alertsCount} triggered in the last 24 hours` : ""}`}
+              title="Alerts"
+            >
               <BellRing size={17} />
               {alertsCount > 0 ? (
-                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-down px-1 text-[9px] font-bold leading-none text-white">{alertsCount > 9 ? "9+" : alertsCount}</span>
+                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-down px-1 text-[9px] font-bold leading-none text-white">
+                  {alertsCount > 9 ? "9+" : alertsCount}
+                </span>
               ) : null}
             </Link>
+
             <button
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               className="focus-ring rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-ink"
@@ -296,20 +334,29 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
             </button>
+
+            <div className="hidden xl:block">
+              <SyncBadge />
+            </div>
+
             <div className="mx-1 hidden h-5 w-px bg-line sm:block" />
             <UserMenu />
           </div>
-        </header>
+        </div>
+      </header>
 
-        <main className="flex-1 px-4 py-5 sm:px-6 lg:px-7">{children}</main>
-      </div>
+      <main className="mx-auto w-full max-w-[1560px] flex-1 px-4 py-5 sm:px-6 lg:px-7">{children}</main>
 
       {/* Mobile drawer */}
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
+          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
           <aside className="absolute inset-y-0 left-0 w-[min(86vw,280px)] border-r border-line bg-surface shadow-2xl animate-fade-up">
-            <button onClick={() => setMobileOpen(false)} className="focus-ring absolute right-2.5 top-3.5 z-10 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-ink" aria-label="Close navigation">
+            <button
+              onClick={() => setMobileOpen(false)}
+              className="focus-ring absolute right-2.5 top-2.5 z-10 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-ink"
+              aria-label="Close navigation"
+            >
               <X size={17} />
             </button>
             <SidebarContent pathname={pathname} onNavigate={() => setMobileOpen(false)} />
