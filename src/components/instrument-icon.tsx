@@ -1,3 +1,5 @@
+"use client";
+
 import type { ReactNode } from "react";
 import { findInstrument } from "@/lib/market/instruments";
 import { cls } from "@/lib/format";
@@ -8,9 +10,9 @@ import type { AssetClass, ProviderId } from "@/lib/types";
  *
  * Lightweight Charts is a pure canvas renderer — it ships no symbol logos. The
  * chart engine only draws candles/series, so any pair icon has to come from the
- * app. Vantick has no logo CDN, so badges are rendered locally as inline SVG:
- * forex pairs get overlapping currency flags, crypto gets coloured coin marks,
- * metals/energy get commodity marks, and stocks/indices get brand-coloured tiles.
+ * app. Instrument logos are loaded from public logo CDNs (TradingView symbol
+ * logo S3 for crypto/stocks/commodities, flagcdn for currency flags, FMP for
+ * ETFs) with the local inline-SVG artwork below as an offline/error fallback.
  */
 
 interface InstrumentIconProps {
@@ -76,6 +78,61 @@ const INDICES: Record<string, BrandMark> = {
   DAX: { bg: "#111827", fg: "#facc15", glyph: "D" },
   N225: { bg: "#bc002d", glyph: "N" },
 };
+
+const STOCK_CDN: Record<string, string> = {
+  AAPL: "https://s3-symbol-logo.tradingview.com/apple--big.svg",
+  MSFT: "https://s3-symbol-logo.tradingview.com/microsoft--big.svg",
+  NVDA: "https://s3-symbol-logo.tradingview.com/nvidia--big.svg",
+  TSLA: "https://s3-symbol-logo.tradingview.com/tesla--big.svg",
+  AMZN: "https://s3-symbol-logo.tradingview.com/amazon--big.svg",
+  GOOGL: "https://s3-symbol-logo.tradingview.com/alphabet--big.svg",
+  META: "https://s3-symbol-logo.tradingview.com/meta-platforms--big.svg",
+  SPY: "https://financialmodelingprep.com/image-stock/SPY.png",
+  QQQ: "https://financialmodelingprep.com/image-stock/QQQ.png",
+};
+
+const COMMODITY_CDN: Record<string, string> = {
+  XAUUSD: "https://s3-symbol-logo.tradingview.com/gold--big.svg",
+  XAGUSD: "https://s3-symbol-logo.tradingview.com/silver--big.svg",
+  USOIL: "https://s3-symbol-logo.tradingview.com/crude-oil--big.svg",
+  NGAS: "https://s3-symbol-logo.tradingview.com/natural-gas--big.svg",
+};
+
+function cryptoCdn(base: string): string | null {
+  return COINS[base] ? `https://s3-symbol-logo.tradingview.com/crypto/XTVC${base}.svg` : null;
+}
+
+const CURRENCY_FLAG: Record<string, string> = {
+  EUR: "eu",
+  USD: "us",
+  GBP: "gb",
+  JPY: "jp",
+  AUD: "au",
+  CAD: "ca",
+  CHF: "ch",
+  NZD: "nz",
+};
+
+function flagCdn(cc: string): string {
+  return `https://flagcdn.com/w40/${CURRENCY_FLAG[cc] ?? cc.toLowerCase()}.png`;
+}
+
+function CdnImage({ src }: { src: string }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      draggable={false}
+      className="absolute inset-0 h-full w-full object-cover"
+      onError={(e) => {
+        // Fall back to the local inline-SVG badge underneath when the CDN fails.
+        e.currentTarget.style.display = "none";
+      }}
+    />
+  );
+}
 
 const COMMODITIES: Record<string, BrandMark> = {
   XAUUSD: { bg: "linear-gradient(135deg,#f7d774,#c8941a)", fg: "#3b2a00", glyph: "Au" },
@@ -223,10 +280,23 @@ function glyphFontSize(glyph: string, size: number): number {
   return size * 0.52;
 }
 
-function BrandBadge({ mark, size }: { mark: BrandMark; size: number }) {
+function BrandBadge({
+  mark,
+  size,
+  cdn,
+  shape = "circle",
+}: {
+  mark: BrandMark;
+  size: number;
+  cdn?: string | null;
+  shape?: "circle" | "square";
+}) {
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-black/10"
+      className={cls(
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden ring-1 ring-black/10",
+        shape === "circle" ? "rounded-full" : "rounded-[22%]",
+      )}
       style={{ width: size, height: size, background: mark.bg, color: mark.fg ?? "#ffffff" }}
       aria-hidden="true"
     >
@@ -244,6 +314,7 @@ function BrandBadge({ mark, size }: { mark: BrandMark; size: number }) {
           {mark.glyph}
         </span>
       )}
+      {cdn ? <CdnImage src={cdn} /> : null}
     </span>
   );
 }
@@ -275,12 +346,14 @@ export function InstrumentIcon({ provider, symbol, display, size = 22, className
           style={{ width: flagSize, height: flagSize }}
         >
           <Flag cc={pair[0]} />
+          <CdnImage src={flagCdn(pair[0])} />
         </span>
         <span
           className="absolute right-0 top-1/2 -translate-y-1/2 overflow-hidden rounded-full ring-[1.5px] ring-[var(--c-surface)]"
           style={{ width: flagSize, height: flagSize }}
         >
           <Flag cc={pair[1]} />
+          <CdnImage src={flagCdn(pair[1])} />
         </span>
       </span>
     );
@@ -289,26 +362,33 @@ export function InstrumentIcon({ provider, symbol, display, size = 22, className
   if (assetClass === "crypto") {
     const base = clean.replace(/USDT$|USDC$|BUSD$|USD$/, "");
     const mark = COINS[clean] ?? COINS[base];
-    if (mark) return <BrandBadge mark={mark} size={size} />;
+    if (mark) return <BrandBadge mark={mark} size={size} cdn={cryptoCdn(base)} />;
     return <GenericBadge text={base.slice(0, 2) || clean.slice(0, 2)} size={size} className={className} />;
   }
 
   if (assetClass === "commodities") {
-    const mark = COMMODITIES[clean] ?? COMMODITIES[Object.keys(COMMODITIES).find((k) => clean.startsWith(k.slice(0, 3))) ?? ""];
-    if (mark) return <BrandBadge mark={mark} size={size} />;
+    const commKey = COMMODITIES[clean] ? clean : Object.keys(COMMODITIES).find((k) => clean.startsWith(k.slice(0, 3)));
+    const mark = commKey ? COMMODITIES[commKey] : undefined;
+    if (mark) {
+      return <BrandBadge mark={mark} size={size} cdn={commKey ? COMMODITY_CDN[commKey] : null} shape="square" />;
+    }
     return <GenericBadge text={clean.slice(0, 2)} size={size} className={className} />;
   }
 
   if (assetClass === "indices") {
     const mark = INDICES[clean] ?? INDICES[symbol.replace("^", "").toUpperCase()];
-    if (mark) return <BrandBadge mark={mark} size={size} />;
+    if (mark) return <BrandBadge mark={mark} size={size} shape="square" />;
     return <GenericBadge text={clean.slice(0, 2)} size={size} className={className} />;
   }
 
-  const stockMark = STOCKS[clean] ?? STOCKS[symbol.toUpperCase()];
-  if (stockMark) return <BrandBadge mark={stockMark} size={size} />;
-  const coinFallback = COINS[clean.replace(/USDT$|USD$/, "")];
-  if (coinFallback) return <BrandBadge mark={coinFallback} size={size} />;
+  const stockKey = STOCKS[clean] ? clean : STOCKS[symbol.toUpperCase()] ? symbol.toUpperCase() : null;
+  const stockMark = stockKey ? STOCKS[stockKey] : undefined;
+  if (stockKey && stockMark) {
+    return <BrandBadge mark={stockMark} size={size} cdn={STOCK_CDN[stockKey]} shape="square" />;
+  }
+  const coinBase = clean.replace(/USDT$|USD$/, "");
+  const coinFallback = COINS[coinBase];
+  if (coinFallback) return <BrandBadge mark={coinFallback} size={size} cdn={cryptoCdn(coinBase)} />;
   return <GenericBadge text={clean.slice(0, 2) || "?"} size={size} className={className} />;
 }
 
