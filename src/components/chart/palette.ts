@@ -113,21 +113,39 @@ export function defaultDrawingColor(kind: DrawingKind, palette: ChartPalette): s
     case "fibExt":
     case "fibChannel":
     case "fibTimeZone":
+    case "gannBox":
+    case "gannFan":
     case "abcd":
+    case "xabcd":
+    case "headShoulders":
+    case "trianglePattern":
+    case "threeDrives":
+    case "elliottImpulse":
+    case "elliottCorrection":
+    case "flatTopBottom":
       return "#f59e0b";
     case "ellipse":
     case "triangle":
     case "priceRange":
+    case "datePriceRange":
       return palette.info;
     case "pitchfork":
+    case "schiffPitchfork":
+    case "disjointChannel":
+    case "regressionTrend":
+    case "anchoredVwap":
     case "dateRange":
       return palette.purple;
     case "callout":
     case "brush":
+    case "highlighter":
+    case "note":
       return palette.accent;
     case "long":
+    case "arrowUp":
       return palette.up;
     case "short":
+    case "arrowDown":
       return palette.down;
     case "measure":
       return palette.purple;
@@ -135,11 +153,29 @@ export function defaultDrawingColor(kind: DrawingKind, palette: ChartPalette): s
       return palette.text;
     case "rect":
     case "channel":
+    case "fixedRangeVolumeProfile":
+    case "anchoredVolumeProfile":
       return palette.info;
     case "horizontal":
     case "vertical":
+    case "horizontalRay":
+    case "crossLine":
+    case "infoLine":
+    case "trendAngle":
+    case "priceNote":
+    case "priceLabel":
+    case "flagMark":
+    case "arrowMarker":
       return palette.warn;
     case "arrow":
+    case "icon":
+      return palette.accent;
+    case "circle":
+    case "arc":
+    case "curve":
+    case "path":
+    case "polyline":
+    case "rotatedRect":
       return palette.accent;
     default:
       return "#2962ff";

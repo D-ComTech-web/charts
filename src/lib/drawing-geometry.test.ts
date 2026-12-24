@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
   abcdRatios,
+  anchoredVwapSeries,
+  arcThroughPoints,
+  circleFromThreePoints,
   clipLineT,
   dashArray,
   dateRangeStats,
   ellipseBox,
   fibChannelLines,
   fibTimeLines,
+  gannFanRays,
+  linearRegression,
   pitchforkRays,
   priceRangeStats,
+  smoothPath,
 } from "./drawing-geometry";
 
 describe("dashArray", () => {
@@ -114,5 +120,102 @@ describe("abcdRatios", () => {
   it("returns nulls for incomplete patterns or a zero-length AB leg", () => {
     expect(abcdRatios([100, 120, 110])).toEqual({ bcRetracementPct: null, cdExtensionPct: null });
     expect(abcdRatios([100, 100, 110, 120])).toEqual({ bcRetracementPct: null, cdExtensionPct: null });
+  });
+});
+
+describe("linearRegression", () => {
+  it("fits a perfectly linear series with zero deviation", () => {
+    const fit = linearRegression([2, 4, 6, 8]);
+    expect(fit).not.toBeNull();
+    expect(fit!.slope).toBeCloseTo(2, 10);
+    expect(fit!.intercept).toBeCloseTo(2, 10);
+    expect(fit!.stdDev).toBeCloseTo(0, 10);
+  });
+
+  it("least-squares fits noisy data and reports residual deviation", () => {
+    const fit = linearRegression([1, 2, 4])!;
+    expect(fit.slope).toBeCloseTo(1.5, 10);
+    expect(fit.intercept).toBeCloseTo(5 / 6, 10);
+    expect(fit.stdDev).toBeGreaterThan(0.2);
+    expect(fit.stdDev).toBeLessThan(0.5);
+  });
+
+  it("returns null for fewer than two points", () => {
+    expect(linearRegression([1])).toBeNull();
+    expect(linearRegression([])).toBeNull();
+  });
+});
+
+describe("anchoredVwapSeries", () => {
+  const candles = [
+    { time: 0, open: 10, high: 10, low: 10, close: 10, volume: 1 },
+    { time: 60, open: 20, high: 20, low: 20, close: 20, volume: 3 },
+    { time: 120, open: 30, high: 30, low: 30, close: 30, volume: 0 },
+  ];
+
+  it("accumulates from the anchor bar only", () => {
+    const anchoredAt60 = anchoredVwapSeries(candles, 60);
+    expect(anchoredAt60).toEqual([
+      { time: 60, value: 20 },
+      { time: 120, value: 20 },
+    ]);
+    const fromStart = anchoredVwapSeries(candles, 0);
+    expect(fromStart[0]).toEqual({ time: 0, value: 10 });
+    expect(fromStart[1]!.value).toBeCloseTo((10 * 1 + 20 * 3) / 4, 10);
+    expect(fromStart[2]!.value).toBeCloseTo((10 * 1 + 20 * 3) / 4, 10);
+  });
+
+  it("returns an empty series when there is no volume (no fabricated VWAP)", () => {
+    const zero = candles.map((c) => ({ ...c, volume: 0 }));
+    expect(anchoredVwapSeries(zero, 0)).toEqual([]);
+    expect(anchoredVwapSeries(candles, 500)).toEqual([]);
+  });
+});
+
+describe("circleFromThreePoints / arcThroughPoints", () => {
+  it("finds the circumcircle of three points on a unit circle", () => {
+    const c = circleFromThreePoints({ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 0 });
+    expect(c).not.toBeNull();
+    expect(c!.cx).toBeCloseTo(1, 10);
+    expect(c!.cy).toBeCloseTo(0, 10);
+    expect(c!.r).toBeCloseTo(1, 10);
+  });
+
+  it("returns null for collinear points and falls back to a polyline", () => {
+    expect(circleFromThreePoints({ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 2 })).toBeNull();
+    expect(arcThroughPoints({ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 2 })).toBe("M 0 0 L 1 1 L 2 2");
+    const arc = arcThroughPoints({ x: 0, y: 0 }, { x: 1, y: -1 }, { x: 2, y: 0 });
+    expect(arc.startsWith("M 0 0 A 1 1 0 0 ")).toBe(true);
+  });
+});
+
+describe("gannFanRays", () => {
+  it("draws nine clipped rays anchored at the first point with the 1x1 through the second point", () => {
+    const rays = gannFanRays({ x: 100, y: 100 }, { x: 200, y: 200 }, 2000, 2000);
+    expect(rays).toHaveLength(9);
+    expect(rays.map((r) => r.label)).toEqual(["8x1", "4x1", "3x1", "2x1", "1x1", "1x2", "1x3", "1x4", "1x8"]);
+    for (const ray of rays) {
+      expect(ray.a.x).toBeCloseTo(100, 6);
+      expect(ray.a.y).toBeCloseTo(100, 6);
+      expect(ray.b.x).toBeLessThanOrEqual(2000);
+      expect(ray.b.y).toBeLessThanOrEqual(2000);
+    }
+    const slopeOf = (ray: { b: { x: number; y: number } }) => (ray.b.y - 100) / (ray.b.x - 100);
+    expect(slopeOf(rays.find((r) => r.label === "1x1")!)).toBeCloseTo(1, 6);
+    expect(slopeOf(rays.find((r) => r.label === "8x1")!)).toBeCloseTo(8, 6);
+    expect(slopeOf(rays.find((r) => r.label === "1x8")!)).toBeCloseTo(0.125, 6);
+  });
+
+  it("returns no rays for degenerate anchors", () => {
+    expect(gannFanRays({ x: 10, y: 10 }, { x: 10, y: 40 }, 600, 400)).toEqual([]);
+  });
+});
+
+describe("smoothPath", () => {
+  it("builds midpoint quadratic segments through the points", () => {
+    expect(smoothPath([])).toBe("");
+    expect(smoothPath([{ x: 1, y: 2 }])).toBe("M 1 2");
+    expect(smoothPath([{ x: 0, y: 0 }, { x: 10, y: 0 }])).toBe("M 0 0 L 10 0");
+    expect(smoothPath([{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 0 }])).toBe("M 0 0 Q 10 10 15 5 L 20 0");
   });
 });

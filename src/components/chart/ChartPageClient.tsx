@@ -69,12 +69,46 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import {
+  Activity,
+  Anchor,
+  ArrowBigDown,
+  ArrowBigUp,
+  Blocks,
+  Bolt,
+  ChartSpline,
+  Crosshair,
+  Dot,
+  DraftingCompass,
+  Eraser,
+  Eye,
+  EyeOff,
+  Fan,
+  Flag,
+  Grid3x3,
+  Highlighter,
+  Info,
+  Lock,
+  Milestone,
+  MoveRight,
+  Network,
+  PanelBottom,
+  PanelTop,
+  Route,
+  Scan,
+  Spline,
+  SquareDashed,
+  StickyNote,
+  Tag,
+  Waypoints,
+} from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { ChartPane } from "@/components/chart/ChartPane";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { Button, Field, Input, Modal, Select, Toggle } from "@/components/ui";
 import { DEFAULT_STRUCTURE_OPTIONS } from "@/lib/structure";
+import { DIRECT_TOOLS, ICON_TOOL_GLYPHS, TOOL_CATEGORIES, categoryOfTool, toolDisplayLabel } from "@/lib/drawing-tool-catalog";
 import { takeChartSnapshot } from "@/lib/client/chart-registry";
 import { useCandles } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
@@ -87,6 +121,7 @@ import {
   useChart,
   type ChartSlot,
   type ChartType,
+  type DrawingKind,
   type DrawingTool,
   type LayoutCount,
 } from "@/store/chart";
@@ -99,71 +134,67 @@ import { useWatchlist } from "@/store/watchlist";
 
 const TOOL_ICONS: Record<DrawingTool, LucideIcon> = {
   cursor: MousePointer2,
+  eraser: Eraser,
   trend: TrendingUp,
   ray: ArrowUpRight,
+  infoLine: Info,
   extended: ChevronsRight,
+  trendAngle: DraftingCompass,
   horizontal: Minus,
+  horizontalRay: MoveRight,
   vertical: Columns3,
-  arrow: ArrowRight,
+  crossLine: Crosshair,
   channel: Layers,
-  rect: Square,
-  ellipse: Circle,
-  triangle: Triangle,
+  regressionTrend: ChartNoAxesCombined,
+  flatTopBottom: PanelTop,
+  disjointChannel: PanelBottom,
   pitchfork: GitFork,
+  schiffPitchfork: Network,
   fib: GitBranch,
   fibExt: Split,
   fibChannel: BookOpen,
   fibTimeZone: Clock,
+  gannBox: Grid3x3,
+  gannFan: Fan,
+  xabcd: Waypoints,
+  headShoulders: Activity,
   abcd: Shapes,
+  trianglePattern: Scan,
+  threeDrives: Bolt,
+  elliottImpulse: ChartSpline,
+  elliottCorrection: ChartLine,
   long: ArrowUp,
   short: ArrowDown,
-  measure: Ruler,
+  anchoredVwap: Anchor,
+  fixedRangeVolumeProfile: ChartColumn,
+  anchoredVolumeProfile: ChartArea,
   priceRange: ArrowUpDown,
   dateRange: CalendarRange,
-  text: Type,
-  callout: MessageSquareText,
+  datePriceRange: SquareDashed,
+  measure: Ruler,
   brush: Pencil,
+  highlighter: Highlighter,
+  arrowMarker: Dot,
+  arrow: ArrowRight,
+  arrowUp: ArrowBigUp,
+  arrowDown: ArrowBigDown,
+  rect: Square,
+  rotatedRect: Blocks,
+  path: Route,
+  circle: Circle,
+  ellipse: Circle,
+  polyline: Milestone,
+  triangle: Triangle,
+  arc: Spline,
+  curve: Spline,
+  text: Type,
+  note: StickyNote,
+  priceNote: MessageSquareText,
+  callout: MessageSquareText,
+  priceLabel: Tag,
+  flagMark: Flag,
+  icon: Star,
 };
-
-const SHORT_TOOL_LABEL: Record<DrawingTool, string> = {
-  cursor: "Cursor",
-  trend: "Trend line",
-  ray: "Ray",
-  extended: "Extended line",
-  horizontal: "Horizontal line",
-  vertical: "Vertical line",
-  arrow: "Arrow",
-  channel: "Parallel channel",
-  rect: "Rectangle",
-  ellipse: "Ellipse",
-  triangle: "Triangle",
-  pitchfork: "Pitchfork",
-  fib: "Fib retracement",
-  fibExt: "Fib extension",
-  fibChannel: "Fib channel",
-  fibTimeZone: "Fib time zone",
-  abcd: "ABCD pattern",
-  long: "Long position",
-  short: "Short position",
-  measure: "Measure",
-  priceRange: "Price range",
-  dateRange: "Date range",
-  text: "Text note",
-  callout: "Callout",
-  brush: "Brush",
-};
-
-/** Groups shown in order in the left drawing rail, separated by dividers. */
-const RAIL_GROUPS: Array<{ label: string; tools: DrawingTool[] }> = [
-  { label: "Lines", tools: ["trend", "ray", "extended", "horizontal", "vertical"] },
-  { label: "Channels & shapes", tools: ["channel", "rect", "ellipse", "triangle", "pitchfork"] },
-  { label: "Fibonacci", tools: ["fib", "fibExt", "fibChannel", "fibTimeZone"] },
-  { label: "Patterns", tools: ["abcd"] },
-  { label: "Positions & measure", tools: ["long", "short", "measure", "priceRange", "dateRange"] },
-  { label: "Annotation", tools: ["arrow", "text", "callout", "brush"] },
-];
-
-const ALL_TOOLS: DrawingTool[] = ["cursor", ...RAIL_GROUPS.flatMap((g) => g.tools)];
 
 const CHART_TYPES: Array<{ value: ChartType; label: string; icon: LucideIcon }> = [
   { value: "candles", label: "Candlesticks", icon: ChartCandlestick },
@@ -297,7 +328,11 @@ export function ChartPageClient() {
   const chartType = useChart((s) => s.appearance.chartType);
   const activeTool = useChart((s) => s.activeTool);
   const magnet = useChart((s) => s.magnet);
+  const magnetStrength = useChart((s) => s.magnetStrength);
   const keepDrawing = useChart((s) => s.keepDrawing);
+  const favouriteTools = useChart((s) => s.favouriteTools);
+  const activeIcon = useChart((s) => s.activeIcon);
+  const allDrawingsMap = useChart((s) => s.drawings);
   const canUndo = useChart((s) => s.past.length > 0);
   const canRedo = useChart((s) => s.future.length > 0);
   const indicators = useChart((s) => s.indicators);
@@ -314,12 +349,21 @@ export function ChartPageClient() {
   const active: ChartSlot = slots[activeSlot] ?? slots[0] ?? { provider: "binance", symbol: "BTCUSDT", timeframe: "1h" };
   const slotKey = `${active.provider}:${active.symbol}:${active.timeframe}`;
   const display = instrumentLabel(active.provider, active.symbol);
+  const totalDrawings = Object.values(allDrawingsMap).reduce((n, list) => n + list.length, 0);
+  const allDrawingList = Object.values(allDrawingsMap).flat();
+  const allLocked = totalDrawings > 0 && allDrawingList.every((d) => d.locked);
+  const allHidden = totalDrawings > 0 && allDrawingList.every((d) => d.hidden);
+  const activeDrawingsCount = (allDrawingsMap[slotKey] ?? []).length;
 
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalId>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState<PanelTab>("watchlist");
   const [railOpen, setRailOpen] = useState(true);
+  const [openFlyout, setOpenFlyout] = useState<{ id: string; top: number } | null>(null);
+  const [lastToolByCategory, setLastToolByCategory] = useState<Record<string, DrawingTool>>({});
+  const railMenuRef = useRef<HTMLDivElement | null>(null);
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
   const [toolbarMenu, setToolbarMenu] = useState<ToolbarMenu>(null);
   const [mobileMenu, setMobileMenu] = useState<MobileMenu>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -327,6 +371,67 @@ export function ChartPageClient() {
   const tfMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "timeframes", () => setToolbarMenu(null));
   const typeMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "chartType", () => setToolbarMenu(null));
   const userMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "user", () => setToolbarMenu(null));
+
+  useEffect(() => {
+    const category = categoryOfTool(activeTool);
+    if (!category) return;
+    setLastToolByCategory((prev) => (prev[category.id] === activeTool ? prev : { ...prev, [category.id]: activeTool }));
+  }, [activeTool]);
+
+  useEffect(() => {
+    if (!openFlyout) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (railMenuRef.current?.contains(target) || flyoutRef.current?.contains(target)) return;
+      setOpenFlyout(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenFlyout(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [openFlyout]);
+
+  function toggleFlyout(id: string, el: HTMLElement) {
+    const rect = el.getBoundingClientRect();
+    setOpenFlyout((prev) =>
+      prev?.id === id ? null : { id, top: Math.max(8, Math.min(rect.top - 6, typeof window !== "undefined" ? window.innerHeight - 360 : rect.top)) },
+    );
+  }
+
+  function pickTool(tool: DrawingTool, categoryId?: string) {
+    useChart.getState().setActiveTool(tool);
+    if (tool === "cursor") setSelectedDrawingId(null);
+    if (categoryId) setLastToolByCategory((prev) => ({ ...prev, [categoryId]: tool }));
+    setOpenFlyout(null);
+  }
+
+  function pickIconGlyph(glyph: string) {
+    useChart.getState().setActiveIcon(glyph);
+    pickTool("icon", "icons");
+  }
+
+  function pickMagnetStrength(strength: "weak" | "strong") {
+    useChart.getState().setMagnetStrength(strength);
+    useChart.getState().setMagnet(true);
+    setOpenFlyout(null);
+  }
+
+  function removeDrawings(mode: "chart" | "all") {
+    const count = mode === "chart" ? activeDrawingsCount : totalDrawings;
+    if (count === 0) return;
+    const what = mode === "chart" ? `all ${count} drawing${count === 1 ? "" : "s"} on this chart` : `all ${count} drawings across every chart`;
+    if (typeof window !== "undefined" && !window.confirm(`Remove ${what}? You can undo with Ctrl+Z or the Undo button.`)) return;
+    if (mode === "chart") useChart.getState().clearContextDrawings(slotKey);
+    else useChart.getState().clearAllDrawings();
+    setSelectedDrawingId(null);
+    setOpenFlyout(null);
+  }
+
   const mobileTfRef = useDismiss<HTMLDivElement>(mobileMenu === "tf", () => setMobileMenu(null));
   const mobileToolsRef = useDismiss<HTMLDivElement>(mobileMenu === "tools", () => setMobileMenu(null));
   const mobileMoreRef = useDismiss<HTMLDivElement>(mobileMenu === "more", () => setMobileMenu(null));
@@ -959,83 +1064,116 @@ export function ChartPageClient() {
       <div className="flex min-h-0 flex-1">
         {/* Left drawing rail (48px) */}
         {railOpen ? (
-          <div className="hidden w-12 shrink-0 flex-col border-r border-line bg-surface md:flex">
+          <div ref={railMenuRef} className="hidden w-12 shrink-0 flex-col border-r border-line bg-surface md:flex">
             <div
               className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               role="toolbar"
               aria-label="Drawing tools"
               aria-orientation="vertical"
             >
-              {(() => {
-            const disabledForReplay = (tool: DrawingTool) => replayOn && tool !== "cursor";
-            const renderTool = (tool: DrawingTool) => {
-              const Icon = TOOL_ICONS[tool];
-              const meta = tool === "cursor" ? null : DRAWING_TOOLS.find((t) => t.kind === tool);
-              const isActive = activeTool === tool;
-              const label = SHORT_TOOL_LABEL[tool];
-              return (
-                <button
-                  key={tool}
-                  type="button"
-                  title={meta ? `${label} — ${meta.hint}${replayOn ? " (disabled during replay)" : ""}` : "Cursor / select and edit drawings"}
-                  aria-label={label}
-                  aria-pressed={isActive}
-                  disabled={disabledForReplay(tool)}
-                  onClick={() => {
-                    useChart.getState().setActiveTool(tool);
-                    if (tool === "cursor") setSelectedDrawingId(null);
-                  }}
-                  className={cls(
-                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                    isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                  )}
-                >
-                  <Icon size={17} />
-                </button>
-              );
-            };
-            return (
-              <>
-                {renderTool("cursor")}
-                {RAIL_GROUPS.map((group) => (
-                  <div key={group.label} className="flex flex-col items-center gap-0.5">
-                    <div className="my-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
-                    {group.tools.map(renderTool)}
+              {TOOL_CATEGORIES.map((category) => {
+                const current = lastToolByCategory[category.id];
+                const displayTool = current ?? (category.tools.includes(activeTool) ? activeTool : category.primary);
+                const Icon = TOOL_ICONS[displayTool];
+                const label = toolDisplayLabel(displayTool);
+                const active = category.tools.includes(activeTool);
+                const open = openFlyout?.id === category.id;
+                const meta = displayTool === "cursor" || displayTool === "eraser" ? null : DRAWING_TOOLS.find((t) => t.kind === displayTool);
+                return (
+                  <div key={category.id} className="relative h-9 w-9 shrink-0">
+                    <button
+                      type="button"
+                      title={meta ? `${label} — ${meta.hint}${replayOn ? " (disabled during replay)" : ""}` : label}
+                      aria-label={label}
+                      aria-pressed={active}
+                      disabled={replayOn && displayTool !== "cursor"}
+                      onClick={() => pickTool(displayTool, category.id)}
+                      className={cls(
+                        "focus-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                        active ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                      )}
+                    >
+                      <Icon size={17} />
+                    </button>
+                    <button
+                      type="button"
+                      data-tool-flyout-trigger
+                      title={`${category.label} — choose tool`}
+                      aria-label={category.label}
+                      aria-haspopup="menu"
+                      aria-expanded={open}
+                      onClick={(e) => toggleFlyout(category.id, e.currentTarget)}
+                      className={cls(
+                        "focus-ring absolute bottom-0 right-0 flex h-4 w-4 cursor-pointer items-center justify-center rounded-[3px] text-faint transition-colors hover:bg-surface-3 hover:text-ink",
+                        open && "bg-surface-3 text-ink",
+                      )}
+                    >
+                      <ChevronRight size={9} strokeWidth={2.6} />
+                    </button>
                   </div>
-                ))}
-                <div className="mt-auto flex flex-col items-center gap-0.5 pt-1.5">
-                  <div className="mb-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
+                );
+              })}
+              {DIRECT_TOOLS.map((tool) => {
+                const Icon = TOOL_ICONS[tool];
+                const label = toolDisplayLabel(tool);
+                const isActive = activeTool === tool;
+                return (
                   <button
+                    key={tool}
                     type="button"
-                    title="Undo drawing change (Ctrl+Z)"
-                    aria-label="Undo drawing change"
-                    disabled={!canUndo}
-                    onClick={() => useChart.getState().undoDrawings()}
+                    title={`${label} — click start and end to measure move, %, and bars`}
+                    aria-label={label}
+                    aria-pressed={isActive}
+                    disabled={replayOn}
+                    onClick={() => pickTool(tool)}
                     className={cls(
-                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35",
+                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                      isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                     )}
                   >
-                    <Undo2 size={16} />
+                    <Icon size={17} />
                   </button>
+                );
+              })}
+              {favouriteTools.length > 0 ? (
+                <div className="flex flex-col items-center gap-0.5">
+                  <div className="my-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
+                  {favouriteTools.map((tool) => {
+                    const Icon = TOOL_ICONS[tool];
+                    const label = toolDisplayLabel(tool);
+                    const isActive = activeTool === tool;
+                    return (
+                      <button
+                        key={tool}
+                        type="button"
+                        title={`${label} (favourite)`}
+                        aria-label={`${label} (favourite)`}
+                        aria-pressed={isActive}
+                        disabled={replayOn}
+                        onClick={() => pickTool(tool, categoryOfTool(tool)?.id)}
+                        className={cls(
+                          "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                          isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                        )}
+                      >
+                        <Icon size={17} />
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <div className="mt-auto flex flex-col items-center gap-0.5 pt-1.5">
+                <div className="mb-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
+                <div className="relative h-9 w-9 shrink-0">
                   <button
                     type="button"
-                    title="Redo drawing change (Ctrl+Y)"
-                    aria-label="Redo drawing change"
-                    disabled={!canRedo}
-                    onClick={() => useChart.getState().redoDrawings()}
-                    className="focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
-                  >
-                    <Redo2 size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    title="Magnet: snap drawing points to the nearest open/high/low/close"
-                    aria-label="Toggle magnet mode"
+                    title={magnet ? `${magnetStrength === "strong" ? "Strong" : "Weak"} magnet on — click to turn off` : "Magnet off — click to turn on"}
+                    aria-label={magnet ? `${magnetStrength === "strong" ? "Strong" : "Weak"} magnet on` : "Magnet off"}
                     aria-pressed={magnet}
                     disabled={replayOn}
                     onClick={() => useChart.getState().setMagnet(!magnet)}
                     className={cls(
-                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                      "focus-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                       magnet ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                     )}
                   >
@@ -1043,22 +1181,78 @@ export function ChartPageClient() {
                   </button>
                   <button
                     type="button"
-                    title="Keep drawing: stay on the selected tool after placing a drawing"
-                    aria-label="Toggle keep drawing mode"
-                    aria-pressed={keepDrawing}
-                    disabled={replayOn}
-                    onClick={() => useChart.getState().setKeepDrawing(!keepDrawing)}
+                    data-tool-flyout-trigger
+                    title="Magnet options"
+                    aria-label="Magnet options"
+                    aria-haspopup="menu"
+                    aria-expanded={openFlyout?.id === "magnet"}
+                    onClick={(e) => toggleFlyout("magnet", e.currentTarget)}
                     className={cls(
-                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                      keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                      "focus-ring absolute bottom-0 right-0 flex h-4 w-4 cursor-pointer items-center justify-center rounded-[3px] text-faint transition-colors hover:bg-surface-3 hover:text-ink",
+                      openFlyout?.id === "magnet" && "bg-surface-3 text-ink",
                     )}
                   >
-                    <CheckCheck size={16} />
+                    <ChevronRight size={9} strokeWidth={2.6} />
                   </button>
                 </div>
-              </>
-            );
-          })()}
+                <button
+                  type="button"
+                  title="Keep drawing: stay on the selected tool after placing a drawing"
+                  aria-label="Toggle keep drawing mode"
+                  aria-pressed={keepDrawing}
+                  disabled={replayOn}
+                  onClick={() => useChart.getState().setKeepDrawing(!keepDrawing)}
+                  className={cls(
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  <CheckCheck size={16} />
+                </button>
+                <button
+                  type="button"
+                  title={allLocked ? "Unlock all drawings" : "Lock all drawings"}
+                  aria-label={allLocked ? "Unlock all drawings" : "Lock all drawings"}
+                  aria-pressed={allLocked}
+                  disabled={totalDrawings === 0}
+                  onClick={() => useChart.getState().patchAllDrawings({ locked: !allLocked })}
+                  className={cls(
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    allLocked ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  <Lock size={16} />
+                </button>
+                <button
+                  type="button"
+                  title={allHidden ? "Show all drawings" : "Hide all drawings"}
+                  aria-label={allHidden ? "Show all drawings" : "Hide all drawings"}
+                  aria-pressed={allHidden}
+                  disabled={totalDrawings === 0}
+                  onClick={() => useChart.getState().patchAllDrawings({ hidden: !allHidden })}
+                  className={cls(
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    allHidden ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  {allHidden ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+                <button
+                  type="button"
+                  title="Remove drawings"
+                  aria-label="Remove drawings"
+                  aria-haspopup="menu"
+                  aria-expanded={openFlyout?.id === "remove"}
+                  disabled={totalDrawings === 0}
+                  onClick={(e) => toggleFlyout("remove", e.currentTarget)}
+                  className={cls(
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    openFlyout?.id === "remove" ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
             </div>
             <button
               type="button"
@@ -1297,37 +1491,72 @@ export function ChartPageClient() {
                     <ActiveToolIcon size={18} />
                   </button>
                   {mobileMenu === "tools" ? (
-                    <div role="menu" className={cls(POP_MENU, "bottom-[calc(100%+10px)] left-1/2 w-[220px] -translate-x-1/2 p-2")}>
+                    <div role="menu" className={cls(POP_MENU, "bottom-[calc(100%+10px)] left-1/2 w-[min(88vw,304px)] -translate-x-1/2 p-2")}>
                       <p className="px-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">
                         Drawing tools {replayOn ? "· disabled during replay" : ""}
                       </p>
-                      <div className="grid grid-cols-5 gap-1">
-                        {ALL_TOOLS.map((tool) => {
-                          const Icon = TOOL_ICONS[tool];
-                          const label = SHORT_TOOL_LABEL[tool];
-                          const disabled = replayOn && tool !== "cursor";
-                          return (
-                            <button
-                              key={tool}
-                              type="button"
-                              title={replayOn && tool !== "cursor" ? `${label} (disabled during replay)` : label}
-                              aria-label={label}
-                              aria-pressed={activeTool === tool}
-                              disabled={disabled}
-                              onClick={() => {
-                                useChart.getState().setActiveTool(tool);
-                                if (tool === "cursor") setSelectedDrawingId(null);
-                                setMobileMenu(null);
-                              }}
-                              className={cls(
-                                "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                                activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                              )}
-                            >
-                              <Icon size={16} />
-                            </button>
-                          );
-                        })}
+                      <div className="max-h-[48vh] space-y-2 overflow-y-auto pr-0.5">
+                        {TOOL_CATEGORIES.map((category) => (
+                          <div key={category.id}>
+                            <p className="px-1 pb-1 text-[9.5px] font-semibold uppercase tracking-wide text-faint">{category.label}</p>
+                            <div className="grid grid-cols-6 gap-1">
+                              {category.tools.map((tool) => {
+                                const Icon = TOOL_ICONS[tool];
+                                const label = toolDisplayLabel(tool);
+                                const disabled = replayOn && tool !== "cursor";
+                                return (
+                                  <button
+                                    key={tool}
+                                    type="button"
+                                    title={replayOn && tool !== "cursor" ? `${label} (disabled during replay)` : label}
+                                    aria-label={label}
+                                    aria-pressed={activeTool === tool}
+                                    disabled={disabled}
+                                    onClick={() => {
+                                      pickTool(tool, category.id);
+                                      setMobileMenu(null);
+                                    }}
+                                    className={cls(
+                                      "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                                      activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                                    )}
+                                  >
+                                    <Icon size={16} />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                        <div>
+                          <p className="px-1 pb-1 text-[9.5px] font-semibold uppercase tracking-wide text-faint">Direct</p>
+                          <div className="grid grid-cols-6 gap-1">
+                            {DIRECT_TOOLS.map((tool) => {
+                              const Icon = TOOL_ICONS[tool];
+                              const label = toolDisplayLabel(tool);
+                              return (
+                                <button
+                                  key={tool}
+                                  type="button"
+                                  title={label}
+                                  aria-label={label}
+                                  aria-pressed={activeTool === tool}
+                                  disabled={replayOn}
+                                  onClick={() => {
+                                    pickTool(tool);
+                                    setMobileMenu(null);
+                                  }}
+                                  className={cls(
+                                    "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                                    activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                                  )}
+                                >
+                                  <Icon size={16} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
                       <div className="mt-1.5 grid grid-cols-2 gap-1 border-t border-line pt-1.5">
                         <button
@@ -1510,6 +1739,162 @@ export function ChartPageClient() {
           })}
         </aside>
       </div>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Tool flyouts (fixed so they are not clipped by the rail scroll)     */}
+      {/* ------------------------------------------------------------------ */}
+      {openFlyout
+        ? (() => {
+            const category = TOOL_CATEGORIES.find((c) => c.id === openFlyout.id);
+            const style = { top: openFlyout.top, left: 56 };
+            const shell = "fixed z-[70] max-h-[70vh] overflow-y-auto rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up";
+            if (openFlyout.id === "magnet") {
+              return (
+                <div ref={flyoutRef} role="menu" aria-label="Magnet options" className={cls(shell, "w-[226px]")} style={style}>
+                  <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Magnet options</p>
+                  {(
+                    [
+                      { value: "weak", label: "Weak magnet", hint: "Snaps to nearest O / H / L / C" },
+                      { value: "strong", label: "Strong magnet", hint: "Snaps to the candle high or low" },
+                    ] as const
+                  ).map((opt) => {
+                    const checked = magnet && magnetStrength === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={checked}
+                        onClick={() => pickMagnetStrength(opt.value)}
+                        className={cls(
+                          "flex w-full cursor-pointer items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors",
+                          checked ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                        )}
+                      >
+                        <span>
+                          <span className="block">{opt.label}</span>
+                          <span className="block text-[10px] text-faint">{opt.hint}</span>
+                        </span>
+                        {checked ? <Check size={13} className="mt-0.5 shrink-0 text-accent" /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            }
+            if (openFlyout.id === "remove") {
+              return (
+                <div ref={flyoutRef} role="menu" aria-label="Remove drawings" className={cls(shell, "w-[248px]")} style={style}>
+                  <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Remove drawings</p>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={activeDrawingsCount === 0}
+                    onClick={() => removeDrawings("chart")}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-down/10 hover:text-down disabled:cursor-not-allowed disabled:opacity-35"
+                  >
+                    Remove drawings on this chart <span className="tabular text-[10.5px] text-faint">{activeDrawingsCount}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={totalDrawings === 0}
+                    onClick={() => removeDrawings("all")}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-down/10 hover:text-down disabled:cursor-not-allowed disabled:opacity-35"
+                  >
+                    Remove all drawings <span className="tabular text-[10.5px] text-faint">{totalDrawings}</span>
+                  </button>
+                </div>
+              );
+            }
+            if (category?.id === "icons") {
+              const fav = favouriteTools.includes("icon");
+              return (
+                <div ref={flyoutRef} role="dialog" aria-label="Emojis and icons" className={cls(shell, "w-[252px]")} style={style}>
+                  <div className="flex items-center justify-between gap-2 px-2 py-1">
+                    <p className="truncate text-[10.5px] font-semibold uppercase tracking-wide text-faint">Emojis and icons</p>
+                    <button
+                      type="button"
+                      title={fav ? "Remove Icons from favourites" : "Add Icons to favourites"}
+                      aria-label={fav ? "Remove Icons from favourites" : "Add Icons to favourites"}
+                      onClick={() => useChart.getState().toggleFavouriteTool("icon")}
+                      className={cls("focus-ring flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-surface-2", fav ? "text-warn" : "text-faint hover:text-ink")}
+                    >
+                      <Star size={12} fill={fav ? "currentColor" : "none"} />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1 px-1 pb-1">
+                    {ICON_TOOL_GLYPHS.map(({ glyph, label }) => {
+                      const selected = activeTool === "icon" && activeIcon === glyph;
+                      return (
+                        <button
+                          key={glyph}
+                          type="button"
+                          title={label}
+                          aria-label={`${label} marker`}
+                          aria-pressed={selected}
+                          onClick={() => pickIconGlyph(glyph)}
+                          className={cls(
+                            "focus-ring flex h-9 cursor-pointer items-center justify-center rounded-md border text-[16px] leading-none transition-colors",
+                            selected ? "border-accent/40 bg-accent/10 text-accent" : "border-line bg-surface text-ink hover:bg-surface-2",
+                          )}
+                        >
+                          {glyph}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="px-2 py-1.5 text-[10.5px] leading-relaxed text-muted">Pick a marker glyph, then click the chart to place it. Edit the glyph later in the object tree.</p>
+                </div>
+              );
+            }
+            if (category) {
+              return (
+                <div ref={flyoutRef} role="menu" aria-label={category.label} className={cls(shell, "w-[262px]")} style={style}>
+                  <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">{category.label}</p>
+                  {category.tools.map((tool) => {
+                    const Icon = TOOL_ICONS[tool];
+                    const selected = activeTool === tool;
+                    const label = toolDisplayLabel(tool);
+                    const fav = tool !== "cursor" && tool !== "eraser" && favouriteTools.includes(tool as DrawingKind);
+                    return (
+                      <div key={tool} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                        disabled={replayOn}
+                          onClick={() => pickTool(tool, category.id)}
+                          className={cls(
+                            "flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                            selected ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
+                          )}
+                        >
+                          <Icon size={15} className={selected ? "shrink-0 text-accent" : "shrink-0 text-muted"} />
+                          <span className="truncate">{label}</span>
+                        </button>
+                        {tool !== "cursor" && tool !== "eraser" ? (
+                          <button
+                            type="button"
+                            title={fav ? "Remove from favourites" : "Add to favourites"}
+                            aria-label={fav ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
+                            onClick={() => useChart.getState().toggleFavouriteTool(tool)}
+                            className={cls("focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-surface-2", fav ? "text-warn" : "text-faint hover:text-ink")}
+                          >
+                            <Star size={13} fill={fav ? "currentColor" : "none"} />
+                          </button>
+                        ) : (
+                          <span className="w-7" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            }
+            return null;
+          })()
+        : null}
 
       {/* ------------------------------------------------------------------ */}
       {/* Modals                                                              */}

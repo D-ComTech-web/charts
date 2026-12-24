@@ -7,16 +7,24 @@ import { fmtPrice } from "@/lib/format";
 import {
   FIB_EXTENSION_RATIOS,
   FIB_RETRACEMENT_RATIOS,
+  GANN_BOX_RATIOS,
   abcdRatios,
+  anchoredVwapSeries,
+  arcThroughPoints,
   clipLineT,
   dashArray,
   dateRangeStats,
   ellipseBox,
   fibChannelLines,
   fibTimeLines,
+  gannFanRays,
+  linearRegression,
   pitchforkRays,
   priceRangeStats,
+  smoothPath,
 } from "@/lib/drawing-geometry";
+import { computeVolumeProfile } from "@/lib/volume-profile";
+import type { Candle } from "@/lib/types";
 
 export interface PxPoint {
   x: number;
@@ -35,6 +43,10 @@ export interface ShapeCtx {
   barsBetween: (t0: number, t1: number) => number;
   onShapePointerDown: (e: ReactPointerEvent<SVGElement>, d: Drawing) => void;
   preview?: boolean;
+  /** Loaded candles, used by regression / anchored VWAP / volume-profile drawing tools. */
+  allCandles?: Candle[];
+  toX?: (time: number) => number | null;
+  toY?: (price: number) => number | null;
 }
 
 const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -207,9 +219,12 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
       );
     }
 
-    case "pitchfork": {
+    case "pitchfork":
+    case "schiffPitchfork": {
       if (pts.length < 3) return null;
-      const [pivot, p1, p2] = pts as [PxPoint, PxPoint, PxPoint];
+      const [pivotRaw, p1, p2] = pts as [PxPoint, PxPoint, PxPoint];
+      // Schiff pitchfork shifts the origin half-way toward the first swing point.
+      const pivot = d.kind === "schiffPitchfork" ? { x: (pivotRaw.x + p1.x) / 2, y: (pivotRaw.y + p1.y) / 2 } : pivotRaw;
       const rays = pitchforkRays(pivot, p1, p2, W, H);
       if (!rays.median && !rays.upper && !rays.lower) return null;
       const fillPoly = rays.upper && rays.lower ? `${rays.upper.a.x},${rays.upper.a.y} ${rays.upper.b.x},${rays.upper.b.y} ${rays.lower.b.x},${rays.lower.b.y} ${rays.lower.a.x},${rays.lower.a.y}` : null;
@@ -585,6 +600,800 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
         nodes.push(<Label key="cd" x={mx} y={my} text={`CD ${ratios.cdExtensionPct.toFixed(1)}% of AB`} color={color} bg={pal.bg} size={9.5} weight={600} />);
       }
       return <g key={d.id}>{nodes}</g>;
+    }
+
+    case "infoLine": {
+      if (pts.length < 2) return null;
+      const [p0, p1] = pts as [PxPoint, PxPoint];
+      const diff = p1.price - p0.price;
+      const pct = p0.price !== 0 ? (diff / p0.price) * 100 : 0;
+      const bars = ctx.barsBetween(p0.time, p1.time);
+      const secs = Math.abs(p1.time - p0.time);
+      const dur = secs >= 86400 ? `${(secs / 86400).toFixed(secs >= 864000 ? 0 : 1)}d` : secs >= 3600 ? `${(secs / 3600).toFixed(1)}h` : `${Math.round(secs / 60)}m`;
+      const col = diff >= 0 ? pal.up : pal.down;
+      const text = `${diff >= 0 ? "+" : "−"}${fmtPrice(Math.abs(diff))} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%) · ${bars} bars · ${dur}`;
+      const w = text.length * 6.1 + 16;
+      const bx = clampNum((p0.x + p1.x) / 2 - w / 2, 4, Math.max(4, W - w - 4));
+      const by = clampNum((p0.y + p1.y) / 2 - 24, 4, Math.max(4, H - 24));
+      return (
+        <g key={d.id}>
+          <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} stroke={color} strokeWidth={sw} strokeDasharray={dash} style={{ pointerEvents: "none" }} />
+          <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} {...hitProps} />
+          <circle cx={p0.x} cy={p0.y} r={2.8} fill={color} style={{ pointerEvents: "none" }} />
+          <circle cx={p1.x} cy={p1.y} r={2.8} fill={col} style={{ pointerEvents: "none" }} />
+          <rect x={bx} y={by} width={w} height={19} rx={5} fill={withAlpha(pal.surface2, 0.95)} stroke={withAlpha(color, 0.5)} strokeWidth={1} style={{ pointerEvents: "none" }} />
+          <text x={bx + w / 2} y={by + 13} textAnchor="middle" fill={color} fontSize={10.5} fontWeight={700} fontFamily="ui-monospace, Consolas, monospace" style={{ pointerEvents: "none", userSelect: "none" }}>
+            {text}
+          </text>
+        </g>
+      );
+    }
+
+    case "trendAngle": {
+      if (pts.length < 2) return null;
+      const [p0, p1] = pts as [PxPoint, PxPoint];
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) return null;
+      const screenAngle = Math.atan2(dy, dx);
+      const baseAngle = dx >= 0 ? 0 : Math.PI;
+      let delta = screenAngle - baseAngle;
+      while (delta > Math.PI) delta -= Math.PI * 2;
+      while (delta < -Math.PI) delta += Math.PI * 2;
+      const r = Math.min(34, Math.max(16, len * 0.4));
+      const startPt = { x: p0.x + Math.cos(baseAngle) * r, y: p0.y + Math.sin(baseAngle) * r };
+      const endPt = { x: p0.x + Math.cos(screenAngle) * r, y: p0.y + Math.sin(screenAngle) * r };
+      // Measure relative to the horizontal axis: up-right and up-left both read as positive.
+      const labelDeg = (Math.atan2(-dy, Math.abs(dx)) * 180) / Math.PI;
+      const midAngle = baseAngle + delta / 2;
+      const lx = clampNum(p0.x + Math.cos(midAngle) * (r + 16), 14, W - 14);
+      const ly = clampNum(p0.y + Math.sin(midAngle) * (r + 16), 12, H - 4);
+      return (
+        <g key={d.id}>
+          <line x1={p0.x} y1={p0.y} x2={p0.x + Math.cos(baseAngle) * r * 1.35} y2={p0.y + Math.sin(baseAngle) * r * 1.35} stroke={withAlpha(color, 0.55)} strokeWidth={1} strokeDasharray="3 3" style={{ pointerEvents: "none" }} />
+          <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinecap="round" style={{ pointerEvents: "none" }} />
+          <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} {...hitProps} />
+          <path d={`M ${startPt.x} ${startPt.y} A ${r} ${r} 0 0 ${delta > 0 ? 1 : 0} ${endPt.x} ${endPt.y}`} fill="none" stroke={withAlpha(color, 0.85)} strokeWidth={1.1} style={{ pointerEvents: "none" }} />
+          <Label x={lx} y={ly} text={`${labelDeg.toFixed(1)}°`} color={color} bg={pal.bg} anchor="middle" size={9.5} weight={700} />
+        </g>
+      );
+    }
+
+    case "horizontalRay": {
+      if (pts.length < 1) return null;
+      const p = pts[0]!;
+      return (
+        <g key={d.id}>
+          <line x1={p.x} y1={p.y} x2={W} y2={p.y} stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinecap="round" style={{ pointerEvents: "none" }} />
+          <line x1={p.x} y1={p.y} x2={W} y2={p.y} {...hitProps} />
+          <circle cx={p.x} cy={p.y} r={2.6} fill={color} style={{ pointerEvents: "none" }} />
+          <Label x={W - 6} y={clampNum(p.y - 5, 11, H - 4)} text={`${fmtPrice(p.price)}${d.text ? ` · ${d.text}` : ""}`} color={color} anchor="end" bg={pal.bg} />
+        </g>
+      );
+    }
+
+    case "crossLine": {
+      if (pts.length < 1) return null;
+      const p = pts[0]!;
+      return (
+        <g key={d.id}>
+          <line x1={0} y1={p.y} x2={W} y2={p.y} stroke={color} strokeWidth={sw} strokeDasharray={dash ?? "5 4"} opacity={0.8} style={{ pointerEvents: "none" }} />
+          <line x1={p.x} y1={0} x2={p.x} y2={H} stroke={color} strokeWidth={sw} strokeDasharray={dash ?? "5 4"} opacity={0.8} style={{ pointerEvents: "none" }} />
+          <line x1={0} y1={p.y} x2={W} y2={p.y} {...hitProps} />
+          <line x1={p.x} y1={0} x2={p.x} y2={H} {...hitProps} />
+          <circle cx={p.x} cy={p.y} r={3} fill={color} style={{ pointerEvents: "none" }} />
+          <Label x={W - 6} y={clampNum(p.y - 5, 11, H - 4)} text={fmtPrice(p.price)} color={color} anchor="end" bg={pal.bg} size={9.5} />
+        </g>
+      );
+    }
+
+    case "regressionTrend": {
+      if (pts.length < 2) return null;
+      const [p0, p1] = pts as [PxPoint, PxPoint];
+      const fallback = (
+        <g key={d.id}>
+          <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} stroke={color} strokeWidth={sw} strokeDasharray={dash} style={{ pointerEvents: "none" }} />
+          <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} {...hitProps} />
+        </g>
+      );
+      const all = ctx.allCandles ?? [];
+      const toX = ctx.toX;
+      const toY = ctx.toY;
+      if (!all.length || !toX || !toY) return fallback;
+      const tMin = Math.min(p0.time, p1.time);
+      const tMax = Math.max(p0.time, p1.time);
+      const bars = all.filter((c) => c.time >= tMin && c.time <= tMax);
+      if (bars.length < 2) return fallback;
+      const fit = linearRegression(bars.map((c) => c.close));
+      if (!fit) return fallback;
+      const midPts: Array<{ x: number; y: number }> = [];
+      const upPts: Array<{ x: number; y: number }> = [];
+      const lowPts: Array<{ x: number; y: number }> = [];
+      bars.forEach((c, i) => {
+        const x = toX(c.time);
+        if (x === null) return;
+        const mid = fit.intercept + fit.slope * i;
+        const yM = toY(mid);
+        const yU = toY(mid + 2 * fit.stdDev);
+        const yL = toY(mid - 2 * fit.stdDev);
+        if (yM === null || yU === null || yL === null) return;
+        midPts.push({ x, y: yM });
+        upPts.push({ x, y: yU });
+        lowPts.push({ x, y: yL });
+      });
+      if (midPts.length < 2) return fallback;
+      const band = [...upPts, ...lowPts.slice().reverse()].map((p) => `${p.x},${p.y}`).join(" ");
+      const upLine = upPts.map((p) => `${p.x},${p.y}`).join(" ");
+      const lowLine = lowPts.map((p) => `${p.x},${p.y}`).join(" ");
+      const midLine = midPts.map((p) => `${p.x},${p.y}`).join(" ");
+      return (
+        <g key={d.id}>
+          <polygon points={band} fill={withAlpha(color, 0.08)} stroke="none" style={{ pointerEvents: "none" }} />
+          <polyline points={upLine} fill="none" stroke={withAlpha(color, 0.7)} strokeWidth={sw * 0.8} strokeDasharray={dash ?? "5 4"} style={{ pointerEvents: "none" }} />
+          <polyline points={lowLine} fill="none" stroke={withAlpha(color, 0.7)} strokeWidth={sw * 0.8} strokeDasharray={dash ?? "5 4"} style={{ pointerEvents: "none" }} />
+          <polyline points={midLine} fill="none" stroke={color} strokeWidth={sw} strokeLinecap="round" style={{ pointerEvents: "none" }} />
+          <polygon points={band} {...allHit} />
+          {selected ? <Label x={clampNum(midPts[midPts.length - 1]!.x, 4, W - 40)} y={clampNum(midPts[midPts.length - 1]!.y - 6, 11, H - 4)} text={`±2σ ${fmtPrice(fit.stdDev)}`} color={color} bg={pal.bg} size={9} /> : null}
+        </g>
+      );
+    }
+
+    case "flatTopBottom": {
+      if (pts.length < 2) return null;
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      if (pts.length < 3) return baseLine(p0.x, p0.y, p1.x, p1.y) ? <g key={d.id}>{baseLine(p0.x, p0.y, p1.x, p1.y)}<line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} {...hitProps} /></g> : null;
+      const p2 = pts[2]!;
+      const xa = Math.max(0, Math.min(p0.x, p1.x));
+      const xb = W;
+      const dx = p1.x - p0.x;
+      const slope = Math.abs(dx) > 1e-6 ? (p1.y - p0.y) / dx : 0;
+      const yAt = (x: number) => p0.y + slope * (x - p0.x);
+      const flatY = p2.y;
+      const poly = `${xa},${yAt(xa)} ${xb},${yAt(xb)} ${xb},${flatY} ${xa},${flatY}`;
+      return (
+        <g key={d.id}>
+          <polygon points={poly} fill={withAlpha(color, 0.07)} stroke="none" style={{ pointerEvents: "none" }} />
+          {baseLine(xa, yAt(xa), xb, yAt(xb))}
+          {baseLine(xa, flatY, xb, flatY)}
+          <polygon points={poly} {...allHit} />
+        </g>
+      );
+    }
+
+    case "disjointChannel": {
+      if (pts.length < 2) return null;
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      if (pts.length < 3) return baseLine(p0.x, p0.y, p1.x, p1.y) ? <g key={d.id}>{baseLine(p0.x, p0.y, p1.x, p1.y)}<line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} {...hitProps} /></g> : null;
+      const p2 = pts[2]!;
+      const p3 = { x: p2.x + (p1.x - p0.x), y: p2.y + (p1.y - p0.y) };
+      const poly = `${p0.x},${p0.y} ${p1.x},${p1.y} ${p3.x},${p3.y} ${p2.x},${p2.y}`;
+      return (
+        <g key={d.id}>
+          <polygon points={poly} fill={withAlpha(color, 0.07)} stroke="none" style={{ pointerEvents: "none" }} />
+          {baseLine(p0.x, p0.y, p1.x, p1.y)}
+          {baseLine(p2.x, p2.y, p3.x, p3.y, { strokeDasharray: dash ?? "5 4" })}
+          <polygon points={poly} {...allHit} />
+        </g>
+      );
+    }
+
+    case "gannBox": {
+      if (pts.length < 2) return null;
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      const x0 = Math.min(p0.x, p1.x);
+      const x1 = Math.max(p0.x, p1.x);
+      const y0 = Math.min(p0.y, p1.y);
+      const y1 = Math.max(p0.y, p1.y);
+      const bw = x1 - x0;
+      const bh = y1 - y0;
+      if (bw < 4 || bh < 4) return null;
+      const strong = (r: number) => r === 0 || r === 0.25 || r === 0.5 || r === 0.75 || r === 1;
+      return (
+        <g key={d.id}>
+          <rect x={x0} y={y0} width={bw} height={bh} fill={withAlpha(color, 0.03)} stroke={withAlpha(color, 0.85)} strokeWidth={sw} style={{ pointerEvents: "none" }} />
+          {GANN_BOX_RATIOS.map((r) => {
+            if (r === 0 || r === 1) return null;
+            const major = strong(r);
+            return (
+              <g key={r}>
+                <line x1={x0} y1={y0 + bh * r} x2={x1} y2={y0 + bh * r} stroke={withAlpha(color, major ? 0.7 : 0.35)} strokeWidth={major ? 1 : 0.7} style={{ pointerEvents: "none" }} />
+                <line x1={x0 + bw * r} y1={y0} x2={x0 + bw * r} y2={y1} stroke={withAlpha(color, major ? 0.7 : 0.35)} strokeWidth={major ? 1 : 0.7} style={{ pointerEvents: "none" }} />
+              </g>
+            );
+          })}
+          <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={withAlpha(color, 0.75)} strokeWidth={1} strokeDasharray="5 4" style={{ pointerEvents: "none" }} />
+          <line x1={x0} y1={y1} x2={x1} y2={y0} stroke={withAlpha(color, 0.75)} strokeWidth={1} strokeDasharray="5 4" style={{ pointerEvents: "none" }} />
+          <rect x={x0} y={y0} width={bw} height={bh} {...allHit} />
+        </g>
+      );
+    }
+
+    case "gannFan": {
+      if (pts.length < 2) return null;
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      const rays = gannFanRays(p0, p1, W, H);
+      if (rays.length === 0) return <g key={d.id}>{baseLine(p0.x, p0.y, p1.x, p1.y)}</g>;
+      const anchorLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
+      return (
+        <g key={d.id}>
+          {rays.map((ray) => {
+            const t = 0.72;
+            const lx = ray.a.x + (ray.b.x - ray.a.x) * t;
+            const ly = ray.a.y + (ray.b.y - ray.a.y) * t;
+            const inView = lx > 6 && lx < W - 6 && ly > 10 && ly < H - 4;
+            const oneToOne = Math.abs(ray.multiplier - 1) < 1e-9;
+            return (
+              <g key={ray.label}>
+                <line x1={ray.a.x} y1={ray.a.y} x2={ray.b.x} y2={ray.b.y} stroke={withAlpha(color, oneToOne ? 0.95 : 0.6)} strokeWidth={oneToOne ? sw : sw * 0.75} strokeLinecap="round" style={{ pointerEvents: "none" }} />
+                <line x1={ray.a.x} y1={ray.a.y} x2={ray.b.x} y2={ray.b.y} {...hitProps} />
+                {inView ? <Label x={lx} y={ly} text={ray.label} color={color} bg={pal.bg} anchor="middle" size={8.5} weight={oneToOne ? 700 : 500} /> : null}
+              </g>
+            );
+          })}
+          <circle cx={p0.x} cy={p0.y} r={Math.min(6, anchorLen * 0.02 + 2.4)} fill={color} style={{ pointerEvents: "none" }} />
+        </g>
+      );
+    }
+
+    case "xabcd": {
+      if (pts.length < 2) return null;
+      const polyPts = pts.slice(0, 5);
+      const labels = ["X", "A", "B", "C", "D"];
+      const poly = polyPts.map((p) => `${p.x},${p.y}`).join(" ");
+      const nodes: ReactNode[] = [
+        <polyline key="line" points={poly} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinejoin="round" strokeLinecap="round" style={{ pointerEvents: "none" }} />,
+        <polyline key="hit" points={poly} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />,
+      ];
+      polyPts.forEach((p, i) => {
+        nodes.push(
+          <g key={`v-${i}`}>
+            <circle cx={p.x} cy={p.y} r={3.4} fill={pal.bg} stroke={color} strokeWidth={1.4} style={{ pointerEvents: "none" }} />
+            <Label x={clampNum(p.x + 6, 4, W - 16)} y={clampNum(p.y - 6, 12, H - 4)} text={labels[i]!} color={color} bg={pal.bg} size={10} weight={700} />
+          </g>,
+        );
+      });
+      const leg = (a: number, b: number) => Math.abs(b - a);
+      if (polyPts.length >= 3) {
+        const xa = leg(polyPts[0]!.price, polyPts[1]!.price);
+        const ab = leg(polyPts[1]!.price, polyPts[2]!.price);
+        if (xa > 0) {
+          nodes.push(
+            <Label key="ab" x={clampNum((polyPts[1]!.x + polyPts[2]!.x) / 2 + 5, 4, Math.max(4, W - 110))} y={clampNum((polyPts[1]!.y + polyPts[2]!.y) / 2 - 4, 12, H - 4)} text={`B ${((ab / xa) * 100).toFixed(1)}% XA`} color={color} bg={pal.bg} size={9} weight={600} />,
+          );
+        }
+      }
+      if (polyPts.length >= 4) {
+        const ab = leg(polyPts[1]!.price, polyPts[2]!.price);
+        const bc = leg(polyPts[2]!.price, polyPts[3]!.price);
+        if (ab > 0) {
+          nodes.push(
+            <Label key="bc" x={clampNum((polyPts[2]!.x + polyPts[3]!.x) / 2 + 5, 4, Math.max(4, W - 110))} y={clampNum((polyPts[2]!.y + polyPts[3]!.y) / 2 - 4, 12, H - 4)} text={`C ${((bc / ab) * 100).toFixed(1)}% AB`} color={color} bg={pal.bg} size={9} weight={600} />,
+          );
+        }
+      }
+      if (polyPts.length >= 5) {
+        const bc = leg(polyPts[2]!.price, polyPts[3]!.price);
+        const cd = leg(polyPts[3]!.price, polyPts[4]!.price);
+        if (bc > 0) {
+          nodes.push(
+            <Label key="cd" x={clampNum((polyPts[3]!.x + polyPts[4]!.x) / 2 + 5, 4, Math.max(4, W - 120))} y={clampNum((polyPts[3]!.y + polyPts[4]!.y) / 2 - 4, 12, H - 4)} text={`D ${((cd / bc) * 100).toFixed(1)}% BC`} color={color} bg={pal.bg} size={9} weight={600} />,
+          );
+        }
+      }
+      return <g key={d.id}>{nodes}</g>;
+    }
+
+    case "headShoulders": {
+      if (pts.length < 2) return null;
+      const polyPts = pts.slice(0, 5);
+      const poly = polyPts.map((p) => `${p.x},${p.y}`).join(" ");
+      const nodes: ReactNode[] = [
+        <polyline key="line" points={poly} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinejoin="round" style={{ pointerEvents: "none" }} />,
+        <polyline key="hit" points={poly} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />,
+      ];
+      if (polyPts.length >= 4) {
+        nodes.push(
+          <line key="neck" x1={polyPts[1]!.x} y1={polyPts[1]!.y} x2={W} y2={polyPts[1]!.y + ((polyPts[3]!.y - polyPts[1]!.y) * (W - polyPts[1]!.x)) / Math.max(1, polyPts[3]!.x - polyPts[1]!.x)} stroke={withAlpha(color, 0.7)} strokeWidth={1} strokeDasharray="5 4" style={{ pointerEvents: "none" }} />,
+        );
+      }
+      const peakLabels = ["LS", "H", "RS"];
+      [0, 2, 4].forEach((idx, k) => {
+        const p = polyPts[idx];
+        if (!p) return;
+        nodes.push(
+          <g key={`p-${idx}`}>
+            <circle cx={p.x} cy={p.y} r={3.2} fill={pal.bg} stroke={color} strokeWidth={1.4} style={{ pointerEvents: "none" }} />
+            <Label x={clampNum(p.x, 10, W - 10)} y={clampNum(p.y - 8, 12, H - 4)} text={peakLabels[k]!} color={color} bg={pal.bg} anchor="middle" size={9.5} weight={700} />
+          </g>,
+        );
+      });
+      return <g key={d.id}>{nodes}</g>;
+    }
+
+    case "trianglePattern": {
+      if (pts.length < 2) return null;
+      const polyPts = pts.slice(0, 5);
+      const polyLabels = ["A", "B", "C", "D", "E"];
+      const upper = [polyPts[0], polyPts[2], polyPts[4]].filter((p): p is PxPoint => Boolean(p));
+      const lower = [polyPts[1], polyPts[3], polyPts[4]].filter((p): p is PxPoint => Boolean(p));
+      const nodes: ReactNode[] = [];
+      const upperPts = upper.map((p) => `${p.x},${p.y}`).join(" ");
+      const lowerPts = lower.map((p) => `${p.x},${p.y}`).join(" ");
+      if (polyPts.length >= 5) {
+        const poly = [polyPts[0]!, polyPts[2]!, polyPts[4]!, polyPts[3]!, polyPts[1]!].map((p) => `${p.x},${p.y}`).join(" ");
+        nodes.push(<polygon key="fill" points={poly} fill={withAlpha(color, 0.07)} stroke="none" style={{ pointerEvents: "none" }} />);
+      }
+      if (upper.length >= 2) nodes.push(<polyline key="up" points={upperPts} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinejoin="round" style={{ pointerEvents: "none" }} />);
+      if (lower.length >= 2) nodes.push(<polyline key="low" points={lowerPts} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinejoin="round" style={{ pointerEvents: "none" }} />);
+      nodes.push(<polyline key="hit" points={polyPts.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />);
+      polyPts.forEach((p, i) => {
+        nodes.push(
+          <g key={`v-${i}`}>
+            <circle cx={p.x} cy={p.y} r={3} fill={pal.bg} stroke={color} strokeWidth={1.3} style={{ pointerEvents: "none" }} />
+            <Label x={clampNum(p.x + 5, 4, W - 14)} y={clampNum(p.y - 5, 12, H - 4)} text={polyLabels[i]!} color={color} bg={pal.bg} size={9} />
+          </g>,
+        );
+      });
+      return <g key={d.id}>{nodes}</g>;
+    }
+
+    case "threeDrives": {
+      if (pts.length < 2) return null;
+      const polyPts = pts.slice(0, 5);
+      const poly = polyPts.map((p) => `${p.x},${p.y}`).join(" ");
+      const numbers = ["1", "2", "3"];
+      const nodes: ReactNode[] = [
+        <polyline key="line" points={poly} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinejoin="round" strokeLinecap="round" style={{ pointerEvents: "none" }} />,
+        <polyline key="hit" points={poly} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />,
+      ];
+      [0, 2, 4].forEach((idx, k) => {
+        const p = polyPts[idx];
+        if (!p) return;
+        nodes.push(
+          <g key={`d-${idx}`}>
+            <circle cx={p.x} cy={p.y} r={7} fill={withAlpha(color, 0.14)} stroke={color} strokeWidth={1.2} style={{ pointerEvents: "none" }} />
+            <Label x={clampNum(p.x, 10, W - 10)} y={clampNum(p.y + 3, 12, H - 4)} text={numbers[k]!} color={color} bg={pal.bg} anchor="middle" size={8.5} weight={700} />
+          </g>,
+        );
+      });
+      return <g key={d.id}>{nodes}</g>;
+    }
+
+    case "elliottImpulse":
+    case "elliottCorrection": {
+      if (pts.length < 2) return null;
+      const polyPts = pts.slice(0, d.kind === "elliottImpulse" ? 6 : 4);
+      const poly = polyPts.map((p) => `${p.x},${p.y}`).join(" ");
+      const labels = d.kind === "elliottImpulse" ? ["0", "1", "2", "3", "4", "5"] : ["", "A", "B", "C"];
+      const nodes: ReactNode[] = [
+        <polyline key="line" points={poly} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinejoin="round" strokeLinecap="round" style={{ pointerEvents: "none" }} />,
+        <polyline key="hit" points={poly} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />,
+      ];
+      polyPts.forEach((p, i) => {
+        nodes.push(
+          <g key={`v-${i}`}>
+            <circle cx={p.x} cy={p.y} r={3} fill={pal.bg} stroke={color} strokeWidth={1.3} style={{ pointerEvents: "none" }} />
+            {labels[i] ? <Label x={clampNum(p.x + 5, 4, W - 16)} y={clampNum(p.y - 6, 12, H - 4)} text={labels[i]!} color={color} bg={pal.bg} size={9.5} weight={700} /> : null}
+          </g>,
+        );
+      });
+      return <g key={d.id}>{nodes}</g>;
+    }
+
+    case "anchoredVwap": {
+      if (pts.length < 1) return null;
+      const base = pts[0]!;
+      const all = ctx.allCandles ?? [];
+      const toX = ctx.toX;
+      const toY = ctx.toY;
+      if (!all.length || !toX || !toY) return null;
+      const series = anchoredVwapSeries(all, base.time);
+      if (series.length === 0) {
+        return (
+          <g key={d.id}>
+            <circle cx={base.x} cy={base.y} r={3} fill={color} style={{ pointerEvents: "none" }} />
+            <Label x={clampNum(base.x + 6, 4, W - 140)} y={clampNum(base.y - 6, 12, H - 4)} text="Anchored VWAP · no volume data" color={pal.muted} bg={pal.bg} size={9} />
+          </g>
+        );
+      }
+      const linePts: Array<{ x: number; y: number }> = [];
+      for (const pt of series) {
+        const x = toX(pt.time);
+        const y = toY(pt.value);
+        if (x === null || y === null) continue;
+        linePts.push({ x, y });
+      }
+      if (linePts.length === 0) return null;
+      const points = linePts.map((p) => `${p.x},${p.y}`).join(" ");
+      const last = linePts[linePts.length - 1]!;
+      const lastValue = series[series.length - 1]!.value;
+      return (
+        <g key={d.id}>
+          <line x1={base.x} y1={0} x2={base.x} y2={H} stroke={withAlpha(color, 0.4)} strokeWidth={1} strokeDasharray="3 3" style={{ pointerEvents: "none" }} />
+          <polyline points={points} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: "none" }} />
+          <polyline points={points} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />
+          <circle cx={clampNum(last.x, 0, W)} cy={clampNum(last.y, 0, H)} r={3} fill={color} style={{ pointerEvents: "none" }} />
+          <Label x={clampNum(last.x - 6, 60, W - 4)} y={clampNum(last.y - 7, 12, H - 4)} text={`VWAP ${fmtPrice(lastValue)}`} color={color} bg={pal.bg} anchor="end" size={9} weight={700} />
+        </g>
+      );
+    }
+
+    case "fixedRangeVolumeProfile": {
+      if (pts.length < 2) return null;
+      const [p0, p1] = pts as [PxPoint, PxPoint];
+      const toY = ctx.toY;
+      const all = ctx.allCandles ?? [];
+      const xL = clampNum(Math.min(p0.x, p1.x), 0, W);
+      const xR = clampNum(Math.max(p0.x, p1.x), 0, W);
+      const yT = clampNum(Math.min(p0.y, p1.y), 0, H);
+      const yB = clampNum(Math.max(p0.y, p1.y), 0, H);
+      const bw = xR - xL;
+      const bh = yB - yT;
+      if (bw < 8 || bh < 8) return null;
+      const hitRect = (
+        <rect key="hit" x={xL} y={yT} width={bw} height={bh} fill="transparent" stroke="transparent" strokeWidth={10} pointerEvents={hit ? "all" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />
+      );
+      if (!toY || !all.length) {
+        return (
+          <g key={d.id}>
+            <rect x={xL} y={yT} width={bw} height={bh} fill={withAlpha(color, 0.04)} stroke={color} strokeWidth={sw} strokeDasharray={dash} style={{ pointerEvents: "none" }} />
+            {hitRect}
+          </g>
+        );
+      }
+      const tMin = Math.min(p0.time, p1.time);
+      const tMax = Math.max(p0.time, p1.time);
+      const bars = all.filter((c) => c.time >= tMin && c.time <= tMax);
+      const profile = computeVolumeProfile(bars, { rows: 24, valueAreaPct: 70 });
+      const nodes: ReactNode[] = [
+        <rect key="box" x={xL} y={yT} width={bw} height={bh} fill={withAlpha(color, 0.03)} stroke={withAlpha(color, 0.45)} strokeWidth={1} strokeDasharray={dash ?? "4 3"} style={{ pointerEvents: "none" }} />,
+      ];
+      if (!profile.hasVolume) {
+        nodes.push(<Label key="novol" x={xL + 6} y={yT + 14} text="Volume Profile · no volume data" color={pal.muted} bg={pal.bg} size={9} />);
+      } else {
+        const priceLow = Math.min(p0.price, p1.price);
+        const priceHigh = Math.max(p0.price, p1.price);
+        profile.rows.forEach((row) => {
+          if (row.mid < priceLow || row.mid > priceHigh || profile.maxVolume <= 0) return;
+          const yHi = toY(row.priceHigh);
+          const yLo = toY(row.priceLow);
+          if (yHi === null || yLo === null) return;
+          const y = Math.min(yHi, yLo);
+          const hgt = Math.max(1, Math.abs(yLo - yHi) - 0.5);
+          if (y + hgt < yT || y > yB) return;
+          const barW = Math.max(1, (row.volume / profile.maxVolume) * (bw - 4));
+          const fill = row.isPoc ? withAlpha(color, 0.6) : row.inValueArea ? withAlpha(color, 0.32) : withAlpha(pal.muted, 0.18);
+          nodes.push(<rect key={`r-${row.mid}`} x={xL + 1} y={clampNum(y, yT, yB)} width={barW} height={Math.min(hgt, bh)} fill={fill} style={{ pointerEvents: "none" }} />);
+        });
+        const pocY = profile.poc !== null ? toY(profile.poc) : null;
+        const addLevel = (price: number | null, levelColor: string, text: string, key: string, hideLabelNearPoc = false) => {
+          if (price === null || price < priceLow || price > priceHigh) return;
+          const y = toY(price);
+          if (y === null || y < yT || y > yB) return;
+          nodes.push(<line key={`l-${key}`} x1={xL} y1={y} x2={xR} y2={y} stroke={levelColor} strokeWidth={1} strokeDasharray={key === "poc" ? undefined : "4 3"} style={{ pointerEvents: "none" }} />);
+          if (hideLabelNearPoc && pocY !== null && Math.abs(y - pocY) < 14) return;
+          nodes.push(<Label key={`t-${key}`} x={xR - 4} y={clampNum(y - 3, yT + 10, yB - 2)} text={text} color={levelColor} bg={pal.bg} anchor="end" size={8.5} weight={700} />);
+        };
+        addLevel(profile.vah, pal.warn, `VAH ${fmtPrice(profile.vah)}`, "vah", true);
+        addLevel(profile.val, pal.warn, `VAL ${fmtPrice(profile.val)}`, "val", true);
+        addLevel(profile.poc, color, `POC ${fmtPrice(profile.poc)}`, "poc");
+        nodes.push(<Label key="title" x={xL + 6} y={yT + 13} text={`VP · ${profile.bars} bars`} color={color} bg={pal.bg} size={9} />);
+      }
+      nodes.push(hitRect);
+      return <g key={d.id}>{nodes}</g>;
+    }
+
+    case "anchoredVolumeProfile": {
+      if (pts.length < 1) return null;
+      const base = pts[0]!;
+      const all = ctx.allCandles ?? [];
+      const toX = ctx.toX;
+      const toY = ctx.toY;
+      if (!all.length || !toX || !toY) return null;
+      const bars = all.filter((c) => c.time >= base.time);
+      if (bars.length < 2) return null;
+      const lastBar = bars[bars.length - 1]!;
+      const xR = clampNum(toX(lastBar.time) ?? W - 4, 0, W);
+      const xL = clampNum(base.x, 0, W);
+      const histW = Math.min(Math.max(28, xR - xL), 190);
+      if (xR - xL < 10) return null;
+      const profile = computeVolumeProfile(bars, { rows: 24, valueAreaPct: 70 });
+      const nodes: ReactNode[] = [];
+      if (!profile.hasVolume) {
+        const y = clampNum(base.y, 14, H - 6);
+        nodes.push(<Label key="novol" x={clampNum(xL + 6, 4, W - 130)} y={y} text="Volume Profile · no volume data" color={pal.muted} bg={pal.bg} size={9} />);
+      } else {
+        const yTop = toY(profile.priceHigh);
+        const yBot = toY(profile.priceLow);
+        if (yTop === null || yBot === null) return null;
+        const boxTop = clampNum(Math.min(yTop, yBot), 0, H);
+        profile.rows.forEach((row) => {
+          if (row.volume <= 0 || profile.maxVolume <= 0) return;
+          const yHi = toY(row.priceHigh);
+          const yLo = toY(row.priceLow);
+          if (yHi === null || yLo === null) return;
+          const y = Math.min(yHi, yLo);
+          const hgt = Math.max(1, Math.abs(yLo - yHi) - 0.5);
+          const barW = Math.max(1, (row.volume / profile.maxVolume) * histW);
+          const fill = row.isPoc ? withAlpha(color, 0.6) : row.inValueArea ? withAlpha(color, 0.32) : withAlpha(pal.muted, 0.18);
+          nodes.push(<rect key={`r-${row.mid}`} x={xR - barW} y={y} width={barW} height={hgt} fill={fill} style={{ pointerEvents: "none" }} />);
+        });
+        const pocY = profile.poc !== null ? toY(profile.poc) : null;
+        const addLevel = (price: number | null, levelColor: string, text: string, key: string, hideLabelNearPoc = false) => {
+          if (price === null) return;
+          const y = toY(price);
+          if (y === null || y < -4 || y > H + 4) return;
+          nodes.push(<line key={`l-${key}`} x1={xR - histW} y1={y} x2={xR} y2={y} stroke={levelColor} strokeWidth={1} strokeDasharray={key === "poc" ? undefined : "4 3"} style={{ pointerEvents: "none" }} />);
+          if (hideLabelNearPoc && pocY !== null && Math.abs(y - pocY) < 14) return;
+          nodes.push(<Label key={`t-${key}`} x={xR - 4} y={clampNum(y - 3, 11, H - 4)} text={text} color={levelColor} bg={pal.bg} anchor="end" size={8.5} weight={700} />);
+        };
+        addLevel(profile.vah, pal.warn, `VAH ${fmtPrice(profile.vah)}`, "vah", true);
+        addLevel(profile.val, pal.warn, `VAL ${fmtPrice(profile.val)}`, "val", true);
+        addLevel(profile.poc, color, `POC ${fmtPrice(profile.poc)}`, "poc");
+        nodes.push(<Label key="title" x={clampNum(xR - histW + 6, 4, W - 80)} y={clampNum(boxTop + 13, 12, H - 4)} text={`VP · ${profile.bars} bars`} color={color} bg={pal.bg} size={9} />);
+      }
+      nodes.push(<circle key="anchor" cx={xL} cy={clampNum(base.y, 0, H)} r={3} fill={color} style={{ pointerEvents: "none" }} />);
+      nodes.push(<line key="anchorline" x1={xL} y1={0} x2={xL} y2={H} stroke={withAlpha(color, 0.35)} strokeWidth={1} strokeDasharray="3 3" style={{ pointerEvents: "none" }} />);
+      nodes.push(<rect key="hit" x={Math.min(xL, xR - histW)} y={0} width={Math.max(20, xR - Math.min(xL, xR - histW))} height={H} fill="transparent" pointerEvents={hit ? "all" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />);
+      return <g key={d.id}>{nodes}</g>;
+    }
+
+    case "datePriceRange": {
+      if (pts.length < 2) return null;
+      const [p0, p1] = pts as [PxPoint, PxPoint];
+      const xL = clampNum(Math.min(p0.x, p1.x), 0, W);
+      const xR = clampNum(Math.max(p0.x, p1.x), 0, W);
+      const yT = clampNum(Math.min(p0.y, p1.y), 0, H);
+      const yB = clampNum(Math.max(p0.y, p1.y), 0, H);
+      const dStats = dateRangeStats(p0.time, p1.time, ctx.barsBetween(p0.time, p1.time));
+      const pStats = priceRangeStats(p0.price, p1.price);
+      const duration = dStats.days >= 1 ? `${dStats.days.toFixed(dStats.days < 10 ? 1 : 0)}d` : dStats.seconds >= 3600 ? `${(dStats.seconds / 3600).toFixed(1)}h` : `${Math.round(dStats.seconds / 60)}m`;
+      const text = `${duration} · ${dStats.bars} bars · ${pStats.diff >= 0 ? "+" : "−"}${fmtPrice(pStats.absDiff)}${pStats.pct === null ? "" : ` (${pStats.pct >= 0 ? "+" : ""}${pStats.pct.toFixed(2)}%)`}`;
+      const col = pStats.diff >= 0 ? pal.up : pal.down;
+      const w = text.length * 6.1 + 16;
+      const bx = clampNum((xL + xR) / 2 - w / 2, 4, Math.max(4, W - w - 4));
+      const by = clampNum((yT + yB) / 2 - 10, 4, Math.max(4, H - 24));
+      return (
+        <g key={d.id}>
+          <rect x={xL} y={0} width={Math.max(0, xR - xL)} height={H} fill={withAlpha(col, 0.045)} style={{ pointerEvents: "none" }} />
+          <rect x={0} y={yT} width={W} height={Math.max(0, yB - yT)} fill={withAlpha(col, 0.045)} style={{ pointerEvents: "none" }} />
+          <rect x={xL} y={yT} width={Math.max(0, xR - xL)} height={Math.max(0, yB - yT)} fill={withAlpha(col, 0.05)} stroke={withAlpha(col, 0.55)} strokeWidth={1} strokeDasharray={dash ?? "4 3"} style={{ pointerEvents: "none" }} />
+          <line x1={xL} y1={0} x2={xL} y2={H} stroke={withAlpha(col, 0.35)} strokeWidth={1} strokeDasharray={dash ?? "3 3"} style={{ pointerEvents: "none" }} />
+          <line x1={xR} y1={0} x2={xR} y2={H} stroke={withAlpha(col, 0.35)} strokeWidth={1} strokeDasharray={dash ?? "3 3"} style={{ pointerEvents: "none" }} />
+          <rect x={bx} y={by} width={w} height={19} rx={5} fill={withAlpha(pal.surface2, 0.95)} stroke={withAlpha(col, 0.5)} strokeWidth={1} style={{ pointerEvents: "none" }} />
+          <text x={bx + w / 2} y={by + 13} textAnchor="middle" fill={col} fontSize={10} fontWeight={700} fontFamily="ui-monospace, Consolas, monospace" style={{ pointerEvents: "none", userSelect: "none" }}>
+            {text}
+          </text>
+          <rect x={xL} y={yT} width={Math.max(4, xR - xL)} height={Math.max(4, yB - yT)} fill="transparent" pointerEvents={hit ? "all" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />
+        </g>
+      );
+    }
+
+    case "highlighter": {
+      if (pts.length < 2) return null;
+      const points = pts.map((p) => `${p.x},${p.y}`).join(" ");
+      const highlightWidth = Math.max(7, sw * 3);
+      return (
+        <g key={d.id}>
+          <polyline points={points} fill="none" stroke={color} strokeWidth={highlightWidth} strokeDasharray={dash} strokeLinejoin="round" strokeLinecap="round" opacity={0.36} style={{ pointerEvents: "none" }} />
+          <polyline points={points} fill="none" stroke="transparent" strokeWidth={Math.max(16, highlightWidth)} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />
+        </g>
+      );
+    }
+
+    case "arrowMarker":
+    case "arrowUp":
+    case "arrowDown": {
+      if (pts.length < 1) return null;
+      const p = pts[0]!;
+      const big = d.kind !== "arrowMarker";
+      const up = d.kind !== "arrowDown";
+      const dir = up ? -1 : 1;
+      const stem = big ? 16 : 8;
+      const head = big ? 8 : 5;
+      const tipY = p.y + dir * (stem + head);
+      const baseY = p.y + dir * stem;
+      const labelY = up ? tipY - 5 : tipY + 13;
+      return (
+        <g key={d.id}>
+          <line x1={p.x} y1={p.y} x2={p.x} y2={baseY} stroke={color} strokeWidth={Math.max(1.6, sw)} strokeLinecap="round" style={{ pointerEvents: "none" }} />
+          <polygon points={`${p.x},${tipY} ${p.x - head},${baseY} ${p.x + head},${baseY}`} fill={color} style={{ pointerEvents: "none" }} />
+          {d.text ? <Label x={clampNum(p.x, 14, W - 14)} y={clampNum(labelY, 12, H - 4)} text={d.text} color={color} bg={pal.bg} anchor="middle" size={9.5} weight={600} /> : null}
+          <circle cx={p.x} cy={p.y} r={12} {...allHit} />
+        </g>
+      );
+    }
+
+    case "rotatedRect": {
+      if (pts.length < 3) return null;
+      const [p0, p1, p2] = pts as [PxPoint, PxPoint, PxPoint];
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) return null;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const offset = (p2.x - p0.x) * nx + (p2.y - p0.y) * ny;
+      const p3 = { x: p1.x + nx * offset, y: p1.y + ny * offset };
+      const p4 = { x: p0.x + nx * offset, y: p0.y + ny * offset };
+      const poly = `${p0.x},${p0.y} ${p1.x},${p1.y} ${p3.x},${p3.y} ${p4.x},${p4.y}`;
+      const cx = clampNum((p0.x + p1.x + p3.x + p4.x) / 4, 10, Math.max(10, W - 50));
+      const cy = clampNum((p0.y + p1.y + p3.y + p4.y) / 4, 12, Math.max(12, H - 6));
+      return (
+        <g key={d.id}>
+          <polygon points={poly} fill={withAlpha(color, 0.12)} stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinejoin="round" style={{ pointerEvents: "none" }} />
+          {d.text ? <Label x={cx} y={cy} text={d.text} color={color} bg={pal.bg} /> : null}
+          <polygon points={poly} {...allHit} />
+        </g>
+      );
+    }
+
+    case "path": {
+      if (pts.length < 2) return null;
+      const dPath = smoothPath(pts);
+      return (
+        <g key={d.id}>
+          <path d={dPath} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: "none" }} />
+          <path d={dPath} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />
+        </g>
+      );
+    }
+
+    case "circle": {
+      if (pts.length < 2) return null;
+      const [c, edge] = pts as [PxPoint, PxPoint];
+      const r = Math.hypot(edge.x - c.x, edge.y - c.y);
+      if (r < 1) return null;
+      return (
+        <g key={d.id}>
+          <circle cx={c.x} cy={c.y} r={r} fill={withAlpha(color, 0.08)} stroke={color} strokeWidth={sw} strokeDasharray={dash} style={{ pointerEvents: "none" }} />
+          {d.text ? <Label x={clampNum(c.x - r + 6, 4, W - 30)} y={clampNum(c.y - r + 13, 12, H - 4)} text={d.text} color={color} bg={pal.bg} /> : null}
+          <circle cx={c.x} cy={c.y} r={r} stroke="transparent" strokeWidth={10} {...allHit} />
+        </g>
+      );
+    }
+
+    case "polyline": {
+      if (pts.length < 2) return null;
+      const points = pts.map((p) => `${p.x},${p.y}`).join(" ");
+      return (
+        <g key={d.id}>
+          <polyline points={points} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinejoin="round" strokeLinecap="round" style={{ pointerEvents: "none" }} />
+          <polyline points={points} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />
+        </g>
+      );
+    }
+
+    case "arc": {
+      if (pts.length < 3) return null;
+      const [a, b, c] = pts as [PxPoint, PxPoint, PxPoint];
+      const dPath = arcThroughPoints(a, b, c);
+      return (
+        <g key={d.id}>
+          <path d={dPath} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinecap="round" style={{ pointerEvents: "none" }} />
+          <path d={dPath} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />
+          {selected
+            ? [a, b, c].map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={2.4} fill={color} style={{ pointerEvents: "none" }} />)
+            : null}
+        </g>
+      );
+    }
+
+    case "curve": {
+      if (pts.length < 3) {
+        if (pts.length === 2) return <g key={d.id}>{baseLine(pts[0]!.x, pts[0]!.y, pts[1]!.x, pts[1]!.y)}</g>;
+        return null;
+      }
+      const [a, b, c] = pts as [PxPoint, PxPoint, PxPoint];
+      const dPath = `M ${a.x} ${a.y} Q ${b.x} ${b.y} ${c.x} ${c.y}`;
+      return (
+        <g key={d.id}>
+          <path d={dPath} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinecap="round" style={{ pointerEvents: "none" }} />
+          <path d={dPath} fill="none" stroke="transparent" strokeWidth={16} pointerEvents={hit ? "stroke" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />
+        </g>
+      );
+    }
+
+    case "note": {
+      if (pts.length < 1) return null;
+      const p = pts[0]!;
+      const text = d.text?.trim() || "Note";
+      const w = Math.min(Math.max(58, W - 8), Math.max(58, text.length * 6.3 + 22));
+      const hgt = 26;
+      const x = clampNum(p.x + 8, 2, Math.max(2, W - w - 4));
+      const y = clampNum(p.y - hgt - 6, 2, Math.max(2, H - hgt - 4));
+      return (
+        <g key={d.id}>
+          <line x1={p.x} y1={p.y} x2={x + w / 2} y2={y + hgt} stroke={withAlpha(color, 0.55)} strokeWidth={1} style={{ pointerEvents: "none" }} />
+          <circle cx={p.x} cy={p.y} r={2.4} fill={color} style={{ pointerEvents: "none" }} />
+          <path d={`M ${x + 8} ${y} H ${x + w - 10} L ${x + w} ${y + 10} V ${y + hgt} H ${x} V ${y + 8} Z`} fill={withAlpha(pal.surface2, 0.96)} stroke={withAlpha(color, 0.65)} strokeWidth={1} style={{ pointerEvents: "none" }} />
+          <path d={`M ${x + w - 10} ${y} V ${y + 10} H ${x + w}`} fill="none" stroke={withAlpha(color, 0.55)} strokeWidth={0.9} style={{ pointerEvents: "none" }} />
+          <text x={x + 8} y={y + 17} fill={color} fontSize={11} fontWeight={600} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ pointerEvents: "none", userSelect: "none" }}>
+            {text}
+          </text>
+          <rect x={x} y={y} width={w} height={hgt} {...allHit} />
+        </g>
+      );
+    }
+
+    case "priceNote": {
+      if (pts.length < 1) return null;
+      const p = pts[0]!;
+      const priceText = fmtPrice(p.price);
+      const sub = d.text?.trim() || "Price note";
+      const w = Math.max(86, Math.max(priceText.length, sub.length) * 6.2 + 18);
+      const hgt = 32;
+      const x = clampNum(p.x + 10, 4, Math.max(4, W - w - 4));
+      const y = clampNum(p.y - 18, 4, Math.max(4, H - hgt - 4));
+      return (
+        <g key={d.id}>
+          <line x1={p.x} y1={p.y} x2={x} y2={clampNum(p.y, y, y + hgt)} stroke={withAlpha(color, 0.55)} strokeWidth={1} style={{ pointerEvents: "none" }} />
+          <circle cx={p.x} cy={p.y} r={2.6} fill={color} style={{ pointerEvents: "none" }} />
+          <rect x={x} y={y} width={w} height={hgt} rx={5} fill={withAlpha(pal.surface2, 0.96)} stroke={withAlpha(color, 0.6)} strokeWidth={1} style={{ pointerEvents: "none" }} />
+          <text x={x + 8} y={y + 13} fill={color} fontSize={10.5} fontWeight={700} fontFamily="ui-monospace, Consolas, monospace" style={{ pointerEvents: "none", userSelect: "none" }}>
+            {priceText}
+          </text>
+          <text x={x + 8} y={y + 25} fill={pal.muted} fontSize={9} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ pointerEvents: "none", userSelect: "none" }}>
+            {sub}
+          </text>
+          <rect x={x} y={y} width={w} height={hgt} rx={5} {...allHit} />
+        </g>
+      );
+    }
+
+    case "priceLabel": {
+      if (pts.length < 1) return null;
+      const p = pts[0]!;
+      const text = `${fmtPrice(p.price)}${d.text ? ` · ${d.text}` : ""}`;
+      const w = text.length * 6.2 + 14;
+      const x = clampNum(p.x + 8, 4, Math.max(4, W - w - 4));
+      const y = clampNum(p.y - 9, 4, Math.max(4, H - 22));
+      return (
+        <g key={d.id}>
+          <circle cx={p.x} cy={p.y} r={2.6} fill={color} style={{ pointerEvents: "none" }} />
+          <rect x={x} y={y} width={w} height={18} rx={4} fill={withAlpha(color, 0.16)} stroke={withAlpha(color, 0.85)} strokeWidth={1} style={{ pointerEvents: "none" }} />
+          <text x={x + 7} y={y + 12.5} fill={color} fontSize={10} fontWeight={700} fontFamily="ui-monospace, Consolas, monospace" style={{ pointerEvents: "none", userSelect: "none" }}>
+            {text}
+          </text>
+          <rect x={x} y={y} width={w} height={18} rx={4} {...allHit} />
+        </g>
+      );
+    }
+
+    case "flagMark": {
+      if (pts.length < 1) return null;
+      const p = pts[0]!;
+      const poleH = 26;
+      const flagW = 18;
+      return (
+        <g key={d.id}>
+          <line x1={p.x} y1={p.y} x2={p.x} y2={p.y - poleH} stroke={color} strokeWidth={Math.max(1.4, sw)} strokeLinecap="round" style={{ pointerEvents: "none" }} />
+          <polygon points={`${p.x},${p.y - poleH} ${p.x + flagW},${p.y - poleH + 6} ${p.x},${p.y - poleH + 12}`} fill={withAlpha(color, 0.85)} style={{ pointerEvents: "none" }} />
+          <circle cx={p.x} cy={p.y} r={2.4} fill={color} style={{ pointerEvents: "none" }} />
+          {d.text ? <Label x={clampNum(p.x + flagW + 4, 4, W - 40)} y={clampNum(p.y - poleH + 9, 11, H - 4)} text={d.text} color={color} bg={pal.bg} size={9.5} /> : null}
+          <rect x={p.x - 10} y={p.y - poleH - 6} width={flagW + 20} height={poleH + 14} fill="transparent" pointerEvents={hit ? "all" : "none"} onPointerDown={h} style={{ cursor: hit ? "pointer" : "crosshair" }} />
+        </g>
+      );
+    }
+
+    case "icon": {
+      if (pts.length < 1) return null;
+      const p = pts[0]!;
+      const glyph = d.text?.trim() || "◉";
+      return (
+        <g key={d.id}>
+          <circle cx={p.x} cy={p.y} r={12} fill={withAlpha(pal.surface2, 0.88)} stroke={withAlpha(color, 0.65)} strokeWidth={1} style={{ pointerEvents: "none" }} />
+          <text x={p.x} y={p.y + 5} textAnchor="middle" fill={color} fontSize={15} fontWeight={700} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ pointerEvents: "none", userSelect: "none" }}>
+            {glyph}
+          </text>
+          <circle cx={p.x} cy={p.y} r={15} {...allHit} />
+        </g>
+      );
     }
 
     default:

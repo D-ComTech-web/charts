@@ -51,31 +51,66 @@ export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "a
 
 const EMPTY: Drawing[] = [];
 
-const KIND_ICON: Record<DrawingKind, string> = {
+const KIND_ICON: Partial<Record<DrawingKind, string>> = {
   trend: "／",
   ray: "↗",
+  infoLine: "ⓘ",
   extended: "↔",
+  trendAngle: "∡",
   horizontal: "─",
+  horizontalRay: "→",
   vertical: "│",
+  crossLine: "✛",
   channel: "▱",
+  regressionTrend: "⌁",
+  flatTopBottom: "⊓",
+  disjointChannel: "▰",
   rect: "▭",
+  rotatedRect: "◇",
   ellipse: "○",
+  circle: "◯",
   triangle: "△",
   pitchfork: "⑂",
+  schiffPitchfork: "⑂",
   fib: "ƒ",
   fibExt: "ƒ⁺",
   fibChannel: "ƒc",
   fibTimeZone: "ƒt",
+  gannBox: "⊞",
+  gannFan: "⌔",
+  xabcd: "X",
+  abcd: "AB",
+  headShoulders: "H&S",
+  trianglePattern: "▲",
+  threeDrives: "3D",
+  elliottImpulse: "5W",
+  elliottCorrection: "ABC",
   text: "T",
-  arrow: "→",
+  note: "N",
+  priceNote: "₦",
   callout: "▣",
+  priceLabel: "₮",
+  flagMark: "⚑",
+  arrow: "→",
+  arrowMarker: "➤",
+  arrowUp: "↑",
+  arrowDown: "↓",
   brush: "✎",
+  highlighter: "▌",
+  path: "⌇",
+  polyline: "⌁",
+  arc: "⌒",
+  curve: "∿",
   long: "▲",
   short: "▼",
   measure: "⇕",
   dateRange: "▤",
+  datePriceRange: "▦",
   priceRange: "↕",
-  abcd: "AB",
+  anchoredVwap: "VW",
+  fixedRangeVolumeProfile: "VP",
+  anchoredVolumeProfile: "vp",
+  icon: "◉",
 };
 
 // ---------------------------------------------------------------------------
@@ -688,12 +723,47 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                 <option value="dotted">Dotted</option>
               </Select>
             </Field>
-            {selected.kind === "text" || selected.kind === "callout" || selected.kind === "horizontal" || selected.kind === "rect" ? (
-              <Field label={selected.kind === "text" ? "Text" : selected.kind === "callout" ? "Callout text" : "Label (optional)"}>
+            {selected.kind === "text" ||
+            selected.kind === "note" ||
+            selected.kind === "callout" ||
+            selected.kind === "horizontal" ||
+            selected.kind === "horizontalRay" ||
+            selected.kind === "crossLine" ||
+            selected.kind === "rect" ||
+            selected.kind === "priceNote" ||
+            selected.kind === "priceLabel" ||
+            selected.kind === "flagMark" ||
+            selected.kind === "icon" ||
+            selected.kind === "arrowUp" ||
+            selected.kind === "arrowDown" ||
+            selected.kind === "arrowMarker" ? (
+              <Field
+                label={
+                  selected.kind === "text" || selected.kind === "note"
+                    ? "Text"
+                    : selected.kind === "callout"
+                      ? "Callout text"
+                      : selected.kind === "icon"
+                        ? "Marker glyph"
+                        : selected.kind === "priceNote"
+                          ? "Sub-label (optional)"
+                          : "Label (optional)"
+                }
+              >
                 <Input
                   value={selected.text ?? ""}
-                  maxLength={120}
-                  placeholder={selected.kind === "text" ? "Note text" : selected.kind === "callout" ? "Callout text" : "e.g. Weekly open"}
+                  maxLength={selected.kind === "icon" ? 4 : 120}
+                  placeholder={
+                    selected.kind === "text" || selected.kind === "note"
+                      ? "Note text"
+                      : selected.kind === "callout"
+                        ? "Callout text"
+                        : selected.kind === "icon"
+                          ? "◉"
+                          : selected.kind === "priceNote"
+                            ? "e.g. Target zone"
+                            : "e.g. Weekly open"
+                  }
                   onChange={(e) => patch(selected.id, { text: e.target.value })}
                   className="h-8 text-xs"
                 />
@@ -774,11 +844,13 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                   )}
                 >
                   <button type="button" onClick={() => onSelectDrawing(isSel ? null : d.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title={meta.hint}>
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-[11px] font-semibold" style={{ color: d.color }}>
-                      {KIND_ICON[d.kind]}
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-[10px] font-semibold" style={{ color: d.color }}>
+                      {KIND_ICON[d.kind] ?? "•"}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate text-xs font-medium text-ink">{d.kind === "text" || d.kind === "callout" ? d.text?.trim() || meta.label : meta.label}</span>
+                      <span className="block truncate text-xs font-medium text-ink">
+                        {d.kind === "text" || d.kind === "note" || d.kind === "callout" || d.kind === "icon" ? d.text?.trim() || meta.label : meta.label}
+                      </span>
                       <span className="block text-[10px] text-faint">
                         {d.points[0] ? `${fmtPrice(d.points[0].price)} · ${fmtDateTime(d.points[0].time * 1000)}` : ""}
                       </span>

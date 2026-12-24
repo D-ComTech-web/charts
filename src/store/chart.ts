@@ -78,32 +78,76 @@ export interface SavedLayout {
 }
 
 export type DrawingKind =
+  // Trend tools
   | "trend"
   | "ray"
+  | "infoLine"
   | "extended"
+  | "trendAngle"
   | "horizontal"
+  | "horizontalRay"
   | "vertical"
+  | "crossLine"
   | "channel"
-  | "rect"
-  | "ellipse"
-  | "triangle"
+  | "regressionTrend"
+  | "flatTopBottom"
+  | "disjointChannel"
   | "pitchfork"
+  | "schiffPitchfork"
+  // Gann and Fibonacci tools
   | "fib"
   | "fibExt"
   | "fibChannel"
   | "fibTimeZone"
-  | "text"
-  | "arrow"
-  | "callout"
-  | "brush"
+  | "gannBox"
+  | "gannFan"
+  // Patterns
+  | "xabcd"
+  | "headShoulders"
+  | "abcd"
+  | "trianglePattern"
+  | "threeDrives"
+  | "elliottImpulse"
+  | "elliottCorrection"
+  // Forecasting and measurement tools
   | "long"
   | "short"
-  | "measure"
-  | "dateRange"
+  | "anchoredVwap"
+  | "fixedRangeVolumeProfile"
+  | "anchoredVolumeProfile"
   | "priceRange"
-  | "abcd";
+  | "dateRange"
+  | "datePriceRange"
+  | "measure"
+  // Geometric shapes
+  | "brush"
+  | "highlighter"
+  | "arrowMarker"
+  | "arrow"
+  | "arrowUp"
+  | "arrowDown"
+  | "rect"
+  | "rotatedRect"
+  | "path"
+  | "circle"
+  | "ellipse"
+  | "polyline"
+  | "triangle"
+  | "arc"
+  | "curve"
+  // Annotation tools
+  | "text"
+  | "note"
+  | "priceNote"
+  | "callout"
+  | "priceLabel"
+  | "flagMark"
+  // Icons
+  | "icon";
 
-export type DrawingTool = "cursor" | DrawingKind;
+export type DrawingTool = "cursor" | "eraser" | DrawingKind;
+
+export type MagnetStrength = "weak" | "strong";
 
 export interface DrawingPoint {
   /** Unix epoch seconds on the chart's time scale. */
@@ -133,42 +177,98 @@ export interface ToolStyle {
 
 export type DrawingMap = Record<string, Drawing[]>;
 
-export type DrawingGroup = "Lines" | "Channels & shapes" | "Fibonacci" | "Patterns" | "Positions & measure" | "Annotation";
+export type DrawingGroup =
+  | "Cursors"
+  | "Trend tools"
+  | "Gann and Fibonacci tools"
+  | "Patterns"
+  | "Forecasting and measurement tools"
+  | "Geometric shapes"
+  | "Annotation tools"
+  | "Emojis and icons";
 
 export interface DrawingToolMeta {
   kind: DrawingKind;
   label: string;
   hint: string;
-  /** Number of anchor points; 0 = freehand drag tool. */
+  /** Number of anchor points; 0 = freehand drag or variable click tool. */
   points: number;
   group: DrawingGroup;
 }
 
 export const DRAWING_TOOLS: DrawingToolMeta[] = [
-  { kind: "trend", label: "Trend line", hint: "Click start and end points.", points: 2, group: "Lines" },
-  { kind: "ray", label: "Ray", hint: "Click an origin and a direction point.", points: 2, group: "Lines" },
-  { kind: "extended", label: "Extended line", hint: "Click two points; line extends both ways.", points: 2, group: "Lines" },
-  { kind: "horizontal", label: "Horizontal line", hint: "Click a price level.", points: 1, group: "Lines" },
-  { kind: "vertical", label: "Vertical line", hint: "Click a time.", points: 1, group: "Lines" },
-  { kind: "channel", label: "Parallel channel", hint: "Click two points along the channel.", points: 2, group: "Channels & shapes" },
-  { kind: "rect", label: "Rectangle", hint: "Click two opposite corners.", points: 2, group: "Channels & shapes" },
-  { kind: "ellipse", label: "Ellipse", hint: "Click two opposite corners of the bounding box.", points: 2, group: "Channels & shapes" },
-  { kind: "triangle", label: "Triangle", hint: "Click three corners of the triangle.", points: 3, group: "Channels & shapes" },
-  { kind: "pitchfork", label: "Pitchfork", hint: "Click the pivot, then two swing points for the tines.", points: 3, group: "Channels & shapes" },
-  { kind: "fib", label: "Fib retracement", hint: "Click swing start and swing end.", points: 2, group: "Fibonacci" },
-  { kind: "fibExt", label: "Fib extension", hint: "Click swing start and swing end.", points: 2, group: "Fibonacci" },
-  { kind: "fibChannel", label: "Fib channel", hint: "Click trend start, trend end, then the channel width point.", points: 3, group: "Fibonacci" },
-  { kind: "fibTimeZone", label: "Fib time zone", hint: "Click the start and end of the time unit.", points: 2, group: "Fibonacci" },
+  // Trend tools — matches the SLK "Trend tools" flyout order and names
+  { kind: "trend", label: "Trend line", hint: "Click start and end points.", points: 2, group: "Trend tools" },
+  { kind: "ray", label: "Ray", hint: "Click an origin and a direction point.", points: 2, group: "Trend tools" },
+  { kind: "infoLine", label: "Info line", hint: "Click two points to measure price, bars and duration.", points: 2, group: "Trend tools" },
+  { kind: "extended", label: "Extended line", hint: "Click two points; the line extends both ways.", points: 2, group: "Trend tools" },
+  { kind: "trendAngle", label: "Trend angle", hint: "Click an origin and a direction point to read the angle.", points: 2, group: "Trend tools" },
+  { kind: "horizontal", label: "Horizontal line", hint: "Click a price level.", points: 1, group: "Trend tools" },
+  { kind: "horizontalRay", label: "Horizontal ray", hint: "Click a price level; the ray extends to the right.", points: 1, group: "Trend tools" },
+  { kind: "vertical", label: "Vertical line", hint: "Click a time.", points: 1, group: "Trend tools" },
+  { kind: "crossLine", label: "Cross line", hint: "Click a point to draw horizontal and vertical lines.", points: 1, group: "Trend tools" },
+  { kind: "channel", label: "Parallel channel", hint: "Click two points along the channel.", points: 2, group: "Trend tools" },
+  { kind: "regressionTrend", label: "Regression trend", hint: "Click start and end to fit a regression channel ±2σ over the candles.", points: 2, group: "Trend tools" },
+  { kind: "flatTopBottom", label: "Flat top/bottom", hint: "Click two points for the sloped side, then a third for the flat price level.", points: 3, group: "Trend tools" },
+  { kind: "disjointChannel", label: "Disjoint channel", hint: "Click two points for the first line, then a third to place the parallel line.", points: 3, group: "Trend tools" },
+  { kind: "pitchfork", label: "Pitchfork", hint: "Click the pivot, then two swing points for the tines.", points: 3, group: "Trend tools" },
+  { kind: "schiffPitchfork", label: "Schiff pitchfork", hint: "Click the pivot, then two swing points; the median starts half-way to the first swing.", points: 3, group: "Trend tools" },
+
+  // Gann and Fibonacci tools
+  { kind: "fib", label: "Fib retracement", hint: "Click swing start and swing end.", points: 2, group: "Gann and Fibonacci tools" },
+  { kind: "fibExt", label: "Trend-based fib extension", hint: "Click swing start and swing end.", points: 2, group: "Gann and Fibonacci tools" },
+  { kind: "fibChannel", label: "Fib channel", hint: "Click trend start, trend end, then the channel width point.", points: 3, group: "Gann and Fibonacci tools" },
+  { kind: "fibTimeZone", label: "Fib time zone", hint: "Click the start and end of the time unit.", points: 2, group: "Gann and Fibonacci tools" },
+  { kind: "gannBox", label: "Gann box", hint: "Click two opposite corners for the Gann ratio box.", points: 2, group: "Gann and Fibonacci tools" },
+  { kind: "gannFan", label: "Gann fan", hint: "Click the origin, then a point on the 1×1 angle.", points: 2, group: "Gann and Fibonacci tools" },
+
+  // Patterns
+  { kind: "xabcd", label: "XABCD pattern", hint: "Click X, A, B, C then D to complete the harmonic pattern.", points: 5, group: "Patterns" },
+  { kind: "headShoulders", label: "Head and shoulders", hint: "Click left shoulder, neckline, head, neckline, right shoulder.", points: 5, group: "Patterns" },
   { kind: "abcd", label: "ABCD pattern", hint: "Click A, B, C then D to complete the pattern.", points: 4, group: "Patterns" },
-  { kind: "long", label: "Long position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Positions & measure" },
-  { kind: "short", label: "Short position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Positions & measure" },
-  { kind: "measure", label: "Measure", hint: "Click start and end to measure move, %, and bars.", points: 2, group: "Positions & measure" },
-  { kind: "priceRange", label: "Price range", hint: "Click two prices to measure the range and percentage.", points: 2, group: "Positions & measure" },
-  { kind: "dateRange", label: "Date range", hint: "Click the start and end dates to measure duration and bars.", points: 2, group: "Positions & measure" },
-  { kind: "arrow", label: "Arrow", hint: "Click start and arrow tip.", points: 2, group: "Annotation" },
-  { kind: "text", label: "Text note", hint: "Click a location, then type inline or edit in properties.", points: 1, group: "Annotation" },
-  { kind: "callout", label: "Callout", hint: "Click the chart point, then the label position.", points: 2, group: "Annotation" },
-  { kind: "brush", label: "Brush", hint: "Click and drag to draw a freehand line.", points: 0, group: "Annotation" },
+  { kind: "trianglePattern", label: "Triangle pattern", hint: "Click upper start, lower start, upper end, lower end, then the apex.", points: 5, group: "Patterns" },
+  { kind: "threeDrives", label: "Three drives pattern", hint: "Click three drive extremes and the two retracements between them.", points: 5, group: "Patterns" },
+  { kind: "elliottImpulse", label: "Elliott impulse wave (1·2·3·4·5)", hint: "Click six points: start, then waves 1 to 5.", points: 6, group: "Patterns" },
+  { kind: "elliottCorrection", label: "Elliott correction wave (A·B·C)", hint: "Click start, A, B then C.", points: 4, group: "Patterns" },
+
+  // Forecasting and measurement tools
+  { kind: "long", label: "Long position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "short", label: "Short position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "anchoredVwap", label: "Anchored VWAP", hint: "Click a bar to anchor a VWAP line from that bar forward.", points: 1, group: "Forecasting and measurement tools" },
+  { kind: "fixedRangeVolumeProfile", label: "Fixed range volume profile", hint: "Click two corners to bound a fixed-range volume profile.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "anchoredVolumeProfile", label: "Anchored volume profile", hint: "Click a bar to anchor a volume profile from that bar to the latest candle.", points: 1, group: "Forecasting and measurement tools" },
+  { kind: "priceRange", label: "Price range", hint: "Click two prices to measure the range and percentage.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "dateRange", label: "Date range", hint: "Click the start and end dates to measure duration and bars.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "datePriceRange", label: "Date and price range", hint: "Click two opposite corners to measure both time and price.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "measure", label: "Measure", hint: "Click start and end to measure move, %, and bars.", points: 2, group: "Forecasting and measurement tools" },
+
+  // Geometric shapes
+  { kind: "brush", label: "Brush", hint: "Click and drag to draw a freehand line.", points: 0, group: "Geometric shapes" },
+  { kind: "highlighter", label: "Highlighter", hint: "Click and drag to draw a translucent highlighter stroke.", points: 0, group: "Geometric shapes" },
+  { kind: "arrowMarker", label: "Arrow marker", hint: "Click to place a compact direction marker.", points: 1, group: "Geometric shapes" },
+  { kind: "arrow", label: "Arrow", hint: "Click start and arrow tip.", points: 2, group: "Geometric shapes" },
+  { kind: "arrowUp", label: "Arrow mark up", hint: "Click to place an up arrow marker.", points: 1, group: "Geometric shapes" },
+  { kind: "arrowDown", label: "Arrow mark down", hint: "Click to place a down arrow marker.", points: 1, group: "Geometric shapes" },
+  { kind: "rect", label: "Rectangle", hint: "Click two opposite corners.", points: 2, group: "Geometric shapes" },
+  { kind: "rotatedRect", label: "Rotated rectangle", hint: "Click two points for one side, then a third for the width.", points: 3, group: "Geometric shapes" },
+  { kind: "path", label: "Path", hint: "Click points along the path; double-click or Enter to finish.", points: 0, group: "Geometric shapes" },
+  { kind: "circle", label: "Circle", hint: "Click the centre, then a point on the radius.", points: 2, group: "Geometric shapes" },
+  { kind: "ellipse", label: "Ellipse", hint: "Click two opposite corners of the bounding box.", points: 2, group: "Geometric shapes" },
+  { kind: "polyline", label: "Polyline", hint: "Click points to connect; double-click or Enter to finish.", points: 0, group: "Geometric shapes" },
+  { kind: "triangle", label: "Triangle", hint: "Click three corners of the triangle.", points: 3, group: "Geometric shapes" },
+  { kind: "arc", label: "Arc", hint: "Click three points on the arc.", points: 3, group: "Geometric shapes" },
+  { kind: "curve", label: "Curve", hint: "Click start, control, then end to draw a curve.", points: 3, group: "Geometric shapes" },
+
+  // Annotation tools
+  { kind: "text", label: "Text", hint: "Click a location, then type inline or edit in properties.", points: 1, group: "Annotation tools" },
+  { kind: "note", label: "Note", hint: "Click to place a note; type inline or edit in properties.", points: 1, group: "Annotation tools" },
+  { kind: "priceNote", label: "Price note", hint: "Click a price level to attach a price note.", points: 1, group: "Annotation tools" },
+  { kind: "callout", label: "Callout", hint: "Click the chart point, then the label position.", points: 2, group: "Annotation tools" },
+  { kind: "priceLabel", label: "Price label", hint: "Click a point to tag its price.", points: 1, group: "Annotation tools" },
+  { kind: "flagMark", label: "Flag mark", hint: "Click to place a flag marker; add text in properties.", points: 1, group: "Annotation tools" },
+
+  // Emojis and icons (Vantick ships built-in symbol markers; see docs)
+  { kind: "icon", label: "Icons", hint: "Pick a marker glyph in the rail flyout, then click to place it.", points: 1, group: "Emojis and icons" },
 ];
 
 export function drawingToolMeta(kind: DrawingKind): DrawingToolMeta {
@@ -228,7 +328,10 @@ export interface ChartState {
   smcOptions: Required<StructureOptions>;
   activeTool: DrawingTool;
   magnet: boolean;
+  magnetStrength: MagnetStrength;
   keepDrawing: boolean;
+  favouriteTools: DrawingKind[];
+  activeIcon: string;
   drawings: DrawingMap;
   /** Last used style per tool, so new drawings of the same kind reuse it. */
   toolStyles: Partial<Record<DrawingKind, ToolStyle>>;
@@ -259,7 +362,10 @@ export interface ChartState {
 
   setActiveTool: (tool: DrawingTool) => void;
   setMagnet: (on: boolean) => void;
+  setMagnetStrength: (strength: MagnetStrength) => void;
   setKeepDrawing: (on: boolean) => void;
+  toggleFavouriteTool: (kind: DrawingKind) => void;
+  setActiveIcon: (glyph: string) => void;
   setToolStyle: (kind: DrawingKind, patch: Partial<ToolStyle>) => void;
 
   snapshotDrawings: () => void;
@@ -267,6 +373,8 @@ export interface ChartState {
   updateDrawing: (key: string, id: string, patch: Partial<Drawing>, history?: boolean) => void;
   removeDrawing: (key: string, id: string) => void;
   clearContextDrawings: (key: string) => void;
+  patchAllDrawings: (patch: Partial<Pick<Drawing, "locked" | "hidden">>) => void;
+  clearAllDrawings: () => void;
   undoDrawings: () => void;
   redoDrawings: () => void;
 
@@ -305,7 +413,10 @@ export const useChart = create<ChartState>()(
       smcOptions: { ...DEFAULT_STRUCTURE_OPTIONS },
       activeTool: "cursor",
       magnet: false,
+      magnetStrength: "weak",
       keepDrawing: false,
+      favouriteTools: [],
+      activeIcon: "◉",
       drawings: {},
       toolStyles: {},
       past: [],
@@ -391,7 +502,15 @@ export const useChart = create<ChartState>()(
 
       setActiveTool: (tool) => set({ activeTool: tool }),
       setMagnet: (on) => set({ magnet: on }),
+      setMagnetStrength: (strength) => set({ magnetStrength: strength }),
       setKeepDrawing: (on) => set({ keepDrawing: on }),
+      toggleFavouriteTool: (kind) =>
+        set({
+          favouriteTools: get().favouriteTools.includes(kind)
+            ? get().favouriteTools.filter((k) => k !== kind)
+            : [...get().favouriteTools, kind].slice(-24),
+        }),
+      setActiveIcon: (glyph) => set({ activeIcon: glyph.slice(0, 4) || "◉" }),
       setToolStyle: (kind, patch) => {
         const prev = get().toolStyles[kind] ?? { color: "#2962ff", width: 1.4, lineStyle: "solid" as LineStyleKind };
         set({ toolStyles: { ...get().toolStyles, [kind]: { ...prev, ...patch } } });
@@ -433,6 +552,19 @@ export const useChart = create<ChartState>()(
         const { drawings, past } = get();
         if ((drawings[key] ?? []).length === 0) return;
         set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: { ...drawings, [key]: [] } });
+      },
+      patchAllDrawings: (patch) => {
+        const { drawings, past } = get();
+        const keys = Object.keys(drawings);
+        if (keys.length === 0) return;
+        const next: DrawingMap = {};
+        for (const key of keys) next[key] = (drawings[key] ?? []).map((d) => ({ ...d, ...patch }));
+        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: next });
+      },
+      clearAllDrawings: () => {
+        const { drawings, past } = get();
+        if (Object.values(drawings).every((list) => list.length === 0)) return;
+        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: {} });
       },
       undoDrawings: () => {
         const { past, future, drawings } = get();
@@ -507,7 +639,10 @@ export const useChart = create<ChartState>()(
         smcOptions: s.smcOptions,
         activeTool: s.activeTool,
         magnet: s.magnet,
+        magnetStrength: s.magnetStrength,
         keepDrawing: s.keepDrawing,
+        favouriteTools: s.favouriteTools,
+        activeIcon: s.activeIcon,
         drawings: s.drawings,
         toolStyles: s.toolStyles,
         savedLayouts: s.savedLayouts,
