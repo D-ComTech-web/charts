@@ -21,44 +21,44 @@ export interface ChartPalette {
   watermark: string;
 }
 
-/** Measured SLK Radar dark chart workspace (#131316 canvas, #27272a lines, #f23645 / #089981 candles). */
+/** TradingView dark chart: #131722 canvas, #1e222d panels, #2a2e39 lines, #d1d4dc text, #089981 / #f23645 candles. */
 const DARK: ChartPalette = {
-  bg: "#131316",
-  text: "#fafafa",
-  muted: "#a1a1aa",
-  faint: "#71717a",
-  line: "#27272a",
-  lineStrong: "#3f3f46",
-  grid: "rgba(250, 250, 250, 0.03)",
+  bg: "#131722",
+  text: "#d1d4dc",
+  muted: "#8f96a3",
+  faint: "#5d606b",
+  line: "#2a2e39",
+  lineStrong: "#363a45",
+  grid: "rgba(209, 212, 220, 0.045)",
+  up: "#089981",
+  down: "#f23645",
+  accent: "#2962ff",
+  warn: "#ff9800",
+  info: "#2962ff",
+  purple: "#a78bfa",
+  surface: "#131722",
+  surface2: "#1e222d",
+  watermark: "rgba(209, 212, 220, 0.05)",
+};
+
+/** TradingView light chart: #ffffff canvas, #ebebeb lines, #131722 text, #2962ff accent, #089981 / #f23645 candles. */
+const LIGHT: ChartPalette = {
+  bg: "#ffffff",
+  text: "#131722",
+  muted: "#787b86",
+  faint: "#9598a1",
+  line: "#ebebeb",
+  lineStrong: "#d1d4dc",
+  grid: "rgba(19, 23, 34, 0.045)",
   up: "#089981",
   down: "#f23645",
   accent: "#2962ff",
   warn: "#f59e0b",
   info: "#2962ff",
-  purple: "#a78bfa",
-  surface: "#131316",
-  surface2: "#1e1e21",
-  watermark: "rgba(250, 250, 250, 0.045)",
-};
-
-/** Measured SLK Radar light chart workspace (#ffffff canvas, #e4e4e7 lines, #18181b text, #2962ff accent). */
-const LIGHT: ChartPalette = {
-  bg: "#ffffff",
-  text: "#18181b",
-  muted: "#71717a",
-  faint: "#a1a1aa",
-  line: "#e4e4e7",
-  lineStrong: "#d4d4d8",
-  grid: "rgba(24, 24, 27, 0.028)",
-  up: "#089981",
-  down: "#f23645",
-  accent: "#2962ff",
-  warn: "#d97706",
-  info: "#2962ff",
   purple: "#7c3aed",
   surface: "#ffffff",
-  surface2: "#f4f4f5",
-  watermark: "rgba(24, 24, 27, 0.045)",
+  surface2: "#f0f3fa",
+  watermark: "rgba(19, 23, 34, 0.045)",
 };
 
 export function getChartPalette(theme: ThemeMode): ChartPalette {
