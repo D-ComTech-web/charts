@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight, ChartCandlestick, Sparkles } from "lucide-react";
-import { CardChart, HeroChart } from "@/components/landing/ChartArt";
+import { CardChart } from "@/components/landing/ChartArt";
+import { HeroBackdrop } from "@/components/landing/HeroBackdrop";
 import { INDICATOR_DEFS } from "@/lib/indicators";
 import { INSTRUMENTS } from "@/lib/market/instruments";
 import { TIMEFRAMES } from "@/lib/types";
@@ -19,10 +20,7 @@ const PANEL_POINTS = ["Local-first", "Optional cloud sync", "No brokerage link"]
 export function HeroSection() {
   return (
     <section className="relative isolate overflow-hidden">
-      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-        <HeroChart />
-        <div className="absolute inset-0 bg-gradient-to-b from-bg/95 via-bg/85 to-bg" />
-      </div>
+      <HeroBackdrop />
 
       <div className="relative mx-auto w-full max-w-[1240px] px-5 pb-14 pt-14 text-center sm:px-6 sm:pt-20 lg:pt-24">
         <p className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 px-3.5 py-1.5 text-[12.5px] text-muted backdrop-blur">
