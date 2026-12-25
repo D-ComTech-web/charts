@@ -11,7 +11,7 @@ The Vantick drawing rail was reorganised into the same category structure as SLK
 `Drawing tools` menus was implemented with real geometry/rendering, not placeholder buttons.
 
 - **Rail:** 8 split category buttons (main icon activates the last-used tool in the category, the corner chevron opens
-  the flyout), plus direct `Measure`, a favourites section, and bottom utilities.
+  the flyout), plus direct `Measure`, a favourites toggle and bottom utilities.
 - **Coverage:** all 61 SLK drawing/cursor/icon/measure tools are represented in `DRAWING_TOOL_CATALOG` and
   `DRAWING_TOOLS` (59 `DrawingKind`s + `cursor` + `eraser`). A unit test locks the SLK tool list against the catalog.
 - **Flyouts:** SLK category names, order, per-tool star (favourites), active check state, replay disabling, and keyboard
@@ -32,7 +32,7 @@ The Vantick drawing rail was reorganised into the same category structure as SLK
 | 6 | Annotation tools / Text | Text, Note, Price note, Callout, Price label, Flag mark |
 | 7 | Emojis and icons / Icons | Built-in symbol marker palette (14 glyphs) |
 | direct | Measure | Measure |
-| utilities | — | Magnet (weak/strong menu), Keep drawing, Lock all, Hide all, Remove drawings, Hide toolbar |
+| utilities | — | Magnet (weak/strong menu), Keep drawing, Favourites bar toggle, Lock all, Hide all, Remove drawings, Hide toolbar |
 
 ## 3. Key implementations
 
@@ -88,7 +88,13 @@ New pure, tested helpers:
 - New bulk actions (with drawing history): `patchAllDrawings({ locked, hidden })`, `clearAllDrawings()`.
 - Rail utilities implement Lock all (toggle), Hide all/Show all (toggle, disables handles while hidden), Remove drawings
   (menu: this chart N / all charts N, confirm + undoable), and Hide toolbar (existing).
-- Favourites: star any tool in a flyout to pin it in the rail; remove with the same star.
+- Favourites (re-worked 2026-12-25 to match SLK live): starring any tool in a flyout appends it to a floating
+  `SlkFavouritesBar` beside the rail (up to 24) and reveals the bar even when it was hidden. The rail star button above
+  `Lock all` toggles the bar — disabled placeholder `Favourites bar: star a tool in a menu to add it`, then
+  `Hide favourites bar` / `Show favourites bar`. The bar is dragged by its grip (percent anchor inside the chart area,
+  clamped to stay visible), right-click/click on the grip offers `Vertical` / `Horizontal` / `Compact`, and removing the
+  last favourite hides the bar and re-disables the rail toggle. Persisted: `favouritesBarVisible`,
+  `favouritesBarOrientation`, `favouritesBarSize`, `favouritesBarPosition` (all in `vantick.chart.v1`).
 - Each rail category remembers its last-used tool for the main icon (synced from `activeTool`, including mobile and
   favourite selections).
 

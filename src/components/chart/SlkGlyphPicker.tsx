@@ -243,7 +243,7 @@ export function SlkGlyphPicker({ value, onPick, favourite, onToggleFavourite, in
             onClick={onToggleFavourite}
             className={cls(
               "focus-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-surface-2",
-              favourite ? "text-warn [&_svg]:fill-current" : "text-faint hover:text-ink",
+              favourite ? "text-warn [&_svg_path]:fill-current" : "text-faint hover:text-ink",
             )}
           >
             <SlkUiGlyph name="favourites" size={15} />

@@ -49,6 +49,7 @@ import { ChartPane } from "@/components/chart/ChartPane";
 import { AppearanceModal } from "@/components/chart/ChartSettingsModal";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
 import { ChartTabs } from "@/components/chart/ChartTabs";
+import { SlkFavouritesBar } from "@/components/chart/SlkFavouritesBar";
 import { SlkGlyphPicker } from "@/components/chart/SlkGlyphPicker";
 import { SlkIconToolGlyph, SlkUiGlyph, slkToolIcon, slkUiIcon } from "@/components/chart/slk-tool-icons";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
@@ -284,6 +285,10 @@ export function ChartPageClient() {
   const magnetStrength = useChart((s) => s.magnetStrength);
   const keepDrawing = useChart((s) => s.keepDrawing);
   const favouriteTools = useChart((s) => s.favouriteTools);
+  const favouritesBarVisible = useChart((s) => s.favouritesBarVisible);
+  const favouritesBarOrientation = useChart((s) => s.favouritesBarOrientation);
+  const favouritesBarSize = useChart((s) => s.favouritesBarSize);
+  const favouritesBarPosition = useChart((s) => s.favouritesBarPosition);
   const activeIcon = useChart((s) => s.activeIcon);
   const allDrawingsMap = useChart((s) => s.drawings);
   const canUndo = useChart((s) => s.past.length > 0);
@@ -316,6 +321,7 @@ export function ChartPageClient() {
   const [openFlyout, setOpenFlyout] = useState<{ id: string; top: number } | null>(null);
   const [lastToolByCategory, setLastToolByCategory] = useState<Record<string, DrawingTool>>({});
   const railMenuRef = useRef<HTMLDivElement | null>(null);
+  const chartAreaRef = useRef<HTMLDivElement | null>(null);
   const flyoutRef = useRef<HTMLDivElement | null>(null);
   const [toolbarMenu, setToolbarMenu] = useState<ToolbarMenu>(null);
   const [mobileMenu, setMobileMenu] = useState<MobileMenu>(null);
@@ -1052,33 +1058,6 @@ export function ChartPageClient() {
                   </button>
                 );
               })}
-              {favouriteTools.length > 0 ? (
-                <div className="flex flex-col items-center gap-0.5">
-                  <div className="my-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
-                  {favouriteTools.map((tool) => {
-                    const Icon = TOOL_ICONS[tool];
-                    const label = toolDisplayLabel(tool);
-                    const isActive = activeTool === tool;
-                    return (
-                      <button
-                        key={tool}
-                        type="button"
-                        title={`${label} (favourite)`}
-                        aria-label={`${label} (favourite)`}
-                        aria-pressed={isActive}
-                        disabled={replayOn}
-                        onClick={() => pickTool(tool, categoryOfTool(tool)?.id)}
-                        className={cls(
-                          "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                          isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
-                        )}
-                      >
-                        <Icon size={21} />
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
               <div className="mt-auto flex flex-col items-center gap-0.5 pt-1.5">
                 <div className="mb-0.5 h-px w-6 shrink-0 bg-line" aria-hidden="true" />
                 <div className="relative h-9 w-9 shrink-0">
@@ -1125,6 +1104,38 @@ export function ChartPageClient() {
                   )}
                 >
                   <SlkUiGlyph name="keepDrawing" size={18} />
+                </button>
+                <button
+                  type="button"
+                  title={
+                    favouriteTools.length === 0
+                      ? "Favourites bar: star a tool in a menu to add it"
+                      : favouritesBarVisible
+                        ? "Hide favourites bar"
+                        : "Show favourites bar"
+                  }
+                  aria-label={
+                    favouriteTools.length === 0
+                      ? "Favourites bar: star a tool in a menu to add it"
+                      : favouritesBarVisible
+                        ? "Hide favourites bar"
+                        : "Show favourites bar"
+                  }
+                  aria-pressed={favouriteTools.length > 0 && favouritesBarVisible}
+                  disabled={favouriteTools.length === 0}
+                  onClick={() => useChart.getState().setFavouritesBarVisible(!favouritesBarVisible)}
+                  className={cls(
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    favouriteTools.length > 0 && favouritesBarVisible
+                      ? "bg-[var(--chart-active)] text-accent"
+                      : "text-muted hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  <SlkUiGlyph
+                    name="favourites"
+                    size={18}
+                    className={favouriteTools.length > 0 && favouritesBarVisible ? "[&_svg_path]:fill-current" : undefined}
+                  />
                 </button>
                 <button
                   type="button"
@@ -1197,7 +1208,7 @@ export function ChartPageClient() {
 
         {/* Chart column */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+          <div ref={chartAreaRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             <div className={cls("grid h-full w-full", layout > 1 && "gap-px overflow-y-auto bg-line", GRID_CLASS[layout])}>
               {visibleSlots.map((slot, i) => {
                 const key = `${i}-${slot.provider}-${slot.symbol}-${slot.timeframe}`;
@@ -1227,6 +1238,23 @@ export function ChartPageClient() {
                 );
               })}
             </div>
+
+            {/* Floating favourites bar (SLK style): drag by the grip, right-click for layout options */}
+            {railOpen && favouriteTools.length > 0 && favouritesBarVisible ? (
+              <SlkFavouritesBar
+                containerRef={chartAreaRef}
+                tools={favouriteTools}
+                activeTool={activeTool}
+                disabled={replayOn}
+                position={favouritesBarPosition}
+                orientation={favouritesBarOrientation}
+                size={favouritesBarSize}
+                onPick={(tool) => pickTool(tool, categoryOfTool(tool)?.id)}
+                onMove={(position) => useChart.getState().setFavouritesBarPosition(position)}
+                onOrientationChange={(orientation) => useChart.getState().setFavouritesBarOrientation(orientation)}
+                onSizeChange={(size) => useChart.getState().setFavouritesBarSize(size)}
+              />
+            ) : null}
 
             {/* Floating bar replay control bar (SLK style) */}
             {replayOn ? (
@@ -1754,10 +1782,11 @@ export function ChartPageClient() {
                             type="button"
                             title={fav ? "Remove from favourites" : "Add to favourites"}
                             aria-label={fav ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
+                            aria-pressed={fav}
                             onClick={() => useChart.getState().toggleFavouriteTool(tool)}
                             className={cls("focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-surface-2", fav ? "text-warn" : "text-faint hover:text-ink")}
                           >
-                            <SlkUiGlyph name="favourites" size={15} className={fav ? "[&_svg]:fill-current" : undefined} />
+                            <SlkUiGlyph name="favourites" size={15} className={fav ? "[&_svg_path]:fill-current" : undefined} />
                           </button>
                         ) : (
                           <span className="w-7" />

@@ -83,6 +83,26 @@ that could not be exercised are listed at the end rather than guessed.
 - Width fits its content; no wrapping was observed.
 - Whether it repositions near chart boundaries was not verified (drawings were not placed at the extreme chart edges).
 
+## 8. Favourites bar (re-verified live on 2026-12-25)
+
+- Rail toggle: bottom utilities hold a star button between `Keep drawing` and `Lock all drawings`. With no favourites it
+  is disabled, outline, labelled `Favourites bar: star a tool in a menu to add it`. Once a tool is starred the button
+  is enabled, gets the active fill (`#ebebed`) with a blue filled star (`#2962ff`), aria-pressed `true` and is labelled
+  `Hide favourites bar`; clicking hides the bar and the label becomes `Show favourites bar` (aria-pressed `false`).
+- Adding: clicking a flyout star (`Add <tool> to favourites` → `Remove <tool> from favourites`, aria-pressed) appends the
+  tool to the bar in insertion order, keeps the flyout open, and **reveals the bar even when it was hidden**. Removing
+  the last favourite hides the bar and returns the rail toggle to its disabled placeholder state.
+- Bar: a floating white card beside the rail (`role="toolbar"`, accessible name `Favourite drawing tools`,
+  `data-orientation`, `data-size`, `data-dragging`), anchored with `left/top` percentages of the chart workspace.
+  Default size for one tool: 64×44 px (chip 36×36, grip 18×36); vertical 44×102 px for two tools; `compact` swaps to
+  32×32 chips (38×86 px for two tools). Tool buttons expose the tool name, `aria-pressed` mirrors the rail's active
+  tool, and picking one activates the tool and updates the rail category button too.
+- Grip: six-dot handle with title `Drag to move. Right-click for vertical, horizontal or compact`. Dragging moves the
+  bar inside the chart workspace; the position, orientation, density, visibility and favourites all survive a reload.
+  Right-click opens a three-item menu — `Vertical` (vertical list), `Horizontal` (row) and `Compact` (toggle, can be
+  active together with either orientation) — with the active rows highlighted in blue.
+
+
 ## 8. Context menus
 
 ### Drawing menu (right click on the selected drawing)

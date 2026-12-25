@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { encodeEmojiGlyph, encodeIconGlyph, SLK_EMOJIS } from "@/lib/slk-glyphs";
-import { snapshotConfig, useChart, type ChartConfig, type Drawing } from "./chart";
+import { DEFAULT_FAVOURITES_BAR_POSITION, snapshotConfig, useChart, type ChartConfig, type Drawing } from "./chart";
 
 const KEY = "binance:BTCUSDT:1h";
 const OTHER = "yahoo:EURUSD=X:1h";
@@ -29,6 +29,11 @@ beforeEach(() => {
     future: [],
     toolStyles: {},
     recentGlyphs: [],
+    favouriteTools: [],
+    favouritesBarVisible: true,
+    favouritesBarOrientation: "horizontal",
+    favouritesBarSize: "regular",
+    favouritesBarPosition: { ...DEFAULT_FAVOURITES_BAR_POSITION },
   });
 });
 
@@ -285,5 +290,39 @@ describe("chart tabs", () => {
     expect(useChart.getState().activeTabId).toBe(a);
     useChart.getState().cycleTab(-1);
     expect(useChart.getState().activeTabId).toBe("main");
+  });
+});
+
+describe("favourites bar", () => {
+  it("appends starred tools in order and reveals a hidden bar when a tool is added", () => {
+    useChart.getState().setFavouritesBarVisible(false);
+    useChart.getState().toggleFavouriteTool("trend");
+    useChart.getState().toggleFavouriteTool("icon");
+    expect(useChart.getState().favouriteTools).toEqual(["trend", "icon"]);
+    expect(useChart.getState().favouritesBarVisible).toBe(true);
+
+    useChart.getState().setFavouritesBarVisible(false);
+    useChart.getState().toggleFavouriteTool("channel");
+    expect(useChart.getState().favouriteTools).toEqual(["trend", "icon", "channel"]);
+    expect(useChart.getState().favouritesBarVisible).toBe(true);
+  });
+
+  it("removes a starred tool without forcing the bar back on", () => {
+    useChart.getState().toggleFavouriteTool("trend");
+    useChart.getState().toggleFavouriteTool("channel");
+    useChart.getState().setFavouritesBarVisible(false);
+    useChart.getState().toggleFavouriteTool("trend");
+    expect(useChart.getState().favouriteTools).toEqual(["channel"]);
+    expect(useChart.getState().favouritesBarVisible).toBe(false);
+  });
+
+  it("remembers orientation, density and clamps the dragged anchor to percentages", () => {
+    useChart.getState().setFavouritesBarOrientation("vertical");
+    useChart.getState().setFavouritesBarSize("compact");
+    useChart.getState().setFavouritesBarPosition({ x: 140, y: -4.567 });
+    const st = useChart.getState();
+    expect(st.favouritesBarOrientation).toBe("vertical");
+    expect(st.favouritesBarSize).toBe("compact");
+    expect(st.favouritesBarPosition).toEqual({ x: 100, y: 0 });
   });
 });
