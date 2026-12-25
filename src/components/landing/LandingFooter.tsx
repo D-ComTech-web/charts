@@ -85,7 +85,7 @@ export function LandingFooter() {
             <h3 className="mt-2.5 text-balance text-[20px] font-medium leading-[1.2] tracking-[-0.02em] text-ink">
               Open the charts, or sync them across devices.
             </h3>
-            <p className="mt-2 text-[13px] leading-relaxed text-muted">No card, no brokerage connection, no paid tier.</p>
+            <p className="mt-2 text-[13px] leading-relaxed text-muted">No brokerage connection, no lock-in.</p>
             <div className="mt-5 flex flex-col gap-2.5">
               <Link
                 href="/signup"

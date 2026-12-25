@@ -149,7 +149,7 @@ export function SetupConfigurator() {
           eyebrow="Set up"
           title="Build your workspace"
           accent="in four choices"
-          description="Pick how Vantick should start up for you. Nothing is billed and nothing is locked in — you can change every one of these later in settings."
+          description="Pick how Vantick should start up for you. Nothing is locked in — you can change every one of these later in settings."
         />
 
         <div className="mt-12 grid gap-5 lg:grid-cols-[1.6fr_1fr] lg:items-start">
@@ -222,17 +222,9 @@ export function SetupConfigurator() {
               ))}
             </dl>
 
-            <div className="mt-5 flex items-center justify-between gap-3 rounded-[14px] bg-ink px-4 py-3.5">
-              <div>
-                <p className="text-[13px] font-medium text-bg">Total due</p>
-                <p className="text-[11.5px] text-bg/65">No card required</p>
-              </div>
-              <p className="text-[30px] font-medium leading-none tracking-[-0.03em] text-accent tabular">$0</p>
-            </div>
-
             <Link
               href={href}
-              className="focus-ring mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent text-[15px] font-medium text-accent-ink transition hover:bg-accent-strong"
+              className="focus-ring mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent text-[15px] font-medium text-accent-ink transition hover:bg-accent-strong"
             >
               {mode === "cloud" ? "Create a cloud account" : `Open ${surfaceChoice.title.toLowerCase()}`}
               <ArrowUpRight size={16} aria-hidden="true" />

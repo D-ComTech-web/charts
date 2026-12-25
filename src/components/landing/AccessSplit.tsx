@@ -43,7 +43,7 @@ export function AccessSplit() {
             eyebrow="Access"
             title="Chart for free."
             accent="Sync when you want."
-            description="Pick how you want to run Vantick: entirely in your browser with no account, or connected to your own Supabase project for accounts and multi-device sync. No paid tier, no brokerage connection."
+            description="Pick how you want to run Vantick: entirely in your browser with no account, or connected to your own Supabase project for accounts and multi-device sync. No brokerage connection."
           />
 
           <ul className="mt-9 grid gap-5 sm:grid-cols-2">

@@ -44,7 +44,7 @@ export function HeroSection() {
           </Link>
         </div>
 
-        <p className="mt-5 text-[13px] text-faint">Free, with no card. Works in your browser before you ever sign up.</p>
+        <p className="mt-5 text-[13px] text-faint">Free to use. Works in your browser before you ever sign up.</p>
       </div>
     </section>
   );
