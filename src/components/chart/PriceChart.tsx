@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AreaSeries,
   BarSeries,
@@ -21,6 +21,15 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
+import {
+  DrawingManager,
+  hitTestKind,
+  makeCoords,
+  type Coords,
+  type Drawing as LibDrawing,
+  type OHLC,
+  type Pt as LibPt,
+} from "lightweight-charts-drawing";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Copy, Eye, EyeOff, Layers, Lock, LockOpen, Minus, Plus, RotateCcw, Settings2, Trash2 } from "lucide-react";
@@ -39,7 +48,6 @@ import { cls, fmtPrice } from "@/lib/format";
 import { computeIndicator, defaultIndicatorParams, indicatorDef, type IndicatorType } from "@/lib/indicators";
 import { computeIndicatorReadouts } from "@/lib/indicator-readouts";
 import { computeVolumeProfile, selectProfileCandles, type VolumeProfileResult } from "@/lib/volume-profile";
-import { FREEHAND_TOOLS, VARIABLE_POINT_TOOLS } from "@/lib/drawing-tool-catalog";
 import { VolumeProfileOverlay } from "./volume-profile-overlay";
 import { SmcOverlay } from "./smc-overlay";
 import { analyzeStructure, type StructureResult } from "@/lib/structure";
@@ -55,14 +63,16 @@ import {
   type ChartType,
   type Drawing,
   type DrawingKind,
-  type DrawingPoint,
-  type DrawingTool,
 } from "@/store/chart";
 import { usePreferences } from "@/store/preferences";
-import { getChartPalette, defaultDrawingColor, indicatorColors, withAlpha, type ChartPalette } from "./palette";
+import { getChartPalette, indicatorColors, withAlpha, type ChartPalette } from "./palette";
 import { resolveCandleColors } from "@/lib/chart/candle-colors";
-import { renderDrawingShape, type PxPoint } from "./drawing-shapes";
-import { targetPriceFor } from "@/lib/chart/position-settings";
+import {
+  fromLibDrawing,
+  libKindForTool,
+  toLibDrawing,
+  toolKindForLib,
+} from "@/lib/chart/library-drawings";
 
 // Lightweight Charts v5 series APIs are generic over series type; this component manages
 // heterogeneous series collections, so a permissive alias keeps the plumbing readable.
@@ -86,6 +96,9 @@ interface Built {
   indicatorSeries: BuiltIndicator[];
   priceLines: IPriceLine[];
   paneCount: number;
+  drawings: DrawingManager | null;
+  coords: Coords | null;
+  getBars: () => OHLC[];
   dispose: () => void;
 }
 
@@ -106,42 +119,6 @@ export interface PriceChartProps {
 }
 
 const EMPTY_DRAWINGS: Drawing[] = [];
-
-const TOOL_LINE_WIDTH: Partial<Record<DrawingKind, number>> = {
-  trend: 1.8,
-  ray: 1.8,
-  extended: 1.8,
-  arrow: 1.8,
-  measure: 1.8,
-  highlighter: 3.2,
-  arrowMarker: 2,
-  arrowUp: 2.4,
-  arrowDown: 2.4,
-  flagMark: 1.6,
-};
-const TEXT_DEFAULT: Partial<Record<DrawingKind, string>> = { text: "Text note", callout: "Callout", note: "Note" };
-
-function defaultWidthFor(kind: DrawingKind): number {
-  return TOOL_LINE_WIDTH[kind] ?? 1.4;
-}
-
-function fallbackTextFor(kind: DrawingKind): string {
-  if (kind === "callout") return "Callout";
-  if (kind === "note") return "Note";
-  return "Text note";
-}
-
-function isFreehandTool(tool: DrawingTool | null): tool is DrawingKind {
-  return tool !== null && tool !== "cursor" && tool !== "eraser" && FREEHAND_TOOLS.has(tool);
-}
-
-function isVariablePointTool(tool: DrawingTool | null): tool is DrawingKind {
-  return tool !== null && tool !== "cursor" && tool !== "eraser" && VARIABLE_POINT_TOOLS.has(tool);
-}
-
-function nearestHighLow(candle: Candle, price: number): number {
-  return Math.abs(candle.high - price) <= Math.abs(candle.low - price) ? candle.high : candle.low;
-}
 
 function lwLineStyle(style: LineStyleKind): LineStyle {
   return style === "solid" ? LineStyle.Solid : style === "dashed" ? LineStyle.Dashed : LineStyle.Dotted;
@@ -228,24 +205,7 @@ function nearestIndex(candles: Candle[], time: number): number {
   return lo;
 }
 
-function clampIndex(candles: Candle[], idx: number): number {
-  return n0(idx, candles.length - 1);
-}
 
-function n0(v: number, max: number): number {
-  return Math.max(0, Math.min(max, Math.round(v)));
-}
-
-function nearestOhlc(candle: Candle, price: number): number {
-  const vals = [candle.open, candle.high, candle.low, candle.close];
-  let best = vals[0]!;
-  for (const v of vals) if (Math.abs(v - price) < Math.abs(best - price)) best = v;
-  return best;
-}
-
-function timeAxisLabel(time: number, intraday: boolean, app: Appearance): string {
-  return formatCrosshairTime(time, intraday, { timeZone: app.timeZone, hourFormat: app.timeFormat });
-}
 
 function CtxMenuButton({
   icon,
@@ -301,9 +261,9 @@ export function PriceChart({
   const indicators = useChart((s) => s.indicators);
   const activeTool = useChart((s) => s.activeTool);
   const magnet = useChart((s) => s.magnet);
+  const keepDrawing = useChart((s) => s.keepDrawing);
   const allDrawings = useChart((s) => s.drawings);
   const drawingClipboard = useChart((s) => s.drawingClipboard);
-  const toolStyles = useChart((s) => s.toolStyles);
   const router = useRouter();
   const volumeProfile = useChart((s) => s.volumeProfile);
   const smcOptions = useChart((s) => s.smcOptions);
@@ -343,6 +303,7 @@ export function PriceChart({
 
   const [overlaySize, setOverlaySize] = useState({ w: 0, h: 0 });
   const [tick, setTick] = useState(0);
+  const [builtVersion, setBuiltVersion] = useState(0);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<
@@ -350,15 +311,16 @@ export function PriceChart({
   >(null);
   const ctxMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Creation / drag state
-  const [draft, setDraft] = useState<{ tool: DrawingKind; points: DrawingPoint[] } | null>(null);
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
-  const [hoverPoint, setHoverPoint] = useState<DrawingPoint | null>(null);
-  const dragRef = useRef<{ id: string; mode: number | "body" | "target" | "stop" | "width"; startPoint: DrawingPoint; origin: DrawingPoint[] } | null>(null);
-  const [dragTick, setDragTick] = useState(0);
-  const freehandRef = useRef<{ lastX: number; lastY: number } | null>(null);
-  const finishDraftRef = useRef<() => void>(() => {});
+  // Drawing manager wiring: the library owns placement, hit-testing and drag; the store owns persistence.
+  const onSelectRef = useRef(onSelectDrawing);
+  onSelectRef.current = onSelectDrawing;
+  const syncDrawingsRef = useRef<() => void>(() => {});
+  const suppressManagerRef = useRef(false);
+  const gestureRef = useRef(false);
+  const armedKindRef = useRef<DrawingKind | null>(null);
+  const mirrorRef = useRef(new Map<string, string>());
+  const barSecondsRef = useRef(timeframeSeconds(slot.timeframe));
+  barSecondsRef.current = timeframeSeconds(slot.timeframe);
   const [inlineEdit, setInlineEdit] = useState<{ id: string; value: string; x: number; y: number } | null>(null);
 
   const structure = useMemo<StructureResult>(() => analyzeStructure(candles, smcOptions), [candles, smcOptions]);
@@ -433,25 +395,36 @@ export function PriceChart({
     return y === null ? null : Number(y);
   }
 
-  function pointFromClient(clientX: number, clientY: number): DrawingPoint | null {
+  /** Topmost drawing under a pane point (px from the pane's top-left), or null. */
+  function findDrawingAtPane(x: number, y: number): string | null {
+    const built = builtRef.current;
     const container = containerRef.current;
-    const geom = getGeom();
-    const list = candlesRef.current;
-    if (!container || !geom || list.length === 0) return null;
-    const rect = container.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const y = clamp(clientY - rect.top, 0, geom.H);
-    if (x < 0 || x > geom.W + 4) return null;
-    const logical = geom.chart.timeScale().coordinateToLogical(x);
-    if (logical === null) return null;
-    const idx = clampIndex(list, Number(logical));
-    const candle = list[idx]!;
-    const rawPrice = geom.built.mainSeries.coordinateToPrice(y);
-    if (rawPrice === null) return null;
-    const target = Number(rawPrice);
-    const price = magnetRef.current ? (magnetStrengthRef.current === "strong" ? nearestHighLow(candle, target) : nearestOhlc(candle, target)) : target;
-    if (!Number.isFinite(price)) return null;
-    return { time: candle.time, price };
+    const dm = built?.drawings;
+    const coords = built?.coords;
+    if (!built || !container || !dm || !coords) return null;
+    const W = Math.max(20, container.clientWidth - built.chart.priceScale("right").width());
+    const H = Math.max(20, built.chart.panes()[0]?.getHeight() ?? container.clientHeight);
+    if (x < 0 || y < 0 || x > W || y > H) return null;
+    const cursor: LibPt = { x, y };
+    const list = dm.drawings();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const d = list[i]!;
+      if (d.hidden) continue;
+      const pts: LibPt[] = [];
+      let ok = true;
+      for (const p of d.points) {
+        const px = coords.timeToX(p.time);
+        const py = coords.priceToY(p.price);
+        if (px === null || py === null) {
+          ok = false;
+          break;
+        }
+        pts.push({ x: px, y: py });
+      }
+      if (!ok || pts.length === 0) continue;
+      if (hitTestKind(d, pts, cursor, W, H, coords, false, 10)) return d.id;
+    }
+    return null;
   }
 
   // -------------------------------------------------------------------------
@@ -703,6 +676,78 @@ export function PriceChart({
     const onRange = () => setTick((v) => (v + 1) % 1_000_000);
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
 
+    // Drawing tools, hit-testing and edit gestures come from lightweight-charts-drawing;
+    // the manager renders on the chart's own pane canvas so drawings pan/zoom in lockstep.
+    const getBars = (): OHLC[] =>
+      candlesRef.current.map((c) => ({
+        time: c.time as UTCTimestamp,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+      }));
+    const coords = makeCoords(chart, mainSeries, getBars);
+    const dm = new DrawingManager(chart, mainSeries, {
+      bars: getBars,
+      interval: slotKey.split(":").pop(),
+      magnet: !magnetRef.current ? "off" : magnetStrengthRef.current,
+      stayInDrawingMode: useChart.getState().keepDrawing,
+      keyboard: false,
+      fontFamily: 'Geist, "Geist Fallback", Arial, sans-serif',
+    });
+    const convertOpts = () => ({ barSeconds: barSecondsRef.current, priceToY: coords.priceToY, yToPrice: coords.yToPrice });
+    const mirror = (id: string, conv: LibDrawing | null) => {
+      mirrorRef.current.set(id, conv ? JSON.stringify(conv) : "");
+    };
+    const offs: Array<() => void> = [
+      dm.on("add", (lib) => {
+        if (suppressManagerRef.current) return;
+        const kind = toolKindForLib(lib.kind, armedKindRef.current);
+        const patch = fromLibDrawing(lib, kind);
+        mirror(lib.id, toLibDrawing({ id: lib.id, kind, createdAt: "", ...patch }, convertOpts()));
+        useChart.getState().addDrawing(slotKeyRef.current, { ...patch, kind }, lib.id);
+        onSelectRef.current(lib.id);
+        if (!useChart.getState().keepDrawing) useChart.getState().setActiveTool("cursor");
+      }),
+      dm.on("update", (lib) => {
+        if (suppressManagerRef.current) return;
+        const list = useChart.getState().drawings[slotKeyRef.current] ?? [];
+        const existing = list.find((d) => d.id === lib.id);
+        if (!existing) return;
+        if (!gestureRef.current) {
+          useChart.getState().snapshotDrawings();
+          gestureRef.current = true;
+        }
+        const patch = fromLibDrawing(lib, existing.kind, existing);
+        mirror(lib.id, toLibDrawing({ ...existing, ...patch }, convertOpts()));
+        useChart.getState().updateDrawing(slotKeyRef.current, lib.id, patch, false);
+      }),
+      dm.on("remove", (lib) => {
+        if (suppressManagerRef.current) return;
+        mirrorRef.current.delete(lib.id);
+        useChart.getState().removeDrawing(slotKeyRef.current, lib.id);
+        if (selectedRef.current === lib.id) onSelectRef.current(null);
+      }),
+      dm.on("selection", (ids) => {
+        if (suppressManagerRef.current) return;
+        const next = ids[0] ?? null;
+        if (next !== selectedRef.current) onSelectRef.current(next);
+      }),
+      dm.on("textEdit", (lib, screen) => {
+        if (suppressManagerRef.current) return;
+        const list = useChart.getState().drawings[slotKeyRef.current] ?? [];
+        const existing = list.find((d) => d.id === lib.id);
+        setInlineEdit({ id: lib.id, value: lib.text ?? existing?.text ?? "", x: screen.x + 6, y: screen.y });
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLInputElement>('input[aria-label="Edit drawing text"]')?.focus();
+        });
+      }),
+      dm.on("gestureEnd", () => {
+        gestureRef.current = false;
+      }),
+    ];
+
     const built: Built = {
       chart,
       slotKey,
@@ -712,7 +757,22 @@ export function PriceChart({
       indicatorSeries: builtIndicators,
       priceLines,
       paneCount: nextPane,
+      drawings: dm,
+      coords,
+      getBars,
       dispose: () => {
+        for (const off of offs) {
+          try {
+            off();
+          } catch {
+            /* ignore */
+          }
+        }
+        try {
+          dm.destroy();
+        } catch {
+          /* ignore */
+        }
         try {
           chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
           chart.unsubscribeCrosshairMove(onCrosshair);
@@ -740,6 +800,7 @@ export function PriceChart({
     setHoverIndex(null);
     setOverlaySize({ w: container.clientWidth, h: container.clientHeight });
     applyDataRef.current(true);
+    setBuiltVersion((v) => v + 1);
     setTick((v) => v + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buildKey]);
@@ -945,14 +1006,99 @@ export function PriceChart({
   }, [sourceId]);
 
   // -------------------------------------------------------------------------
-  // Draft reset when tool / active state changes
+  // Drawing manager sync: store <-> lightweight-charts-drawing
   // -------------------------------------------------------------------------
+  function syncDrawings() {
+    const built = builtRef.current;
+    const dm = built?.drawings;
+    if (!built || !dm) return;
+    const list = drawingsRef.current;
+    const opts = { barSeconds: barSecondsRef.current, priceToY: built.coords?.priceToY, yToPrice: built.coords?.yToPrice };
+    suppressManagerRef.current = true;
+    try {
+      const current = new Map(dm.drawings().map((d) => [d.id, d] as const));
+      const keep = new Set<string>();
+      for (const d of list) {
+        const conv = toLibDrawing(d, opts);
+        if (!conv) continue;
+        keep.add(d.id);
+        const json = JSON.stringify(conv);
+        const existing = current.get(d.id);
+        if (!existing) {
+          dm.add(conv);
+          mirrorRef.current.set(d.id, json);
+        } else if (mirrorRef.current.get(d.id) !== json && JSON.stringify(existing) !== json) {
+          dm.update(conv);
+          mirrorRef.current.set(d.id, json);
+        } else {
+          mirrorRef.current.set(d.id, json);
+        }
+      }
+      for (const id of current.keys()) {
+        if (!keep.has(id)) {
+          dm.remove(id);
+          mirrorRef.current.delete(id);
+        }
+      }
+      const wantOrder = list.filter((d) => keep.has(d.id)).map((d) => d.id);
+      const haveOrder = dm.drawings().map((d) => d.id);
+      if (wantOrder.length === haveOrder.length && wantOrder.some((id, i) => id !== haveOrder[i])) {
+        for (const id of wantOrder) dm.bringToFront(id);
+      }
+    } finally {
+      suppressManagerRef.current = false;
+    }
+  }
+  syncDrawingsRef.current = syncDrawings;
+
   useEffect(() => {
-    setDraft(null);
-    setHoverPoint(null);
-    freehandRef.current = null;
-    dragRef.current = null;
-  }, [activeTool, isActive, slotKey]);
+    syncDrawingsRef.current();
+  }, [drawings, builtVersion]);
+
+  useEffect(() => {
+    const dm = builtRef.current?.drawings;
+    if (!dm) return;
+    const isDrawTool = activeTool !== "cursor" && activeTool !== "eraser";
+    armedKindRef.current = isDrawTool ? activeTool : null;
+    suppressManagerRef.current = true;
+    try {
+      dm.setInteractive(isActive && activeTool !== "eraser");
+      if (isActive && isDrawTool) {
+        dm.setTool(libKindForTool(activeTool), activeTool === "icon" ? { glyph: activeIconGlyph } : undefined);
+      } else {
+        dm.cancelPending();
+        dm.setTool(null);
+      }
+    } finally {
+      suppressManagerRef.current = false;
+    }
+  }, [activeTool, activeIconGlyph, isActive, builtVersion]);
+
+  useEffect(() => {
+    const dm = builtRef.current?.drawings;
+    if (!dm) return;
+    dm.setMagnet(!magnet ? "off" : magnetStrength);
+  }, [magnet, magnetStrength, builtVersion]);
+
+  useEffect(() => {
+    const dm = builtRef.current?.drawings;
+    if (!dm) return;
+    dm.setStayInDrawingMode(keepDrawing);
+  }, [keepDrawing, builtVersion]);
+
+  useEffect(() => {
+    const dm = builtRef.current?.drawings;
+    if (!dm) return;
+    const wantId = selectedDrawingId && drawings.some((d) => d.id === selectedDrawingId) ? selectedDrawingId : null;
+    const haveId = dm.selection()[0] ?? null;
+    if (wantId === haveId) return;
+    suppressManagerRef.current = true;
+    try {
+      dm.select(wantId ? [wantId] : []);
+    } finally {
+      suppressManagerRef.current = false;
+    }
+  }, [selectedDrawingId, drawings, builtVersion]);
 
   useEffect(() => {
     setInlineEdit(null);
@@ -989,18 +1135,12 @@ export function PriceChart({
         return;
       }
       if (e.key === "Escape") {
-        if (typing) return;
+        if (typing || document.querySelector('[role="dialog"]')) return;
         setCtxMenu(null);
-        setDraft(null);
-        setHoverPoint(null);
-        freehandRef.current = null;
+        setInlineEdit(null);
+        builtRef.current?.drawings?.cancelPending();
         if (useChart.getState().activeTool !== "cursor") useChart.getState().setActiveTool("cursor");
         if (selectedRef.current) onSelectDrawing(null);
-        return;
-      }
-      if (e.key === "Enter" && !typing && isVariablePointTool(draftRef.current?.tool ?? null)) {
-        e.preventDefault();
-        finishDraftRef.current();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && !typing && isActive && toolRef.current === "cursor") {
@@ -1089,283 +1229,10 @@ export function PriceChart({
   }, [paneIndex]);
 
   // -------------------------------------------------------------------------
-  // Creation pointer handlers
-  // -------------------------------------------------------------------------
-  function commitDrawing(kind: DrawingKind, points: DrawingPoint[]) {
-    const store = useChart.getState();
-    const style = store.toolStyles[kind];
-    const color = style?.color ?? defaultDrawingColor(kind, pal);
-    const width = style?.width ?? defaultWidthFor(kind);
-    const lineStyle = style?.lineStyle ?? "solid";
-    const inlineDefault = TEXT_DEFAULT[kind];
-    const defaultText = kind === "icon" ? store.activeIcon : inlineDefault;
-    const id = store.addDrawing(slotKey, {
-      kind,
-      points,
-      color,
-      width,
-      lineStyle,
-      ...(defaultText !== undefined ? { text: defaultText } : {}),
-      ...(kind === "long" || kind === "short" ? { extra: { rr: 1 } } : {}),
-    });
-    setDraft(null);
-    setHoverPoint(null);
-    freehandRef.current = null;
-    if (inlineDefault !== undefined) {
-      const geom = getGeom();
-      const anchor = points[points.length - 1];
-      const px = geom && anchor ? xOfTime(geom, anchor.time) : null;
-      const py = geom && anchor ? yOfPrice(geom, anchor.price) : null;
-      setInlineEdit({ id, value: inlineDefault, x: px ?? 24, y: py ?? 24 });
-      requestAnimationFrame(() => {
-        document.querySelector<HTMLInputElement>('input[aria-label="Edit drawing text"]')?.focus();
-      });
-    }
-    if (!store.keepDrawing) store.setActiveTool("cursor");
-  }
-
-  function finishVariableDraft() {
-    const current = draftRef.current;
-    if (!current || !VARIABLE_POINT_TOOLS.has(current.tool)) return;
-    if (current.points.length >= 2) {
-      commitDrawing(current.tool, current.points);
-    } else {
-      setDraft(null);
-      setHoverPoint(null);
-    }
-  }
-  finishDraftRef.current = finishVariableDraft;
-
-  function onOverlayPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
-    if (!isActive) {
-      onActivate();
-      return;
-    }
-    const tool = toolRef.current;
-    if (tool === "cursor" || tool === "eraser" || e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const pt = pointFromClient(e.clientX, e.clientY);
-    if (!pt) return;
-    if (isFreehandTool(tool)) {
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        /* pointer capture is best-effort */
-      }
-      freehandRef.current = { lastX: e.clientX, lastY: e.clientY };
-      setDraft({ tool, points: [pt] });
-      setHoverPoint(pt);
-      return;
-    }
-    const current = draftRef.current;
-    if (isVariablePointTool(tool)) {
-      if (!current || current.tool !== tool) {
-        setDraft({ tool, points: [pt] });
-        setHoverPoint(pt);
-        return;
-      }
-      const last = current.points[current.points.length - 1]!;
-      // Ignore the duplicate click that precedes a double-click finish.
-      if (last.time === pt.time && Math.abs(last.price - pt.price) <= Math.max(1e-9, Math.abs(pt.price) * 1e-9)) return;
-      setDraft({ tool, points: [...current.points, pt] });
-      setHoverPoint(pt);
-      return;
-    }
-    const needed = drawingToolMeta(tool).points;
-    if (needed <= 1) {
-      commitDrawing(tool, [pt]);
-      return;
-    }
-    if (!current || current.tool !== tool) {
-      setDraft({ tool, points: [pt] });
-      setHoverPoint(pt);
-      return;
-    }
-    const next = [...current.points, pt];
-    if (next.length >= needed) commitDrawing(tool, next);
-    else {
-      setDraft({ tool, points: next });
-      setHoverPoint(pt);
-    }
-  }
-
-  function onOverlayPointerMove(e: ReactPointerEvent<SVGSVGElement>) {
-    const tool = toolRef.current;
-    if (tool === "cursor" || tool === "eraser" || !isActive) {
-      if (hoverPoint) setHoverPoint(null);
-      return;
-    }
-    const pt = pointFromClient(e.clientX, e.clientY);
-    if (!pt) return;
-    if (isFreehandTool(tool)) {
-      const fh = freehandRef.current;
-      if (fh && Math.hypot(e.clientX - fh.lastX, e.clientY - fh.lastY) >= 3) {
-        freehandRef.current = { lastX: e.clientX, lastY: e.clientY };
-        setDraft((prev) => (prev && prev.tool === tool && prev.points.length < 240 ? { ...prev, points: [...prev.points, pt] } : prev));
-      }
-      setHoverPoint(pt);
-      return;
-    }
-    setHoverPoint((prev) => (prev && prev.time === pt.time && Math.abs(prev.price - pt.price) < 1e-9 ? prev : pt));
-  }
-
-  function onOverlayPointerUp() {
-    const current = draftRef.current;
-    if (!current || !isFreehandTool(current.tool)) return;
-    freehandRef.current = null;
-    if (current.points.length >= 2) commitDrawing(current.tool, current.points);
-    else {
-      setDraft(null);
-      setHoverPoint(null);
-    }
-  }
-
-  function onOverlayPointerCancel() {
-    freehandRef.current = null;
-    if (isFreehandTool(draftRef.current?.tool ?? null)) {
-      setDraft(null);
-      setHoverPoint(null);
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // Shape selection / dragging / erasing
-  // -------------------------------------------------------------------------
-  function onShapePointerDown(e: ReactPointerEvent<SVGElement>, d: Drawing) {
-    if (toolRef.current === "eraser") {
-      e.stopPropagation();
-      if (d.locked) return;
-      useChart.getState().removeDrawing(slotKeyRef.current, d.id);
-      if (selectedRef.current === d.id) onSelectDrawing(null);
-      return;
-    }
-    if (toolRef.current !== "cursor") return;
-    e.stopPropagation();
-    onActivate();
-    onSelectDrawing(d.id);
-    if (e.button !== 0 || d.locked || !d.points || d.points.length === 0) return;
-    const pt = pointFromClient(e.clientX, e.clientY);
-    if (!pt) return;
-    useChart.getState().snapshotDrawings();
-    dragRef.current = { id: d.id, mode: "body", startPoint: pt, origin: d.points.map((p) => ({ ...p })) };
-    dragRef.current.origin = d.points.map((p) => ({ ...p }));
-    setDragTick((v) => v + 1);
-  }
-
-  function onHandlePointerDown(e: ReactPointerEvent<SVGElement>, d: Drawing, index: number | "target" | "stop" | "width") {
-    if (toolRef.current !== "cursor") return;
-    e.stopPropagation();
-    onSelectDrawing(d.id);
-    if (e.button !== 0 || d.locked) return;
-    const pt = pointFromClient(e.clientX, e.clientY);
-    if (!pt) return;
-    useChart.getState().snapshotDrawings();
-    dragRef.current = { id: d.id, mode: index, startPoint: pt, origin: d.points.map((p) => ({ ...p })) };
-    setDragTick((v) => v + 1);
-  }
-
-  useEffect(() => {
-    if (!dragRef.current) return;
-    const onMove = (e: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag) return;
-      const current = pointFromClient(e.clientX, e.clientY);
-      if (!current) return;
-      const d = drawingsRef.current.find((x) => x.id === drag.id);
-      if (!d || d.locked) return;
-      const list = candlesRef.current;
-      if (drag.mode === "body") {
-        const startIdx = nearestIndex(list, drag.startPoint.time);
-        const curIdx = nearestIndex(list, current.time);
-        const di = curIdx - startIdx;
-        const dp = current.price - drag.startPoint.price;
-        const points = d.points.map((p, i) => {
-          const orig = drag.origin[i] ?? p;
-          let time = orig.time;
-          let price = orig.price;
-          if (d.kind === "horizontal") {
-            price = orig.price + dp;
-          } else if (d.kind === "vertical") {
-            const idx = clampIndex(list, nearestIndex(list, orig.time) + di);
-            time = list[idx]!.time;
-          } else {
-            const idx = clampIndex(list, nearestIndex(list, orig.time) + di);
-            time = list[idx]!.time;
-            price = orig.price + dp;
-          }
-          return { time, price };
-        });
-        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
-      } else if (drag.mode === "target") {
-        const entry = d.points[0]?.price;
-        const stop = d.points[1]?.price;
-        if (entry !== undefined && stop !== undefined) {
-          const risk = Math.abs(entry - stop);
-          const dir = d.kind === "short" ? -1 : 1;
-          const reward = Math.abs((current.price - entry) * dir);
-          if (risk > 1e-12) {
-            const rr = Math.min(50, Math.max(0.1, reward / risk));
-            useChart.getState().updateDrawing(slotKeyRef.current, d.id, { extra: { ...d.extra, rr: Number(rr.toFixed(3)) } }, false);
-          }
-        }
-      } else if (drag.mode === "stop") {
-        // SLK's stop handle sits on the left edge: it moves the stop level only, not the box width.
-        const points = d.points.map((p, i) => (i === 1 ? { time: p.time, price: current.price } : p));
-        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
-      } else if (drag.mode === "width") {
-        const points = d.points.map((p, i) => (i === 1 ? { time: current.time, price: p.price } : p));
-        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
-      } else {
-        const idx = drag.mode;
-        const points = d.points.map((p, i) => (i === idx ? { time: current.time, price: current.price } : p));
-        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
-      }
-    };
-    const onUp = () => {
-      dragRef.current = null;
-      setDragTick((v) => v + 1);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dragTick]);
-
-  // Clicking blank overlay in cursor mode clears the selection
-  function onOverlayBlankPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
-    if (toolRef.current === "cursor" && e.target === e.currentTarget) onSelectDrawing(null);
-  }
-
-  // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
   const geom = getGeom();
   const drawingToolActive = activeTool !== "cursor";
-  const overlayCursor = !isActive ? "pointer" : drawingToolActive ? "crosshair" : "default";
-
-  const pxByDrawing = new Map<string, PxPoint[]>();
-  if (geom) {
-    for (const d of drawings) {
-      const px: PxPoint[] = [];
-      let ok = true;
-      for (const p of d.points) {
-        const x = xOfTime(geom, p.time);
-        const y = yOfPrice(geom, p.price);
-        if (x === null || y === null) {
-          ok = false;
-          break;
-        }
-        px.push({ x, y, price: p.price, time: p.time });
-      }
-      if (ok && px.length > 0) pxByDrawing.set(d.id, px);
-    }
-  }
 
   const selected = selectedDrawingId ? drawings.find((d) => d.id === selectedDrawingId) ?? null : null;
   const ctxDrawing = ctxMenu?.kind === "drawing" ? drawings.find((d) => d.id === ctxMenu.id) ?? null : null;
@@ -1393,84 +1260,39 @@ export function PriceChart({
     profile = computeVolumeProfile(slice, { rows: volumeProfile.rows, valueAreaPct: volumeProfile.valueAreaPct });
   }
 
-  // Draft preview
   const activeMeta = activeTool === "cursor" || activeTool === "eraser" ? null : drawingToolMeta(activeTool);
-  const previewTool: DrawingKind | null = draft?.tool ?? (activeTool !== "cursor" && activeTool !== "eraser" ? activeTool : null);
-  const previewPoints: DrawingPoint[] = draft
-    ? isFreehandTool(draft.tool)
-      ? draft.points
-      : hoverPoint
-        ? [...draft.points, hoverPoint]
-        : draft.points
-    : hoverPoint
-      ? [hoverPoint]
-      : [];
-  let previewNode: ReactNode = null;
-  if (geom && previewTool && previewPoints.length > 0) {
-    const style = toolStyles[previewTool];
-    const previewDrawing: Drawing = {
-      id: "preview",
-      kind: previewTool,
-      points: previewPoints,
-      color: style?.color ?? defaultDrawingColor(previewTool, pal),
-      width: style?.width ?? defaultWidthFor(previewTool),
-      lineStyle: style?.lineStyle ?? "solid",
-      text:
-        previewTool === "text"
-          ? "Text note"
-          : previewTool === "callout"
-            ? "Callout"
-            : previewTool === "note"
-              ? "Note"
-              : previewTool === "icon"
-                ? activeIconGlyph
-                : undefined,
-      extra: previewTool === "long" || previewTool === "short" ? { rr: 1 } : undefined,
-      createdAt: "",
-    };
-    const px: PxPoint[] = [];
-    let ok = true;
-    for (const p of previewPoints) {
-      const x = xOfTime(geom, p.time);
-      const y = yOfPrice(geom, p.price);
-      if (x === null || y === null) {
-        ok = false;
-        break;
-      }
-      px.push({ x, y, price: p.price, time: p.time });
-    }
-    if (ok && px.length > 0) {
-      previewNode = renderDrawingShape(previewDrawing, px, {
-        W: geom.W,
-        H: geom.H,
-        cursorMode: false,
-        selected: false,
-        palette: pal,
-        rr: 1,
-        barsBetween: (t0, t1) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
-        onShapePointerDown: () => {},
-        preview: true,
-        allCandles: candles,
-        currentPrice: candles[candles.length - 1]?.close ?? null,
-        toX: (t) => xOfTime(geom, t),
-        toY: (p) => yOfPrice(geom, p),
-      });
-    }
-  }
 
   return (
     <div
       className="chart-shell h-full w-full select-none"
       style={{ background: appearance.backgroundOverride ?? pal.bg, cursor: drawingToolActive && isActive ? "crosshair" : undefined }}
-      onPointerDownCapture={() => {
-        if (!isActive) onActivate();
+      onPointerDownCapture={(e) => {
+        if (!isActive) {
+          onActivate();
+          return;
+        }
+        if (toolRef.current !== "eraser") return;
+        if ((e.target as HTMLElement).closest("button, input, textarea, [role='dialog'], [role='menu']")) return;
+        const rect = containerRef.current?.getBoundingClientRect();
+        const id = rect ? findDrawingAtPane(e.clientX - rect.left, e.clientY - rect.top) : null;
+        if (!id) return;
+        const d = drawingsRef.current.find((x) => x.id === id);
+        if (!d || d.locked) return;
+        useChart.getState().removeDrawing(slotKeyRef.current, id);
+        if (selectedRef.current === id) onSelectDrawing(null);
       }}
       onContextMenu={(e) => {
         if ((e.target as HTMLElement).closest("input, textarea, [role='dialog']")) return;
         e.preventDefault();
         e.stopPropagation();
-        const g = getGeom();
         const rect = containerRef.current?.getBoundingClientRect();
+        const hitId = rect ? findDrawingAtPane(e.clientX - rect.left, e.clientY - rect.top) : null;
+        if (hitId) {
+          onSelectDrawing(hitId);
+          setCtxMenu({ kind: "drawing", x: e.clientX, y: e.clientY, id: hitId });
+          return;
+        }
+        const g = getGeom();
         let price: number | null = null;
         if (g && rect) {
           const p = g.built.mainSeries.coordinateToPrice(e.clientY - rect.top);
@@ -1623,37 +1445,9 @@ export function PriceChart({
           viewBox={`0 0 ${geom.W} ${geom.H}`}
           width={geom.W}
           height={geom.H}
-          className="absolute left-0 top-0 z-20"
-          style={{
-            pointerEvents: drawingToolActive ? (isActive ? "auto" : "none") : "none",
-            cursor: overlayCursor,
-            overflow: "visible",
-          }}
-          onPointerDown={(e) => {
-            onOverlayBlankPointerDown(e);
-            if (drawingToolActive) onOverlayPointerDown(e);
-          }}
-          onPointerMove={onOverlayPointerMove}
-          onPointerUp={onOverlayPointerUp}
-          onPointerCancel={onOverlayPointerCancel}
-          onPointerLeave={() => {
-            if (!isFreehandTool(toolRef.current)) setHoverPoint(null);
-          }}
-          onDoubleClick={(e) => {
-            if (isVariablePointTool(draftRef.current?.tool ?? null)) {
-              e.preventDefault();
-              e.stopPropagation();
-              finishDraftRef.current();
-            }
-          }}
-          onContextMenu={(e) => {
-            if (draft) {
-              e.preventDefault();
-              freehandRef.current = null;
-              setDraft(null);
-              setHoverPoint(null);
-            }
-          }}
+          className="pointer-events-none absolute left-0 top-0 z-20"
+          style={{ overflow: "visible" }}
+          aria-hidden="true"
         >
           <defs>
             <clipPath id={clipId}>
@@ -1699,111 +1493,6 @@ export function PriceChart({
               />
             ) : null}
 
-            {drawings.map((d) => {
-              if (d.hidden) return null;
-              const px = pxByDrawing.get(d.id);
-              if (!px) return null;
-              const isSel = d.id === selectedDrawingId;
-              const node = renderDrawingShape(d, px, {
-                W: geom.W,
-                H: geom.H,
-                cursorMode: (toolRef.current === "cursor" || toolRef.current === "eraser") && isActive,
-                selected: isSel,
-                palette: pal,
-                rr: d.extra?.rr ?? 1,
-                barsBetween: (t0, t1) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
-                onShapePointerDown,
-                allCandles: candles,
-                currentPrice: candles[candles.length - 1]?.close ?? null,
-                toX: (t) => xOfTime(geom, t),
-                toY: (p) => yOfPrice(geom, p),
-              });
-              if (!node) return null;
-              return (
-                <g
-                  key={d.id}
-                  opacity={isSel ? 1 : 0.96}
-                  onContextMenu={(e) => {
-                    if (!isActive || toolRef.current !== "cursor" || draftRef.current) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onSelectDrawing(d.id);
-                    setCtxMenu({ kind: "drawing", x: e.clientX, y: e.clientY, id: d.id });
-                  }}
-                >
-                  {isSel && d.kind !== "long" && d.kind !== "short" ? <circle cx={px[0]!.x} cy={px[0]!.y} r={9} fill="none" stroke={withAlpha(d.color, 0.35)} strokeWidth={1} style={{ pointerEvents: "none" }} /> : null}
-                  {node}
-                </g>
-              );
-            })}
-
-            {/* Selection handles */}
-            {selected && isActive && activeTool === "cursor" && !selected.hidden
-              ? (() => {
-                  const px = pxByDrawing.get(selected.id);
-                  if (!px || selected.kind === "brush" || selected.kind === "highlighter" || px.length > 8) return null;
-                  if (selected.kind === "long" || selected.kind === "short") {
-                    if (px.length < 2 || !geom) return null;
-                    // SLK Long / Short handles: target square and entry/stop circles on the left edge,
-                    // plus a square on the right edge that resizes the position box.
-                    const p0 = px[0]!;
-                    const p1 = px[1]!;
-                    const isLong = selected.kind === "long";
-                    const rr = Math.max(0.1, selected.extra?.rr ?? 1);
-                    const targetPrice = targetPriceFor(isLong, p0.price, p1.price, rr);
-                    const yT = yOfPrice(geom, targetPrice);
-                    const handleStroke = "#2962ff";
-                    const style = { pointerEvents: selected.locked ? ("none" as const) : ("all" as const), cursor: selected.locked ? "default" : "grab" };
-                    return (
-                      <g>
-                        {yT !== null ? (
-                          <rect
-                            x={p0.x - 4.5}
-                            y={yT - 4.5}
-                            width={9}
-                            height={9}
-                            rx={1.5}
-                            fill={pal.bg}
-                            stroke={handleStroke}
-                            strokeWidth={2}
-                            style={style}
-                            onPointerDown={(e) => onHandlePointerDown(e, selected, "target")}
-                          />
-                        ) : null}
-                        <circle cx={p0.x} cy={p0.y} r={4.5} fill={pal.bg} stroke={handleStroke} strokeWidth={2} style={style} onPointerDown={(e) => onHandlePointerDown(e, selected, 0)} />
-                        <circle cx={p0.x} cy={p1.y} r={4.5} fill={pal.bg} stroke={handleStroke} strokeWidth={2} style={style} onPointerDown={(e) => onHandlePointerDown(e, selected, "stop")} />
-                        <rect
-                          x={p1.x - 4.5}
-                          y={p0.y - 4.5}
-                          width={9}
-                          height={9}
-                          rx={1.5}
-                          fill={pal.bg}
-                          stroke={handleStroke}
-                          strokeWidth={2}
-                          style={style}
-                          onPointerDown={(e) => onHandlePointerDown(e, selected, "width")}
-                        />
-                      </g>
-                    );
-                  }
-                  return px.map((p, i) => (
-                    <circle
-                      key={i}
-                      cx={p.x}
-                      cy={p.y}
-                      r={5}
-                      fill={pal.bg}
-                      stroke={selected.color}
-                      strokeWidth={2}
-                      style={{ pointerEvents: selected.locked ? "none" : "all", cursor: selected.locked ? "default" : "grab" }}
-                      onPointerDown={(e) => onHandlePointerDown(e, selected, i)}
-                    />
-                  ));
-                })()
-              : null}
-
-            {previewNode}
           </g>
         </svg>
       ) : null}
@@ -1821,10 +1510,8 @@ export function PriceChart({
             useChart.getState().updateDrawing(slotKey, inlineEdit.id, { text: value }, false);
           }}
           onFocus={(e) => e.currentTarget.select()}
-          onBlur={() => {
-            const drawing = drawingsRef.current.find((x) => x.id === inlineEdit.id);
-            const fallback = fallbackTextFor(drawing?.kind ?? "text");
-            useChart.getState().updateDrawing(slotKey, inlineEdit.id, { text: inlineEdit.value.trim() || fallback }, false);
+          onBlur={(e) => {
+            useChart.getState().updateDrawing(slotKey, inlineEdit.id, { text: e.currentTarget.value.trim() }, true);
             setInlineEdit(null);
           }}
           onKeyDown={(e) => {
@@ -2111,28 +1798,12 @@ export function PriceChart({
         </div>
       ) : null}
 
-      {/* Cursor readout when drawing */}
-      {activeTool !== "cursor" && activeTool !== "eraser" && isActive && (hoverPoint || draft) ? (
+      {/* Tool instruction readout */}
+      {activeMeta && isActive ? (
         <div className="pointer-events-none absolute bottom-2 left-3 z-10 flex max-w-[calc(100%-16px)] items-center gap-2 rounded-md border border-line bg-surface/90 px-2 py-1 text-[10px] text-muted backdrop-blur">
-          <span className="font-semibold text-accent">
-            {isFreehandTool(activeTool)
-              ? draft
-                ? "Release to finish · Esc cancels"
-                : "Drag on the chart to draw · Esc cancels"
-              : isVariablePointTool(activeTool)
-                ? draft
-                  ? `${draft.points.length} point${draft.points.length === 1 ? "" : "s"} · click to add · double-click or Enter to finish · Esc cancels`
-                  : `Click to place the first point of the ${activeMeta?.label.toLowerCase() ?? "drawing"} · Esc cancels`
-                : draft && (activeMeta?.points ?? 1) > 1
-                  ? `Point ${Math.min(draft.points.length + 1, activeMeta?.points ?? 1)} of ${activeMeta?.points ?? 1} · click to place${draft.points.length >= (activeMeta?.points ?? 1) - 1 ? " the last point" : " the next point"} · Esc cancels`
-                  : `Click to place ${activeMeta?.label.toLowerCase() ?? "drawing"}`}
-          </span>
-          {hoverPoint ? (
-            <>
-              <span className="tabular">{fmtPrice(hoverPoint.price)}</span>
-              <span>{timeAxisLabel(hoverPoint.time, intraday, appearance)}</span>
-            </>
-          ) : null}
+          <span className="font-semibold text-accent">{activeMeta.label}</span>
+          <span className="hidden sm:inline">{activeMeta.hint}</span>
+          <span className="whitespace-nowrap">Esc cancels</span>
           {magnet ? <span className="text-warn">Magnet</span> : null}
         </div>
       ) : null}
