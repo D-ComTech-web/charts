@@ -231,6 +231,16 @@ export type DrawingTool = "cursor" | "eraser" | DrawingKind;
 
 export type MagnetStrength = "weak" | "strong";
 
+/** Floating favourites bar beside the drawing rail (SLK Radar behaviour). */
+export type FavouritesBarOrientation = "horizontal" | "vertical";
+export type FavouritesBarSize = "regular" | "compact";
+
+/** Bar anchor as percentages of the chart area, so it keeps its place when the window resizes. */
+export interface FavouritesBarPosition {
+  x: number;
+  y: number;
+}
+
 export interface DrawingPoint {
   /** Unix epoch seconds on the chart's time scale. */
   time: number;
@@ -471,6 +481,9 @@ export const DEFAULT_INDICATORS: ChartIndicator[] = [];
 
 const MAX_HISTORY = 40;
 const MAX_RECENT_GLYPHS = 18;
+const MAX_FAVOURITE_TOOLS = 24;
+/** Just right of the 48px rail, below the pane legend. */
+export const DEFAULT_FAVOURITES_BAR_POSITION: FavouritesBarPosition = { x: 1, y: 11 };
 
 export interface ChartState {
   layout: LayoutCount;
@@ -490,6 +503,10 @@ export interface ChartState {
   magnetStrength: MagnetStrength;
   keepDrawing: boolean;
   favouriteTools: DrawingKind[];
+  favouritesBarVisible: boolean;
+  favouritesBarOrientation: FavouritesBarOrientation;
+  favouritesBarSize: FavouritesBarSize;
+  favouritesBarPosition: FavouritesBarPosition;
   activeIcon: string;
   /** Recently picked emoji/icon glyphs, most recent first (SLK picker's "Recently used"). */
   recentGlyphs: string[];
@@ -541,6 +558,10 @@ export interface ChartState {
   setMagnetStrength: (strength: MagnetStrength) => void;
   setKeepDrawing: (on: boolean) => void;
   toggleFavouriteTool: (kind: DrawingKind) => void;
+  setFavouritesBarVisible: (visible: boolean) => void;
+  setFavouritesBarOrientation: (orientation: FavouritesBarOrientation) => void;
+  setFavouritesBarSize: (size: FavouritesBarSize) => void;
+  setFavouritesBarPosition: (position: FavouritesBarPosition) => void;
   setActiveIcon: (glyph: string) => void;
   pushRecentGlyph: (glyph: string) => void;
   setToolStyle: (kind: DrawingKind, patch: Partial<ToolStyle>) => void;
@@ -648,6 +669,10 @@ export const useChart = create<ChartState>()(
       magnetStrength: "weak",
       keepDrawing: false,
       favouriteTools: [],
+      favouritesBarVisible: true,
+      favouritesBarOrientation: "horizontal",
+      favouritesBarSize: "regular",
+      favouritesBarPosition: { ...DEFAULT_FAVOURITES_BAR_POSITION },
       activeIcon: SLK_DEFAULT_ICON_GLYPH,
       recentGlyphs: [],
       drawings: {},
@@ -824,10 +849,25 @@ export const useChart = create<ChartState>()(
       setMagnetStrength: (strength) => set({ magnetStrength: strength }),
       setKeepDrawing: (on) => set({ keepDrawing: on }),
       toggleFavouriteTool: (kind) =>
+        set((state) => {
+          if (state.favouriteTools.includes(kind)) {
+            return { favouriteTools: state.favouriteTools.filter((k) => k !== kind) };
+          }
+          // Starring appends to the bar and reveals it again, even when the bar was hidden.
+          return {
+            favouriteTools: [...state.favouriteTools, kind].slice(-MAX_FAVOURITE_TOOLS),
+            favouritesBarVisible: true,
+          };
+        }),
+      setFavouritesBarVisible: (visible) => set({ favouritesBarVisible: visible }),
+      setFavouritesBarOrientation: (orientation) => set({ favouritesBarOrientation: orientation }),
+      setFavouritesBarSize: (size) => set({ favouritesBarSize: size }),
+      setFavouritesBarPosition: (position) =>
         set({
-          favouriteTools: get().favouriteTools.includes(kind)
-            ? get().favouriteTools.filter((k) => k !== kind)
-            : [...get().favouriteTools, kind].slice(-24),
+          favouritesBarPosition: {
+            x: Math.min(100, Math.max(0, Math.round(position.x * 100) / 100)),
+            y: Math.min(100, Math.max(0, Math.round(position.y * 100) / 100)),
+          },
         }),
       setActiveIcon: (glyph) => set({ activeIcon: glyph.trim().slice(0, 48) || SLK_DEFAULT_ICON_GLYPH }),
       pushRecentGlyph: (glyph) => {
@@ -1100,6 +1140,10 @@ export const useChart = create<ChartState>()(
         magnetStrength: s.magnetStrength,
         keepDrawing: s.keepDrawing,
         favouriteTools: s.favouriteTools,
+        favouritesBarVisible: s.favouritesBarVisible,
+        favouritesBarOrientation: s.favouritesBarOrientation,
+        favouritesBarSize: s.favouritesBarSize,
+        favouritesBarPosition: s.favouritesBarPosition,
         activeIcon: s.activeIcon,
         recentGlyphs: s.recentGlyphs,
         drawings: s.drawings,
