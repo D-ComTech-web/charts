@@ -281,3 +281,147 @@ input[type="range"].slk-range::-moz-range-thumb {
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
 }
+
+/* ---------------------------------------------------------------------------
+   Chart tabs — SLK Radar tab bar. The active tab attaches to the toolbar below
+   (concave shoulders, inverted bottom radius); inactive tabs sit on the bar
+   and their close button only appears on hover, focus or when active.
+--------------------------------------------------------------------------- */
+.chart-tabbar {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  height: 36px;
+  background: var(--chart-bar);
+  /* inset line so an active tab can paint over it and merge with the toolbar */
+  box-shadow: inset 0 -1px var(--c-line);
+}
+.chart-tabbar-strip {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chart-tabbar-strip::-webkit-scrollbar {
+  display: none;
+}
+.chart-tab {
+  --tab-curve: 8px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 220px;
+  color: var(--c-muted);
+  border-radius: 8px 8px 0 0;
+  transition: color 0.12s ease-out;
+}
+.chart-tab:hover {
+  color: var(--c-ink);
+}
+.chart-tab[data-active="true"] {
+  z-index: 1;
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+.chart-tab[data-active="true"]::before,
+.chart-tab[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: var(--tab-curve);
+  height: var(--tab-curve);
+  pointer-events: none;
+}
+.chart-tab[data-active="true"]::before {
+  left: calc(-1 * var(--tab-curve));
+  background: radial-gradient(circle at 0 0, transparent calc(var(--tab-curve) - 0.5px), var(--c-surface) var(--tab-curve));
+}
+.chart-tab[data-active="true"]::after {
+  right: calc(-1 * var(--tab-curve));
+  background: radial-gradient(circle at 100% 0, transparent calc(var(--tab-curve) - 0.5px), var(--c-surface) var(--tab-curve));
+}
+.chart-tab-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+  padding: 0 6px 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+}
+.chart-tab:not(:has(.chart-tab-close)) .chart-tab-pick {
+  padding-right: 12px;
+}
+.chart-tab-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chart-tab-tf {
+  flex: 0 0 auto;
+  font-weight: 500;
+  color: var(--c-muted);
+}
+.chart-tab-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  border-radius: 5px;
+  color: var(--c-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease-out, background-color 0.12s ease-out, color 0.12s ease-out;
+}
+.chart-tab[data-active="true"] .chart-tab-close,
+.chart-tab:hover .chart-tab-close,
+.chart-tab:focus-within .chart-tab-close {
+  opacity: 1;
+}
+.chart-tab-close:hover {
+  background: var(--chart-active);
+  color: var(--c-ink);
+}
+.chart-tab-rename {
+  width: 140px;
+  height: 24px;
+  margin: 0 6px 0 8px;
+  padding: 0 6px;
+  border: 1px solid var(--c-accent);
+  border-radius: 5px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+}
+.chart-tab-add {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--c-muted);
+  cursor: pointer;
+  transition: transform 0.12s ease-out, background-color 0.12s ease-out, color 0.12s ease-out;
+}
+.chart-tab-add:hover {
+  background: var(--chart-active);
+  color: var(--c-ink);
+}
+.chart-tab-add:active {
+  transform: scale(0.94);
+}

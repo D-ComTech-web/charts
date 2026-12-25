@@ -12,8 +12,12 @@ Charts page rather than merely sharing its tokens.
 
 ### 1.1 Workspace chrome (`src/components/chart/ChartPageClient.tsx`)
 
-- **Tab bar** is now the reference's flush 36 px strip with plain-text tabs (`BTCUSDT 1H`, active tab white 30 px chip, symbol
-  semibold / timeframe muted) and a 28 px `+` button. The brand icon was removed from the tab bar to match SLK's workspace.
+- **Tab bar** is the reference's flush 36 px strip (`chart-tabbar`): independent chart tabs (`ChartTabs.tsx`) labelled
+  `SYMBOL TF` (symbol semibold, timeframe muted), a close × on the active/hovered tab, inline double-click rename, a
+  right-click tab menu (new / duplicate / next / previous / rename / close / close others) and a 28 px `+` that opens a
+  clone of the current chart as a new tab (Alt+Shift+T, Alt+W, Alt+[ / Alt+]). The active tab is painted in the toolbar's
+  surface colour with concave shoulders so it merges into the toolbar below; the strip scrolls horizontally when tabs
+  overflow and is hidden on phones, matching SLK.
 - **Toolbar** is a fixed 46 px single row:
   - removed the duplicate toolbar price ticker (price data lives in the chart legend as on SLK);
   - removed the standalone layout popover; the 1–4 chart grid selector now lives in the Save layout dialog;

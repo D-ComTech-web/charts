@@ -156,6 +156,18 @@ export interface SavedLayout {
   config: ChartConfig;
 }
 
+/**
+ * One chart tab (SLK Radar model): every tab keeps its own workspace snapshot —
+ * split layout, slots, indicators, appearance and SMC toggles — and only the active
+ * tab is loaded into the live store fields.
+ */
+export interface ChartTab {
+  id: string;
+  /** Custom label set by the inline rename; falls back to the active slot's instrument. */
+  name?: string;
+  config: ChartConfig;
+}
+
 export type DrawingKind =
   // Trend tools
   | "trend"
@@ -481,6 +493,9 @@ export interface ChartState {
   layout: LayoutCount;
   slots: ChartSlot[];
   activeSlot: number;
+  /** Open chart tabs; the active tab's workspace lives in the fields above. */
+  tabs: ChartTab[];
+  activeTabId: string;
   indicators: ChartIndicator[];
   indicatorPresets: IndicatorPreset[];
   volumeProfile: VolumeProfileSettings;
@@ -508,6 +523,14 @@ export interface ChartState {
   past: DrawingMap[];
   future: DrawingMap[];
   savedLayouts: SavedLayout[];
+
+  addTab: () => string;
+  duplicateTab: (id: string) => void;
+  setActiveTab: (id: string) => void;
+  cycleTab: (step: 1 | -1) => void;
+  closeTab: (id: string) => void;
+  closeOtherTabs: (id: string) => void;
+  renameTab: (id: string, name: string) => void;
 
   setLayout: (layout: LayoutCount) => void;
   setActiveSlot: (index: number) => void;
@@ -565,7 +588,7 @@ export interface ChartState {
   replaceCloud: (layouts: SavedLayout[], drawings: DrawingMap) => void;
 }
 
-function snapshotConfig(state: Pick<ChartState, "layout" | "slots" | "activeSlot" | "indicators" | "appearance" | "smc">): ChartConfig {
+export function snapshotConfig(state: Pick<ChartState, "layout" | "slots" | "activeSlot" | "indicators" | "appearance" | "smc">): ChartConfig {
   return {
     layout: state.layout,
     slots: state.slots.map((s) => ({ ...s })),
@@ -580,12 +603,57 @@ function clampActive(layout: LayoutCount, activeSlot: number): number {
   return Math.min(activeSlot, layout - 1);
 }
 
+function cloneConfig(config: ChartConfig): ChartConfig {
+  return {
+    layout: config.layout,
+    slots: config.slots.map((s) => ({ ...s })),
+    activeSlot: config.activeSlot,
+    indicators: config.indicators.map((i) => ({ ...i, params: { ...i.params } })),
+    appearance: { ...config.appearance },
+    smc: { ...config.smc },
+  };
+}
+
+/** Store fields restored when a tab becomes active. */
+type TabWorkspace = Pick<ChartState, "layout" | "slots" | "activeSlot" | "indicators" | "appearance" | "smc">;
+
+function workspaceFromConfig(config: ChartConfig): TabWorkspace {
+  const next = cloneConfig(config);
+  return {
+    layout: next.layout,
+    slots: next.slots,
+    activeSlot: clampActive(next.layout, next.activeSlot),
+    indicators: next.indicators,
+    appearance: { ...DEFAULT_APPEARANCE, ...next.appearance },
+    smc: { ...DEFAULT_SMC, ...next.smc },
+  };
+}
+
+/** Replace the active tab's snapshot with the live workspace fields. */
+function withLiveActive(tabs: ChartTab[], live: ChartConfig, activeTabId: string): ChartTab[] {
+  return tabs.map((t) => (t.id === activeTabId ? { ...t, config: cloneConfig(live) } : t));
+}
+
+const INITIAL_TAB: ChartTab = {
+  id: "main",
+  config: snapshotConfig({
+    layout: 1,
+    slots: DEFAULT_SLOTS,
+    activeSlot: 0,
+    indicators: DEFAULT_INDICATORS,
+    appearance: DEFAULT_APPEARANCE,
+    smc: DEFAULT_SMC,
+  }),
+};
+
 export const useChart = create<ChartState>()(
   persist(
     (set, get) => ({
       layout: 1,
       slots: DEFAULT_SLOTS.map((s) => ({ ...s })),
       activeSlot: 0,
+      tabs: [{ ...INITIAL_TAB, config: cloneConfig(INITIAL_TAB.config) }],
+      activeTabId: INITIAL_TAB.id,
       indicators: [],
       indicatorPresets: [],
       volumeProfile: { ...DEFAULT_VOLUME_PROFILE },
@@ -608,6 +676,88 @@ export const useChart = create<ChartState>()(
       past: [],
       future: [],
       savedLayouts: [],
+
+      addTab: () => {
+        const state = get();
+        const live = snapshotConfig(state);
+        const id = uid("tab");
+        const tabs = withLiveActive(state.tabs, live, state.activeTabId);
+        const index = tabs.findIndex((t) => t.id === state.activeTabId);
+        // SLK opens the new tab right after the active one and clones its chart.
+        tabs.splice(index + 1, 0, { id, config: cloneConfig(live) });
+        set({ tabs, activeTabId: id });
+        return id;
+      },
+      duplicateTab: (id) => {
+        const state = get();
+        const index = state.tabs.findIndex((t) => t.id === id);
+        const found = state.tabs[index];
+        if (index === -1 || !found) return;
+        const live = snapshotConfig(state);
+        const isActive = id === state.activeTabId;
+        const source = isActive ? live : cloneConfig(found.config);
+        const tabs = withLiveActive(state.tabs, live, state.activeTabId);
+        const newId = uid("tab");
+        tabs.splice(index + 1, 0, { id: newId, config: cloneConfig(source) });
+        if (isActive) set({ tabs, activeTabId: newId });
+        else set({ ...workspaceFromConfig(source), tabs, activeTabId: newId });
+      },
+      setActiveTab: (id) => {
+        const state = get();
+        if (id === state.activeTabId) return;
+        const target = state.tabs.find((t) => t.id === id);
+        if (!target) return;
+        const live = snapshotConfig(state);
+        const tabs = withLiveActive(state.tabs, live, state.activeTabId);
+        set({ ...workspaceFromConfig(target.config), tabs, activeTabId: id });
+      },
+      cycleTab: (step) => {
+        const state = get();
+        if (state.tabs.length < 2) return;
+        const index = state.tabs.findIndex((t) => t.id === state.activeTabId);
+        const next = state.tabs[(index + step + state.tabs.length) % state.tabs.length];
+        if (next) get().setActiveTab(next.id);
+      },
+      closeTab: (id) => {
+        const state = get();
+        if (state.tabs.length <= 1) return;
+        const index = state.tabs.findIndex((t) => t.id === id);
+        if (index === -1) return;
+        const live = snapshotConfig(state);
+        if (id !== state.activeTabId) {
+          set({ tabs: withLiveActive(state.tabs.filter((t) => t.id !== id), live, state.activeTabId) });
+          return;
+        }
+        const remaining = state.tabs.filter((t) => t.id !== id);
+        // SLK parks the selection on the tab that slides into the closed slot (else the previous one).
+        const next = remaining[Math.min(index, remaining.length - 1)];
+        if (!next) return;
+        set({ ...workspaceFromConfig(next.config), tabs: remaining, activeTabId: next.id });
+      },
+      closeOtherTabs: (id) => {
+        const state = get();
+        if (state.tabs.length <= 1) return;
+        const target = state.tabs.find((t) => t.id === id);
+        if (!target) return;
+        if (id === state.activeTabId) {
+          const live = snapshotConfig(state);
+          set({ tabs: [{ ...target, config: cloneConfig(live) }] });
+          return;
+        }
+        set({ ...workspaceFromConfig(target.config), tabs: [{ ...target, config: cloneConfig(target.config) }], activeTabId: id });
+      },
+      renameTab: (id, name) => {
+        const clean = name.trim().slice(0, 40);
+        set({
+          tabs: get().tabs.map((t) => {
+            if (t.id !== id) return t;
+            const next = { ...t };
+            if (clean) next.name = clean;
+            else delete next.name;
+            return next;
+          }),
+        });
+      },
 
       setLayout: (layout) => set({ layout, activeSlot: clampActive(layout, get().activeSlot) }),
       setActiveSlot: (index) => {
@@ -912,7 +1062,7 @@ export const useChart = create<ChartState>()(
     }),
     {
       name: "vantick.chart.v1",
-      version: 5,
+      version: 6,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<ChartState>;
         let appearance = { ...DEFAULT_APPEARANCE, ...(state.appearance ?? {}) } as Appearance;
@@ -924,25 +1074,41 @@ export const useChart = create<ChartState>()(
           // v5: SLK Radar candle palette and gridless canvas; promote only untouched legacy defaults.
           appearance = upgradeToSlkCandles(appearance);
         }
-        if (version < 2) {
-          // v2: charts start clean (SLK reference) — drop the legacy default
-          // indicators, volume histogram and structure overlays from saved state.
-          return {
-            ...state,
-            indicators: [],
-            appearance: { ...appearance, showVolume: false },
-            smc: { ...DEFAULT_SMC },
-          } as ChartState;
+        // v2: charts start clean (SLK reference) — drop the legacy default
+        // indicators, volume histogram and structure overlays from saved state.
+        const base: Partial<ChartState> =
+          version < 2
+            ? { ...state, indicators: [], appearance: { ...appearance, showVolume: false }, smc: { ...DEFAULT_SMC } }
+            : { ...state, appearance };
+        // v6: the tab strip became a set of independent chart tabs (SLK Radar model);
+        // seed the first tab from whatever workspace the previous version persisted.
+        const storedTabs = Array.isArray(base.tabs)
+          ? base.tabs.filter((t) => t && typeof t.id === "string" && t.config && Array.isArray(t.config.slots))
+          : [];
+        const [firstStored] = storedTabs;
+        if (firstStored) {
+          const tabs = storedTabs.map((t) => ({ ...t, config: cloneConfig(t.config) }));
+          const activeTabId = tabs.some((t) => t.id === base.activeTabId) ? (base.activeTabId as string) : firstStored.id;
+          return { ...base, tabs, activeTabId } as ChartState;
         }
-        if (version < 5) {
-          return { ...state, appearance } as ChartState;
-        }
-        return state as ChartState;
+        const layout: LayoutCount = base.layout === 2 || base.layout === 3 || base.layout === 4 ? base.layout : 1;
+        const slots = Array.isArray(base.slots) && base.slots.length > 0 ? base.slots.map((s) => ({ ...s })) : DEFAULT_SLOTS.map((s) => ({ ...s }));
+        const config = snapshotConfig({
+          layout,
+          slots,
+          activeSlot: clampActive(layout, Math.max(0, Number(base.activeSlot) || 0)),
+          indicators: Array.isArray(base.indicators) ? base.indicators : [],
+          appearance: (base.appearance ?? appearance) as Appearance,
+          smc: (base.smc ?? DEFAULT_SMC) as SmcSettings,
+        });
+        return { ...base, tabs: [{ id: "main", config }], activeTabId: "main" } as ChartState;
       },
       partialize: (s) => ({
         layout: s.layout,
         slots: s.slots,
         activeSlot: s.activeSlot,
+        tabs: s.tabs,
+        activeTabId: s.activeTabId,
         indicators: s.indicators,
         indicatorPresets: s.indicatorPresets,
         volumeProfile: s.volumeProfile,
