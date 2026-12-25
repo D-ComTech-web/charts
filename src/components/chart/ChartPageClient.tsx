@@ -20,6 +20,7 @@ import {
   History,
   Layers,
   Lock,
+  LogOut,
   Magnet,
   Maximize2,
   Minimize2,
@@ -30,6 +31,7 @@ import {
   Radar,
   RotateCcw,
   Save,
+  Settings,
   Settings2,
   SkipBack,
   SkipForward,
@@ -38,9 +40,11 @@ import {
   Sun,
   Trash2,
   TrendingUp,
+  UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import { ChartPane } from "@/components/chart/ChartPane";
 import { AppearanceModal } from "@/components/chart/ChartSettingsModal";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
@@ -123,7 +127,7 @@ const FEED_ALIASES: Record<string, ProviderId> = {
   sample: "demo",
 };
 
-type ToolbarMenu = "timeframes" | "chartType" | null;
+type ToolbarMenu = "timeframes" | "chartType" | "user" | null;
 type MobileMenu = "tf" | "tools" | "more" | null;
 type ModalId = "symbols" | "indicators" | "smc" | "appearance" | "layouts" | null;
 
@@ -182,6 +186,15 @@ function findDeepLinkInstrument(provider: ProviderId | null, symbol: string) {
   return match(searchInstruments("all", symbol, 200));
 }
 
+function initialsOf(name: string): string {
+  return name
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
 function LayoutGlyph({ n }: { n: LayoutCount }) {
   const cols = n === 1 ? 1 : n === 2 ? 2 : n === 3 ? 3 : 2;
   return (
@@ -194,10 +207,10 @@ function LayoutGlyph({ n }: { n: LayoutCount }) {
 }
 
 const ICON_BTN =
-  "focus-ring inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted";
+  "focus-ring inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted";
 const TEXT_BTN =
-  "focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2 text-[13px] font-normal text-muted transition-colors hover:bg-surface-2 hover:text-ink";
-const POP_MENU = "absolute z-50 rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up";
+  "focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-normal text-muted transition-colors hover:bg-surface-2 hover:text-ink";
+const POP_MENU = "absolute z-50 rounded-[18px] border border-line bg-surface p-2 shadow-[var(--c-shadow)] animate-fade-up";
 
 function TimeframeMenu({
   active,
@@ -226,7 +239,7 @@ function TimeframeMenu({
                   aria-checked={active === tf.id}
                   onClick={() => onSelect(tf.id)}
                   className={cls(
-                    "focus-ring h-8 cursor-pointer rounded-md text-[12px] font-semibold transition-colors",
+                    "focus-ring h-8 cursor-pointer rounded-full text-[12px] font-semibold transition-colors",
                     active === tf.id ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
@@ -251,6 +264,7 @@ export function ChartPageClient() {
   const appliedQueryRef = useRef("");
   const pendingQueryRef = useRef<string | null>(null);
   const [chartHydrated, setChartHydrated] = useState(false);
+  const { configured, user, displayName, signOut } = useAuth();
 
   // Wait for the persisted chart store before reading the active tab or touching the URL.
   useEffect(() => {
@@ -315,6 +329,7 @@ export function ChartPageClient() {
 
   const tfMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "timeframes", () => setToolbarMenu(null));
   const typeMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "chartType", () => setToolbarMenu(null));
+  const userMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "user", () => setToolbarMenu(null));
 
   useEffect(() => {
     const category = categoryOfTool(activeTool);
@@ -619,12 +634,20 @@ export function ChartPageClient() {
     toast("Chart snapshot saved", { kind: "success", message: "PNG downloaded with indicators, structure overlays and drawings." });
   }
 
+  async function handleSignOut() {
+    setToolbarMenu(null);
+    await signOut();
+    toast("Signed out", { kind: "info", message: "Your local workspace data remains on this device." });
+    router.push("/");
+  }
+
   const nActive = allActive.length;
   const rIdx = clamp(replayIdx, 1, Math.max(1, nActive));
   const rBar = replayOn ? allActive[rIdx - 1] : undefined;
 
   const activeToolIcon = TOOL_ICONS[activeTool];
   const ActiveToolIcon = activeToolIcon ?? MousePointer2;
+  const initials = initialsOf(displayName || user?.email || "V");
 
   function togglePanelTab(tab: PanelTab) {
     if (panelOpen && panelTab === tab) {
@@ -636,13 +659,45 @@ export function ChartPageClient() {
   }
 
   return (
-    <div ref={workspaceRef} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-ink">
+    <div ref={workspaceRef} className="flex h-[100dvh] w-full flex-col overflow-hidden bg-surface text-ink">
       {/* ------------------------------------------------------------------ */}
-      {/* Top tab bar (36px)                                                  */}
+      {/* Top tab bar — SLK Radar strip, restyled as Upcomers pills           */}
       {/* ------------------------------------------------------------------ */}
       <div className="chart-tabbar">
         {/* Chart tabs — desktop / tablet (phones hide the strip like SLK) */}
         <ChartTabs />
+
+        {/* Spacer where the tabs are hidden on phones */}
+        <div className="min-w-0 flex-1 md:hidden" />
+
+        {/* Auth pills — phones and tablets; the toolbar carries them from lg */}
+        <div className="flex shrink-0 items-center gap-1.5 pr-0.5 lg:hidden">
+          {user ? (
+            <Link
+              href="/profile"
+              aria-label="Account"
+              title={displayName || user.email || "Account"}
+              className="focus-ring flex h-8 w-8 items-center justify-center rounded-full bg-accent/15 text-[11px] font-semibold text-accent ring-1 ring-accent/30"
+            >
+              {initials || "V"}
+            </Link>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className="focus-ring inline-flex h-8 items-center rounded-full px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+              >
+                Log in
+              </Link>
+              <Link
+                href="/signup"
+                className="focus-ring inline-flex h-8 items-center gap-1 rounded-full bg-brand px-3 text-[12.5px] font-medium text-brand-ink transition-colors hover:bg-brand-hover"
+              >
+                Start free <ArrowUpRight size={13} aria-hidden="true" />
+              </Link>
+            </>
+          )}
+        </div>
       </div>
 
       {/* ------------------------------------------------------------------ */}
@@ -654,7 +709,7 @@ export function ChartPageClient() {
           type="button"
           onClick={() => openModal("symbols")}
           title={`Change instrument — currently ${display} (${activeQuery.data?.name ?? providerInfo(active.provider).label})`}
-          className="focus-ring flex h-9 w-[132px] shrink-0 cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-line bg-surface px-3 text-left text-[13.5px] font-semibold text-ink transition-colors hover:bg-surface-2"
+          className="focus-ring flex h-9 w-[140px] shrink-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-line bg-surface pl-4 pr-3 text-left text-[13.5px] font-semibold text-ink transition-colors hover:bg-surface-2"
         >
           <span className="truncate">{display}</span>
           <ChevronDown size={14} className="shrink-0 text-muted" />
@@ -666,7 +721,7 @@ export function ChartPageClient() {
           title="Add symbol to watchlist"
           aria-label="Add symbol to watchlist"
           onClick={() => setAddOpen(true)}
-          className={cls(ICON_BTN, "rounded-[8px]")}
+          className={ICON_BTN}
         >
           <SlkUiGlyph name="compare" size={18} />
         </button>
@@ -702,7 +757,7 @@ export function ChartPageClient() {
           title={`Save or restore layouts (${savedLayouts.length} saved)`}
           aria-label="Save layout"
           onClick={() => openModal("layouts")}
-          className="focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-line bg-surface px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-surface-2"
+          className="focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface px-3.5 text-[13px] font-medium text-ink transition-colors hover:bg-surface-2"
         >
           <SlkUiGlyph name="saveLayout" size={16} className="text-muted" />
           <span className="hidden xl:inline">Save layout</span>
@@ -722,7 +777,7 @@ export function ChartPageClient() {
                 aria-selected={active.timeframe === tf}
                 onClick={() => setSlotTimeframe(tf)}
                 className={cls(
-                  "focus-ring h-[34px] min-w-[33px] cursor-pointer rounded-[8px] px-1.5 text-[12.5px] font-semibold transition-colors",
+                  "focus-ring h-[34px] min-w-[36px] cursor-pointer rounded-full px-2 text-[12.5px] font-semibold transition-colors",
                   active.timeframe === tf ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
@@ -739,7 +794,7 @@ export function ChartPageClient() {
               aria-expanded={toolbarMenu === "timeframes"}
               onClick={() => setToolbarMenu((m) => (m === "timeframes" ? null : "timeframes"))}
               className={cls(
-                "focus-ring flex h-[34px] cursor-pointer items-center justify-center gap-1 rounded-[8px] px-2 text-muted transition-colors hover:bg-surface-2 hover:text-ink lg:w-8 lg:px-0",
+                "focus-ring flex h-[34px] cursor-pointer items-center justify-center gap-1 rounded-full px-2 text-muted transition-colors hover:bg-surface-2 hover:text-ink lg:w-8 lg:px-0",
                 toolbarMenu === "timeframes" && "bg-[var(--chart-active)] text-ink",
               )}
             >
@@ -782,7 +837,7 @@ export function ChartPageClient() {
                       setToolbarMenu(null);
                     }}
                     className={cls(
-                      "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 text-left text-[13px] transition-colors",
+                      "flex w-full cursor-pointer items-center gap-2.5 rounded-full px-3 py-2 text-left text-[13px] transition-colors",
                       chartType === value ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                     )}
                   >
@@ -817,12 +872,91 @@ export function ChartPageClient() {
             aria-pressed={panelOpen}
             onClick={() => setPanelOpen((v) => !v)}
             className={cls(
-              "focus-ring hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink md:flex lg:hidden",
+              "focus-ring hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-ink md:flex lg:hidden",
               panelOpen && "bg-surface-2 text-ink",
             )}
           >
             <SlkUiGlyph name="panelToggle" size={18} />
           </button>
+        </div>
+
+        {/* Theme toggle */}
+        <button
+          type="button"
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          title={theme === "dark" ? "Light theme" : "Dark theme"}
+          className="focus-ring hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-ink lg:inline-flex"
+        >
+          <SlkUiGlyph name="theme" size={18} />
+        </button>
+
+        {/* Account / auth pills — the Upcomers header actions, kept inside the workspace */}
+        <div ref={userMenuRef} className="relative hidden shrink-0 lg:block">
+          {user ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setToolbarMenu((m) => (m === "user" ? null : "user"))}
+                aria-haspopup="menu"
+                aria-expanded={toolbarMenu === "user"}
+                aria-label="Account menu"
+                className="focus-ring flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface pl-1 pr-2.5 transition-colors hover:bg-surface-2"
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent/15 text-[11px] font-semibold text-accent ring-1 ring-accent/30">{initials || "V"}</span>
+                <ChevronDown size={13} className="text-muted" />
+              </button>
+              {toolbarMenu === "user" ? (
+                <div role="menu" className={cls(POP_MENU, "right-0 top-full mt-2 w-64")}>
+                  <div className="px-3 py-2">
+                    <p className="truncate text-[13px] font-semibold text-ink">{displayName || "Account"}</p>
+                    <p className="truncate text-[11.5px] text-muted">{user.email}</p>
+                    {configured ? (
+                      <p className="mt-2 inline-flex items-center rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">Cloud account</p>
+                    ) : null}
+                  </div>
+                  <div className="mt-1 space-y-0.5 border-t border-line pt-2">
+                    <Link
+                      href="/profile"
+                      onClick={() => setToolbarMenu(null)}
+                      role="menuitem"
+                      className="flex items-center gap-2.5 rounded-full px-3 py-2 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                    >
+                      <UserRound size={14} /> Profile
+                    </Link>
+                    <Link
+                      href="/settings"
+                      onClick={() => setToolbarMenu(null)}
+                      role="menuitem"
+                      className="flex items-center gap-2.5 rounded-full px-3 py-2 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                    >
+                      <Settings size={14} /> Settings
+                    </Link>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => void handleSignOut()}
+                      className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[13px] text-muted transition-colors hover:bg-down/10 hover:text-down"
+                    >
+                      <LogOut size={14} /> Sign out
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <Link href="/login" className="focus-ring inline-flex h-9 items-center rounded-full px-3 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink">
+                Log in
+              </Link>
+              <Link
+                href="/signup"
+                className="focus-ring inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-brand px-4 text-[13px] font-medium text-brand-ink transition-colors hover:bg-brand-hover"
+              >
+                Start free <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+          )}
         </div>
 
         <span className="mx-1 hidden h-5 w-px shrink-0 bg-line lg:block" />
@@ -883,7 +1017,7 @@ export function ChartPageClient() {
                       disabled={replayOn && displayTool !== "cursor"}
                       onClick={() => pickTool(displayTool, category.id)}
                       className={cls(
-                        "focus-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                        "focus-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                         active ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                       )}
                     >
@@ -898,7 +1032,7 @@ export function ChartPageClient() {
                       aria-expanded={open}
                       onClick={(e) => toggleFlyout(category.id, e.currentTarget)}
                       className={cls(
-                        "focus-ring absolute bottom-0 right-0 flex h-4 w-4 cursor-pointer items-center justify-center rounded-[3px] text-faint transition-colors hover:bg-surface-3 hover:text-ink",
+                        "focus-ring absolute bottom-0 right-0 flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-faint transition-colors hover:bg-surface-3 hover:text-ink",
                         open && "bg-surface-3 text-ink",
                       )}
                     >
@@ -921,7 +1055,7 @@ export function ChartPageClient() {
                     disabled={replayOn}
                     onClick={() => pickTool(tool)}
                     className={cls(
-                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                      "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                       isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                     )}
                   >
@@ -940,7 +1074,7 @@ export function ChartPageClient() {
                     disabled={replayOn}
                     onClick={() => useChart.getState().setMagnet(!magnet)}
                     className={cls(
-                      "focus-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                      "focus-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                       magnet ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                     )}
                   >
@@ -955,7 +1089,7 @@ export function ChartPageClient() {
                     aria-expanded={openFlyout?.id === "magnet"}
                     onClick={(e) => toggleFlyout("magnet", e.currentTarget)}
                     className={cls(
-                      "focus-ring absolute bottom-0 right-0 flex h-4 w-4 cursor-pointer items-center justify-center rounded-[3px] text-faint transition-colors hover:bg-surface-3 hover:text-ink",
+                      "focus-ring absolute bottom-0 right-0 flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-faint transition-colors hover:bg-surface-3 hover:text-ink",
                       openFlyout?.id === "magnet" && "bg-surface-3 text-ink",
                     )}
                   >
@@ -970,7 +1104,7 @@ export function ChartPageClient() {
                   disabled={replayOn}
                   onClick={() => useChart.getState().setKeepDrawing(!keepDrawing)}
                   className={cls(
-                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                     keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
@@ -996,7 +1130,7 @@ export function ChartPageClient() {
                   disabled={favouriteTools.length === 0}
                   onClick={() => useChart.getState().setFavouritesBarVisible(!favouritesBarVisible)}
                   className={cls(
-                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                     favouriteTools.length > 0 && favouritesBarVisible
                       ? "bg-[var(--chart-active)] text-accent"
                       : "text-muted hover:bg-surface-2 hover:text-ink",
@@ -1016,7 +1150,7 @@ export function ChartPageClient() {
                   disabled={totalDrawings === 0}
                   onClick={() => useChart.getState().patchAllDrawings({ locked: !allLocked })}
                   className={cls(
-                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                     allLocked ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
@@ -1030,7 +1164,7 @@ export function ChartPageClient() {
                   disabled={totalDrawings === 0}
                   onClick={() => useChart.getState().patchAllDrawings({ hidden: !allHidden })}
                   className={cls(
-                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                     allHidden ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
@@ -1045,7 +1179,7 @@ export function ChartPageClient() {
                   disabled={totalDrawings === 0}
                   onClick={(e) => toggleFlyout("remove", e.currentTarget)}
                   className={cls(
-                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                    "focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                     openFlyout?.id === "remove" ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
@@ -1058,7 +1192,7 @@ export function ChartPageClient() {
               title="Hide drawing tools"
               aria-label="Hide drawing tools"
               onClick={() => setRailOpen(false)}
-              className="focus-ring mx-auto flex h-8 w-9 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-surface-2 hover:text-ink"
+              className="focus-ring mx-auto flex h-8 w-9 shrink-0 items-center justify-center rounded-full text-faint transition-colors hover:bg-surface-2 hover:text-ink"
             >
               <SlkUiGlyph name="hideRail" size={16} />
             </button>
@@ -1070,7 +1204,7 @@ export function ChartPageClient() {
               title="Show drawing tools"
               aria-label="Show drawing tools"
               onClick={() => setRailOpen(true)}
-              className="focus-ring flex h-8 w-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-surface-2 hover:text-ink"
+              className="focus-ring flex h-8 w-7 items-center justify-center rounded-full text-faint transition-colors hover:bg-surface-2 hover:text-ink"
             >
               <ChevronRight size={14} />
             </button>
@@ -1132,7 +1266,7 @@ export function ChartPageClient() {
               <div
                 role="toolbar"
                 aria-label="Bar replay controls"
-                className="absolute bottom-3 left-1/2 z-40 flex w-max max-w-[calc(100%-16px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-[10px] border border-line bg-surface px-2 py-1.5 shadow-[0_10px_30px_-10px_rgba(0,0,0,0.4)] sm:px-3 md:bottom-2.5"
+                className="absolute bottom-3 left-1/2 z-40 flex w-max max-w-[calc(100%-16px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-[22px] border border-line bg-surface px-3 py-1.5 shadow-[var(--c-shadow)] md:bottom-2.5"
               >
                 <span className="hidden items-center gap-1.5 whitespace-nowrap px-1 text-[11px] font-semibold uppercase tracking-wide text-accent sm:flex">
                   <History size={13} /> Replay
@@ -1146,7 +1280,7 @@ export function ChartPageClient() {
                       setPlaying(false);
                       setReplayIdx(Math.max(2, nActive - 90));
                     }}
-                    className="focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                    className="focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-ink"
                   >
                     <SkipBack size={14} />
                   </button>
@@ -1156,7 +1290,7 @@ export function ChartPageClient() {
                     aria-label="Step back one bar"
                     disabled={rIdx <= 1}
                     onClick={() => stepReplay(-1)}
-                    className="focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+                    className="focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     <ChevronLeft size={16} />
                   </button>
@@ -1166,7 +1300,7 @@ export function ChartPageClient() {
                     aria-label={playing ? "Pause replay" : "Play replay"}
                     disabled={nActive < 2}
                     onClick={togglePlay}
-                    className="focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-ink transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-35"
+                    className="focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     {playing ? <Pause size={16} /> : <Play size={16} />}
                   </button>
@@ -1176,7 +1310,7 @@ export function ChartPageClient() {
                     aria-label="Step forward one bar"
                     disabled={rIdx >= nActive}
                     onClick={() => stepReplay(1)}
-                    className="focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+                    className="focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     <ChevronRight size={16} />
                   </button>
@@ -1189,7 +1323,7 @@ export function ChartPageClient() {
                       setPlaying(false);
                       setReplayIdx(nActive);
                     }}
-                    className="focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+                    className="focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     <SkipForward size={14} />
                   </button>
@@ -1215,7 +1349,7 @@ export function ChartPageClient() {
                     aria-label="Replay speed"
                     value={String(replaySpeed)}
                     onChange={(e) => setReplaySpeed(Number(e.target.value))}
-                    className="h-7 w-full rounded-md px-1.5 pr-5 text-[11px]"
+                    className="h-7 w-full rounded-full px-2.5 pr-5 text-[11px]"
                   >
                     <option value="0.5">0.5×</option>
                     <option value="1">1×</option>
@@ -1235,7 +1369,7 @@ export function ChartPageClient() {
                   title="Exit replay mode"
                   aria-label="Exit replay mode"
                   onClick={exitReplay}
-                  className="focus-ring ml-0.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                  className="focus-ring ml-0.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-ink"
                 >
                   <X size={15} />
                 </button>
@@ -1250,7 +1384,7 @@ export function ChartPageClient() {
                 type="button"
                 onClick={() => openModal("symbols")}
                 title="Change symbol"
-                className="focus-ring flex min-w-0 max-w-[108px] flex-col items-start rounded-md px-1.5 py-1 text-left"
+                className="focus-ring flex min-w-0 max-w-[108px] flex-col items-start rounded-xl px-1.5 py-1 text-left"
               >
                 <span className="text-[9px] font-semibold uppercase tracking-wider text-faint">Symbol</span>
                 <span className="flex max-w-full items-center gap-1 text-[13px] font-semibold leading-tight text-ink">
@@ -1266,7 +1400,7 @@ export function ChartPageClient() {
                   aria-haspopup="menu"
                   aria-expanded={mobileMenu === "tf"}
                   onClick={() => setMobileMenu((m) => (m === "tf" ? null : "tf"))}
-                  className="focus-ring flex flex-col items-start rounded-md px-1.5 py-1 text-left"
+                  className="focus-ring flex flex-col items-start rounded-xl px-1.5 py-1 text-left"
                 >
                   <span className="text-[9px] font-semibold uppercase tracking-wider text-faint">TF</span>
                   <span className="flex items-center gap-1 text-[13px] font-semibold leading-tight text-ink">
@@ -1319,7 +1453,7 @@ export function ChartPageClient() {
                                       setMobileMenu(null);
                                     }}
                                     className={cls(
-                                      "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                                      "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                                       activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                                     )}
                                   >
@@ -1349,7 +1483,7 @@ export function ChartPageClient() {
                                     setMobileMenu(null);
                                   }}
                                   className={cls(
-                                    "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                                    "focus-ring flex h-9 w-full cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                                     activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                                   )}
                                 >
@@ -1368,7 +1502,7 @@ export function ChartPageClient() {
                           }}
                           disabled={replayOn}
                           className={cls(
-                            "focus-ring flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                            "focus-ring flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                             magnet ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                           )}
                         >
@@ -1381,7 +1515,7 @@ export function ChartPageClient() {
                           }}
                           disabled={replayOn}
                           className={cls(
-                            "focus-ring flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                            "focus-ring flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                             keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                           )}
                         >
@@ -1472,7 +1606,7 @@ export function ChartPageClient() {
                             type="button"
                             role="menuitem"
                             onClick={item.onSelect}
-                            className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                            className="flex w-full cursor-pointer items-center gap-2.5 rounded-full px-3 py-2 text-left text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
                           >
                             <Icon size={15} className="shrink-0" />
                             {item.label}
@@ -1484,7 +1618,7 @@ export function ChartPageClient() {
                         href="/dashboard"
                         onClick={() => setMobileMenu(null)}
                         role="menuitem"
-                        className="flex items-center justify-between rounded-md px-2.5 py-2 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                        className="flex items-center justify-between rounded-full px-3 py-2 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
                       >
                         Vantick workspace <ArrowUpRight size={13} />
                       </Link>
@@ -1529,7 +1663,7 @@ export function ChartPageClient() {
                 aria-pressed={activeTab}
                 onClick={() => togglePanelTab(t.id)}
                 className={cls(
-                  "focus-ring relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-md transition-colors",
+                  "focus-ring relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors",
                   activeTab ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
@@ -1550,7 +1684,7 @@ export function ChartPageClient() {
         ? (() => {
             const category = TOOL_CATEGORIES.find((c) => c.id === openFlyout.id);
             const style = { top: openFlyout.top, left: 56 };
-            const shell = "fixed z-[70] max-h-[70vh] overflow-y-auto rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up";
+            const shell = "fixed z-[70] max-h-[70vh] overflow-y-auto rounded-[18px] border border-line bg-surface p-2 shadow-[var(--c-shadow)] animate-fade-up";
             if (openFlyout.id === "magnet") {
               return (
                 <div ref={flyoutRef} role="menu" aria-label="Magnet options" className={cls(shell, "w-[226px]")} style={style}>
@@ -1570,7 +1704,7 @@ export function ChartPageClient() {
                         aria-checked={checked}
                         onClick={() => pickMagnetStrength(opt.value)}
                         className={cls(
-                          "flex w-full cursor-pointer items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors",
+                          "flex w-full cursor-pointer items-start justify-between gap-2 rounded-xl px-3 py-2 text-left text-[12.5px] transition-colors",
                           checked ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                         )}
                       >
@@ -1594,7 +1728,7 @@ export function ChartPageClient() {
                     role="menuitem"
                     disabled={activeDrawingsCount === 0}
                     onClick={() => removeDrawings("chart")}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-down/10 hover:text-down disabled:cursor-not-allowed disabled:opacity-35"
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-down/10 hover:text-down disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     Remove drawings on this chart <span className="tabular text-[10.5px] text-faint">{activeDrawingsCount}</span>
                   </button>
@@ -1603,7 +1737,7 @@ export function ChartPageClient() {
                     role="menuitem"
                     disabled={totalDrawings === 0}
                     onClick={() => removeDrawings("all")}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-down/10 hover:text-down disabled:cursor-not-allowed disabled:opacity-35"
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-down/10 hover:text-down disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     Remove all drawings <span className="tabular text-[10.5px] text-faint">{totalDrawings}</span>
                   </button>
@@ -1641,7 +1775,7 @@ export function ChartPageClient() {
                         disabled={replayOn}
                           onClick={() => pickTool(tool, category.id)}
                           className={cls(
-                            "flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+                            "flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-35",
                             selected ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                           )}
                         >
@@ -1655,7 +1789,7 @@ export function ChartPageClient() {
                             aria-label={fav ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
                             aria-pressed={fav}
                             onClick={() => useChart.getState().toggleFavouriteTool(tool)}
-                            className={cls("focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-surface-2", fav ? "text-warn" : "text-faint hover:text-ink")}
+                            className={cls("focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-surface-2", fav ? "text-warn" : "text-faint hover:text-ink")}
                           >
                             <SlkUiGlyph name="favourites" size={15} className={fav ? "[&_svg_path]:fill-current" : undefined} />
                           </button>
@@ -1739,7 +1873,7 @@ function SmcModal({ open, onClose }: { open: boolean; onClose: () => void }) {
       }
     >
       <div className="space-y-4">
-        <section className="rounded-[10px] border border-line bg-surface">
+        <section className="rounded-[18px] border border-line bg-surface">
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
             <p className="text-xs font-semibold text-ink">Chart overlays</p>
             <span className="text-[10.5px] text-faint">
@@ -1753,13 +1887,13 @@ function SmcModal({ open, onClose }: { open: boolean; onClose: () => void }) {
           </div>
         </section>
 
-        <section className="rounded-[10px] border border-line bg-surface">
+        <section className="rounded-[18px] border border-line bg-surface">
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
             <p className="text-xs font-semibold text-ink">Detection settings</p>
             <button
               type="button"
               onClick={resetOptions}
-              className="focus-ring inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+              className="focus-ring inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
             >
               <RotateCcw size={11} /> Reset
             </button>
@@ -1816,7 +1950,7 @@ function SmcModal({ open, onClose }: { open: boolean; onClose: () => void }) {
           </p>
         </section>
 
-        <div className="rounded-[10px] border border-line bg-surface-2/60 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
+        <div className="rounded-[18px] border border-line bg-surface-2/60 px-4 py-3 text-[11px] leading-relaxed text-muted">
           Each zone carries a causal lifecycle: FVG fresh → partial fill % → filled, order block active → tested → invalidated / breaker, liquidity resting → wick
           sweep → broken on close. Swing pivots are only confirmed after the swing length elapses, and BOS / CHoCH count only on candle closes — overlays are context,
           not signals.
@@ -1873,7 +2007,7 @@ function LayoutsModal({ open, onClose }: { open: boolean; onClose: () => void })
                 aria-pressed={layout === n}
                 onClick={() => useChart.getState().setLayout(n)}
                 className={cls(
-                  "focus-ring flex h-9 items-center justify-center gap-2 rounded-[8px] border text-[12.5px] font-medium transition-colors",
+                  "focus-ring flex h-9 items-center justify-center gap-2 rounded-full border text-[12.5px] font-medium transition-colors",
                   layout === n ? "border-accent/40 bg-accent/10 text-accent" : "border-line bg-surface text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
@@ -1883,7 +2017,7 @@ function LayoutsModal({ open, onClose }: { open: boolean; onClose: () => void })
             ))}
           </div>
         </div>
-        <div className="rounded-[10px] border border-line bg-surface-2/60 p-3">
+        <div className="rounded-[18px] border border-line bg-surface-2/60 p-4">
           <p className="text-xs font-semibold text-ink">Save current workspace</p>
           <p className="mt-1 text-[11px] leading-relaxed text-muted">
             {layout} slot{layout === 1 ? "" : "s"} · {summary} · {indicators.filter((i) => i.visible).length} indicators
@@ -1907,14 +2041,14 @@ function LayoutsModal({ open, onClose }: { open: boolean; onClose: () => void })
         </div>
 
         {savedLayouts.length === 0 ? (
-          <div className="rounded-[10px] border border-dashed border-line px-4 py-8 text-center">
+          <div className="rounded-[18px] border border-dashed border-line px-4 py-8 text-center">
             <p className="text-sm font-medium text-ink">No saved layouts yet</p>
             <p className="mt-1 text-xs text-muted">Save your current multi-chart setup to switch between strategies quickly. Layouts sync to your account when Supabase is connected.</p>
           </div>
         ) : (
           <ul className="space-y-2">
             {savedLayouts.map((l) => (
-              <li key={l.id} className="flex flex-col gap-2 rounded-[10px] border border-line bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
+              <li key={l.id} className="flex flex-col gap-2 rounded-[18px] border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                     <FolderOpen size={14} className="text-accent" /> {l.name}

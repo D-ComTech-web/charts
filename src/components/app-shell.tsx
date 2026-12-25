@@ -277,13 +277,25 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // The chart workspace is full-bleed like SLK Radar: it owns its own tab bar, toolbar and
+  // panels, so the marketing ribbon and site navigation stay off that route.
+  if (isChart) {
+    return (
+      <>
+        <div className="h-[100dvh] w-full overflow-hidden bg-bg">{children}</div>
+        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+        <AlertMonitor />
+      </>
+    );
+  }
+
   const primaryNav = NAV_ITEMS.filter((n) => n.section !== "Account");
 
   return (
-    <div className={isChart ? "flex h-[100dvh] flex-col overflow-hidden bg-bg" : "flex min-h-screen flex-col bg-bg"}>
-      {!isChart ? <TopRibbon /> : null}
+    <div className="flex min-h-screen flex-col bg-bg">
+      <TopRibbon />
 
-      <div className={isChart ? "" : "sticky top-0 z-40"}>
+      <div className="sticky top-0 z-40">
         <header className="border-b border-line bg-bg/85 backdrop-blur-xl">
           <div className="mx-auto flex h-[64px] w-full max-w-[1560px] items-center gap-3 px-4 sm:gap-5 sm:px-6 lg:px-7">
             <button
@@ -396,11 +408,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
       </div>
 
-      {isChart ? (
-        <div className="min-h-0 flex-1">{children}</div>
-      ) : (
-        <main className="mx-auto w-full max-w-[1560px] flex-1 px-4 py-7 sm:px-6 lg:px-7">{children}</main>
-      )}
+      <main className="mx-auto w-full max-w-[1560px] flex-1 px-4 py-7 sm:px-6 lg:px-7">{children}</main>
 
       {/* Mobile drawer */}
       {mobileOpen ? (

@@ -164,7 +164,7 @@ export function IndicatorManager() {
 
   return (
     <div className="space-y-3">
-      <div className="rounded-[10px] border border-line bg-surface-2/60 p-3">
+      <div className="rounded-[18px] border border-line bg-surface-2/60 p-3">
         <Toggle
           checked={vp.enabled}
           onChange={(v) => updateVolumeProfile({ enabled: v })}
@@ -235,7 +235,7 @@ export function IndicatorManager() {
           </div>
         ) : null}
       </div>
-      <div className="rounded-[10px] border border-line bg-surface-2/60 p-3">
+      <div className="rounded-[18px] border border-line bg-surface-2/60 p-3">
         <p className="text-xs font-semibold text-ink">Add indicator</p>
         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
           <Select
@@ -276,13 +276,13 @@ export function IndicatorManager() {
           <span className="text-[11px] text-faint">{indicators.filter((i) => i.visible).length} visible</span>
         </div>
         {indicators.length === 0 ? (
-          <EmptyState icon={<Layers size={18} />} title="No indicators yet" description="Add a moving average, oscillator or overlay above." className="rounded-[10px] border border-dashed border-line" />
+          <EmptyState icon={<Layers size={18} />} title="No indicators yet" description="Add a moving average, oscillator or overlay above." className="rounded-[18px] border border-dashed border-line" />
         ) : (
           <ul className="space-y-2">
             {indicators.map((ind) => {
               const def = indicatorDef(ind.type);
               return (
-                <li key={ind.id} className={cls("rounded-[10px] border border-line bg-surface p-2.5", !ind.visible && "opacity-60")}>
+                <li key={ind.id} className={cls("rounded-[18px] border border-line bg-surface p-2.5", !ind.visible && "opacity-60")}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2 font-mono text-[10px] font-semibold text-accent">
@@ -297,7 +297,7 @@ export function IndicatorManager() {
                       <button
                         type="button"
                         onClick={() => toggleIndicator(ind.id)}
-                        className="focus-ring rounded-md p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
+                        className="focus-ring rounded-full p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
                         title={ind.visible ? "Hide indicator" : "Show indicator"}
                         aria-label={ind.visible ? `Hide ${def.label}` : `Show ${def.label}`}
                       >
@@ -306,7 +306,7 @@ export function IndicatorManager() {
                       <button
                         type="button"
                         onClick={() => removeIndicator(ind.id)}
-                        className="focus-ring rounded-md p-1.5 text-muted transition hover:bg-down/10 hover:text-down"
+                        className="focus-ring rounded-full p-1.5 text-muted transition hover:bg-down/10 hover:text-down"
                         title="Remove indicator"
                         aria-label={`Remove ${def.label}`}
                       >
@@ -538,13 +538,13 @@ function WatchlistPanel({
             onClick={() => setMenuOpen((v) => !v)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className="focus-ring flex h-7 max-w-[176px] items-center gap-1 rounded-md px-1.5 text-[14px] font-semibold text-ink transition hover:bg-surface-2"
+            className="focus-ring flex h-7 max-w-[176px] items-center gap-1 rounded-full px-2.5 text-[14px] font-semibold text-ink transition hover:bg-surface-2"
           >
             <span className="truncate">{activeList?.name ?? "Watchlist"}</span>
             <ChevronDown size={13} className="shrink-0 text-muted" />
           </button>
           {menuOpen ? (
-            <div className="absolute left-0 top-full z-50 mt-1 w-60 rounded-[10px] border border-line bg-surface p-1 shadow-[var(--c-shadow)] animate-fade-up" role="menu">
+            <div className="absolute left-0 top-full z-50 mt-1 w-60 rounded-[18px] border border-line bg-surface p-1 shadow-[var(--c-shadow)] animate-fade-up" role="menu">
               <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-faint">Watchlists</p>
               {lists.map((l) => (
                 <button
@@ -555,7 +555,7 @@ function WatchlistPanel({
                     setActiveList(l.id);
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-ink transition hover:bg-surface-2"
+                  className="flex w-full items-center justify-between gap-2 rounded-full px-3 py-2 text-left text-[12.5px] text-ink transition hover:bg-surface-2"
                 >
                   <span className="truncate">{l.name}</span>
                   {l.id === activeList?.id ? <Check size={13} className="text-accent" /> : <span className="text-[10px] text-faint">{l.items.length}</span>}
@@ -568,14 +568,14 @@ function WatchlistPanel({
                   addList("New watchlist");
                   setMenuOpen(false);
                 }}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-ink transition hover:bg-surface-2"
+                className="flex w-full items-center gap-2 rounded-full px-3 py-2 text-left text-[12.5px] text-ink transition hover:bg-surface-2"
               >
                 <Plus size={13} /> New watchlist
               </button>
               <Link
                 href="/watchlist"
                 onClick={() => setMenuOpen(false)}
-                className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition hover:bg-surface-2 hover:text-ink"
+                className="flex w-full items-center justify-between gap-2 rounded-full px-3 py-2 text-left text-[12.5px] text-muted transition hover:bg-surface-2 hover:text-ink"
               >
                 Manage watchlists <ArrowUpRight size={12} />
               </Link>
@@ -595,7 +595,7 @@ function WatchlistPanel({
           onClick={() => setAddOpen(true)}
           title="Add symbol to watchlist"
           aria-label="Add symbol to watchlist"
-          className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+          className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
         >
           <Plus size={15} />
         </button>
@@ -604,7 +604,7 @@ function WatchlistPanel({
           onClick={onClose}
           title="Hide panel"
           aria-label="Close panel"
-          className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+          className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
         >
           <PanelRight size={15} />
         </button>
@@ -714,10 +714,10 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
   return (
     <div className="space-y-3">
       {selected ? (
-        <div className="rounded-[10px] border border-accent/30 bg-accent/[0.04] p-3">
+        <div className="rounded-[18px] border border-accent/30 bg-accent/[0.04] p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-ink">Selected · {selectedMeta?.label ?? selected.kind}</p>
-            <button type="button" onClick={() => onSelectDrawing(null)} className="rounded-md p-1 text-faint hover:bg-surface-2 hover:text-ink" aria-label="Deselect drawing">
+            <button type="button" onClick={() => onSelectDrawing(null)} className="rounded-full p-1 text-faint hover:bg-surface-2 hover:text-ink" aria-label="Deselect drawing">
               <X size={13} />
             </button>
           </div>
@@ -843,7 +843,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
           </div>
         </div>
       ) : (
-        <p className="rounded-[10px] border border-dashed border-line px-3 py-2.5 text-[11px] leading-relaxed text-muted">
+        <p className="rounded-[18px] border border-dashed border-line px-3 py-2.5 text-[11px] leading-relaxed text-muted">
           Pick a tool from the left rail and click the chart to draw (multi-point tools ask for each anchor, Brush is click-and-drag). Click a drawing to select it — drag handles to reshape, or edit colour, line style, text and R:R here. Backspace deletes a selected drawing.
         </p>
       )}
@@ -867,7 +867,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
           ) : null}
         </div>
         {drawings.length === 0 ? (
-          <EmptyState icon={<Layers size={18} />} title="No drawings on this chart" description="Tools include trend lines, channels, shapes, pitchfork, Fibonacci, ABCD patterns, positions, measure and freehand brush." className="rounded-[10px] border border-dashed border-line py-6" />
+          <EmptyState icon={<Layers size={18} />} title="No drawings on this chart" description="Tools include trend lines, channels, shapes, pitchfork, Fibonacci, ABCD patterns, positions, measure and freehand brush." className="rounded-[18px] border border-dashed border-line py-6" />
         ) : (
           <ul className="space-y-1">
             {drawings.map((d) => {
@@ -901,7 +901,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                   <button
                     type="button"
                     onClick={() => patch(d.id, { hidden: !d.hidden })}
-                    className="rounded-md p-1 text-faint transition hover:bg-surface hover:text-ink"
+                    className="rounded-full p-1 text-faint transition hover:bg-surface hover:text-ink"
                     title={d.hidden ? "Show" : "Hide"}
                     aria-label={d.hidden ? "Show drawing" : "Hide drawing"}
                   >
@@ -910,7 +910,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                   <button
                     type="button"
                     onClick={() => patch(d.id, { locked: !d.locked })}
-                    className={cls("rounded-md p-1 transition hover:bg-surface", d.locked ? "text-warn" : "text-faint hover:text-ink")}
+                    className={cls("rounded-full p-1 transition hover:bg-surface", d.locked ? "text-warn" : "text-faint hover:text-ink")}
                     title={d.locked ? "Unlock" : "Lock"}
                     aria-label={d.locked ? "Unlock drawing" : "Lock drawing"}
                   >
@@ -922,7 +922,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                       useChart.getState().removeDrawing(slotKey, d.id);
                       if (isSel) onSelectDrawing(null);
                     }}
-                    className="rounded-md p-1 text-faint transition hover:bg-down/10 hover:text-down"
+                    className="rounded-full p-1 text-faint transition hover:bg-down/10 hover:text-down"
                     title="Delete"
                     aria-label="Delete drawing"
                   >
@@ -1090,7 +1090,7 @@ function LotSizePanel({ slot }: { slot: ChartSlot }) {
         </div>
         <p className="mt-2 text-[11px] leading-relaxed text-faint">Check this against your broker&apos;s contract specification.</p>
       </div>
-      <div role="status" aria-live="polite" className="rounded-[10px] border border-line bg-surface-2/70 p-3">
+      <div role="status" aria-live="polite" className="rounded-[18px] border border-line bg-surface-2/70 p-3">
         {result ? (
           <>
             <p className="text-[11px] font-medium text-muted">Position size</p>
@@ -1195,7 +1195,7 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
         ))}
       </div>
 
-      <div className="rounded-[10px] border border-line bg-surface p-3">
+      <div className="rounded-[18px] border border-line bg-surface p-3">
         <div className="flex items-center justify-between">
           <p className="text-xs font-semibold text-ink">Dealing range</p>
           <Badge tone={dr.zone === "premium" ? "warn" : dr.zone === "discount" ? "up" : "neutral"}>{dr.zone}</Badge>
@@ -1215,7 +1215,7 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
         </div>
       </div>
 
-      <div className="rounded-[10px] border border-line bg-surface">
+      <div className="rounded-[18px] border border-line bg-surface">
         <div className="flex items-center justify-between border-b border-line px-3 py-2">
           <p className="text-xs font-semibold text-ink">Lifecycle</p>
           <span className="text-[10px] text-faint">as of the latest bar</span>
@@ -1341,7 +1341,7 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
         )}
       </div>
 
-      <div className="rounded-[10px] border border-line bg-surface-2/60 p-3 text-[11px] leading-relaxed text-muted">
+      <div className="rounded-[18px] border border-line bg-surface-2/60 p-3 text-[11px] leading-relaxed text-muted">
         <p className="flex items-center gap-1.5 font-semibold text-ink"><Brain size={13} className="text-accent" /> Want the full picture?</p>
         <p className="mt-1">The Intelligence page adds multi-timeframe alignment, liquidity sweeps and indicator context.</p>
         <div className="mt-2.5 flex flex-col gap-1.5">
@@ -1483,7 +1483,7 @@ function AlertsPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) 
         ) : (
           <ul className="space-y-1.5">
             {chartAlerts.map((a) => (
-              <li key={a.id} className={cls("rounded-[10px] border border-line bg-surface p-2.5", !a.active && "opacity-60")}>
+              <li key={a.id} className={cls("rounded-[18px] border border-line bg-surface p-2.5", !a.active && "opacity-60")}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-xs font-semibold text-ink">{a.name}</p>
@@ -1509,7 +1509,7 @@ function AlertsPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) 
                       onClick={() => removeAlert(a.id)}
                       title="Delete alert"
                       aria-label={`Delete alert ${a.name}`}
-                      className="rounded-md p-1 text-faint transition hover:bg-down/10 hover:text-down"
+                      className="rounded-full p-1 text-faint transition hover:bg-down/10 hover:text-down"
                     >
                       <Trash2 size={12} />
                     </button>
@@ -1695,7 +1695,7 @@ function AiPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 space-y-2 border-b border-line p-3">
-        <div className="rounded-[10px] border border-line bg-surface-2/60 px-2.5 py-2 text-[10.5px] leading-relaxed text-muted">
+        <div className="rounded-[18px] border border-line bg-surface-2/60 px-2.5 py-2 text-[10.5px] leading-relaxed text-muted">
           <span className="font-semibold text-ink">Context snapshot:</span> {candles.length} candles · {display} {timeframeLabel(slot.timeframe)} · structure{" "}
           {structure.trend === "bullish" ? "bullish" : structure.trend === "bearish" ? "bearish" : "ranging"}
           {structure.lastEvent ? ` · last ${structure.lastEvent.kind}` : ""} · {drawingCount} drawing{drawingCount === 1 ? "" : "s"}. The model only sees these computed values.
@@ -1740,7 +1740,7 @@ function AiPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
             {messages.map((m) => (
               <div key={m.id} className={cls("text-[12px] leading-relaxed", m.role === "user" ? "flex justify-end" : "")}>
                 {m.role === "user" ? (
-                  <div className="max-w-[90%] rounded-[10px] rounded-br-sm border border-line bg-surface-2 px-2.5 py-2 text-ink">{m.content}</div>
+                  <div className="max-w-[90%] rounded-[18px] rounded-br-sm border border-line bg-surface-2 px-2.5 py-2 text-ink">{m.content}</div>
                 ) : (
                   <div className={cls("whitespace-pre-wrap break-words", m.error ? "text-down" : "text-ink")}>
                     {m.content || (streaming?.messageId === m.id ? <span className="text-muted">Thinking…</span> : null)}
@@ -1793,7 +1793,7 @@ function AiPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
         </div>
         <Link
           href={`/assistant?${queryStr}`}
-          className="focus-ring mt-2 flex items-center justify-between rounded-md px-1 py-1 text-[10.5px] font-medium text-muted transition hover:text-ink"
+          className="focus-ring mt-2 flex items-center justify-between rounded-full px-2 py-1 text-[10.5px] font-medium text-muted transition hover:text-ink"
         >
           Open full AI Assistant <ArrowUpRight size={12} />
         </Link>
@@ -1890,7 +1890,7 @@ export function ChartSidePanel({
             <p className="truncate text-[13px] font-semibold text-ink">{TAB_TITLES[tab]}</p>
             {tab === "news" && newsRange ? <span className="shrink-0 text-[11.5px] font-medium text-muted">{newsRange}</span> : null}
           </div>
-          <button type="button" onClick={onClose} className="focus-ring rounded-md p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close panel">
+          <button type="button" onClick={onClose} className="focus-ring rounded-full p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close panel">
             <X size={15} />
           </button>
         </div>
@@ -1909,7 +1909,7 @@ export function ChartSidePanel({
               title={TAB_TITLES[t]}
               onClick={() => onTab(t)}
               className={cls(
-                "focus-ring flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium transition-colors",
+                "focus-ring flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium transition-colors",
                 active ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
               )}
             >

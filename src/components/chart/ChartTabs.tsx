@@ -46,7 +46,7 @@ function TabMenuItem({
       role="menuitem"
       disabled={disabled}
       onClick={onClick}
-      className="focus-ring flex h-8 w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 text-left text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-2 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+      className="focus-ring flex h-8 w-full cursor-pointer items-center justify-between gap-3 rounded-full px-3 text-left text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-2 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
     >
       <span>{label}</span>
       {hint ? <span className="tabular shrink-0 text-[11px] font-normal text-faint">{hint}</span> : null}
@@ -287,7 +287,7 @@ export function ChartTabs({ className }: { className?: string }) {
           ref={menuRef}
           role="menu"
           aria-label="Tab actions"
-          className="animate-fade-up fixed z-50 w-[228px] rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)]"
+          className="animate-fade-up fixed z-50 w-[228px] rounded-[18px] border border-line bg-surface p-2 shadow-[var(--c-shadow)]"
           style={{ left: menu.x, top: menu.y }}
           onKeyDown={handleMenuKeys}
           onContextMenu={(e) => e.preventDefault()}
