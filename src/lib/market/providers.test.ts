@@ -5,6 +5,7 @@ import { providerConfiguration } from "./config";
 import { binanceProvider } from "./adapters/binance";
 import { demoProvider } from "./adapters/demo";
 import { derivProvider, derivWsUrl } from "./adapters/deriv";
+import { fxcmProvider } from "./adapters/fxcm";
 import { twelveDataProvider } from "./adapters/twelvedata";
 import { yahooProvider } from "./adapters/yahoo";
 import { MarketDataError } from "./provider-types";
@@ -91,22 +92,42 @@ describe("provider capabilities", () => {
     expect(providerCapabilities("demo").liveStreaming.available).toBe(false);
     expect(providerCapabilities("binance").liveStreaming.available).toBe(true);
     expect(providerCapabilities("twelvedata").requiresCredentials).toEqual(["TWELVE_DATA_API_KEY"]);
-    expect(providerCapabilities("deriv").requiresCredentials).toEqual(["DERIV_APP_ID"]);
+    expect(providerCapabilities("deriv").requiresCredentials).toEqual([]);
+    expect(providerCapabilities("oanda").requiresCredentials).toEqual(["OANDA_API_TOKEN", "OANDA_ACCOUNT_ID", "OANDA_ENVIRONMENT"]);
+    expect(providerCapabilities("oanda").assetClasses).toEqual(["forex", "commodities"]);
+    expect(providerCapabilities("oanda").liveStreaming.available).toBe(true);
+    expect(providerCapabilities("fxcm").dataStatus).toBe("delayed");
+    expect(providerCapabilities("fxcm").assetClasses).toEqual(["forex"]);
+    expect(providerCapabilities("fxcm").liveStreaming.available).toBe(false);
     expect(providerSupportsStreaming("deriv", "1h")).toBe(true);
     expect(providerSupportsStreaming("deriv", "1w")).toBe(false);
     expect(providerSupportsStreaming("yahoo")).toBe(false);
+    expect(providerSupportsStreaming("fxcm", "1h")).toBe(false);
+    expect(providerSupportsStreaming("fxcm", "1h", { FXCM_STREAM_WS_URL: "wss://relay.example/ws" })).toBe(true);
   });
 
   it("reports configuration without exposing values", () => {
-    process.env.DERIV_APP_ID = "1089";
-    expect(PROVIDER_CAPABILITIES.deriv.requiresCredentials).toEqual(["DERIV_APP_ID"]);
+    process.env.OANDA_API_TOKEN = "super-secret-token";
+    process.env.OANDA_ACCOUNT_ID = "101-001-1234567-001";
+    process.env.OANDA_ENVIRONMENT = "practice";
+    expect(PROVIDER_CAPABILITIES.deriv.requiresCredentials).toEqual([]);
     expect(derivProvider.isConfigured()).toBe(true);
-    expect(derivProvider.isConfigured({})).toBe(false);
+    expect(derivProvider.isConfigured({})).toBe(true);
     expect(twelveDataProvider.isConfigured()).toBe(false);
     expect(demoProvider.isConfigured()).toBe(true);
     const cfg = providerConfiguration("twelvedata", {});
     expect(cfg).toEqual({ id: "twelvedata", configured: false, missingEnv: ["TWELVE_DATA_API_KEY"], requiresCredentials: ["TWELVE_DATA_API_KEY"] });
-    expect(JSON.stringify(providerConfiguration("deriv", { DERIV_APP_ID: "1089" }))).not.toContain("1089");
+    const oandaCfg = providerConfiguration("oanda", {});
+    expect(oandaCfg).toEqual({
+      id: "oanda",
+      configured: false,
+      missingEnv: ["OANDA_API_TOKEN", "OANDA_ACCOUNT_ID", "OANDA_ENVIRONMENT"],
+      requiresCredentials: ["OANDA_API_TOKEN", "OANDA_ACCOUNT_ID", "OANDA_ENVIRONMENT"],
+    });
+    process.env.OANDA_ENVIRONMENT = "invalid";
+    expect(providerConfiguration("oanda").missingEnv).toEqual([]);
+    expect(fxcmProvider.isConfigured()).toBe(true);
+    expect(JSON.stringify(providerConfiguration("oanda"))).not.toContain("super-secret-token");
   });
 });
 
@@ -343,21 +364,66 @@ class DerivAutoSocket {
 }
 
 describe("Deriv adapter", () => {
-  it("reports not_configured without DERIV_APP_ID", async () => {
-    await expect(derivProvider.getCandles("R_100", "1h", 100)).rejects.toMatchObject({
-      code: "not_configured",
-      provider: "deriv",
-      missingEnv: ["DERIV_APP_ID"],
-    });
-    await expect(derivProvider.getQuote("R_100")).rejects.toMatchObject({ code: "not_configured" });
-    await expect(derivProvider.getTickHistory!("R_100", 10)).rejects.toMatchObject({ code: "not_configured" });
+  it("uses the official public market-data endpoint with no app_id or credentials", () => {
+    expect(derivWsUrl()).toBe("wss://api.derivws.com/trading/v1/options/ws/public");
+    expect(derivWsUrl("42")).toBe("wss://api.derivws.com/trading/v1/options/ws/public?app_id=42");
+    process.env.DERIV_WS_URL = "wss://ws.derivws.com/websockets/v3";
+    expect(derivWsUrl("1089")).toBe("wss://ws.derivws.com/websockets/v3?app_id=1089");
   });
 
-  it("builds the documented WebSocket URL with app_id", () => {
-    process.env.DERIV_APP_ID = "1089";
-    expect(derivWsUrl("1089")).toBe("wss://ws.derivws.com/websockets/v3?app_id=1089");
-    process.env.DERIV_WS_URL = "wss://example.test/ws";
-    expect(derivWsUrl("42")).toBe("wss://example.test/ws?app_id=42");
+  it("requests candles from the public endpoint without requiring DERIV_APP_ID", async () => {
+    DerivAutoSocket.instances = [];
+    DerivAutoSocket.responder = (payload) => {
+      if (payload.ticks_history === "R_100" && payload.style === "candles") {
+        return { candles: [{ epoch: 1700000000, open: "1000", high: "1010", low: "995", close: "1005" }] };
+      }
+      return {};
+    };
+    vi.stubGlobal("WebSocket", DerivAutoSocket);
+    const candles = await derivProvider.getCandles("R_100", "1h", 50);
+    expect(DerivAutoSocket.instances[0]!.url).toBe("wss://api.derivws.com/trading/v1/options/ws/public");
+    expect(candles[0]).toMatchObject({ time: 1700000000, open: 1000, close: 1005, source: "deriv", provider: "deriv", symbol: "R_100", timeframe: "1h", basis: "mid", volumeAvailable: false });
+  });
+
+  it("maps public active_symbols (underlying_symbol) to synthetic instruments", async () => {
+    DerivAutoSocket.responder = (payload) => {
+      if (payload.active_symbols) {
+        expect(payload).not.toHaveProperty("product_type");
+        return {
+          active_symbols: [
+            { underlying_symbol: "R_100", underlying_symbol_name: "Volatility 100 Index", market: "synthetic_index", submarket: "random_index", pip_size: 2 },
+            { underlying_symbol: "frxEURUSD", underlying_symbol_name: "EUR/USD", market: "forex", submarket: "major_pairs" },
+          ],
+        };
+      }
+      return {};
+    };
+    vi.stubGlobal("WebSocket", DerivAutoSocket);
+    clearCache();
+    const results = await derivProvider.searchSymbols("volatility", 10);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ symbol: "R_100", display: "Volatility 100 Index", provider: "deriv", assetClass: "synthetic" });
+  });
+
+  it("normalizes Deriv tick subscriptions with bid/ask/spread kept distinct", async () => {
+    const sockets: ManualSocket[] = [];
+    const ticks: unknown[] = [];
+    const sub = derivProvider.subscribe!("R_100", "1m", {
+      onTick: (t) => ticks.push(t),
+      socketFactory: (url) => {
+        const s = new ManualSocket(url);
+        sockets.push(s);
+        return s;
+      },
+    });
+    sockets[0]!.triggerOpen();
+    expect(sockets[0]!.url).toBe("wss://api.derivws.com/trading/v1/options/ws/public");
+    const payloads = sockets[0]!.sent.map((s) => JSON.parse(s));
+    expect(payloads[0]).toMatchObject({ ticks_history: "R_100", style: "candles", granularity: 60, subscribe: 1 });
+    expect(payloads[1]).toMatchObject({ ticks: "R_100", subscribe: 1 });
+    sockets[0]!.triggerMessage({ tick: { symbol: "R_100", quote: 341.38, bid: 341.34, ask: 341.42, epoch: 1700000010, pip_size: 2 } });
+    expect(ticks[0]).toMatchObject({ price: 341.38, provider: "deriv", symbol: "R_100", bid: 341.34, ask: 341.42, mid: 341.38, spread: 0.08, precision: 2, basis: "mid" });
+    sub.close();
   });
 
   it("fetches and parses historical candles with no fabricated volume", async () => {

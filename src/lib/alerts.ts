@@ -6,10 +6,18 @@ import { timeframeSeconds } from "./types";
 export type AlertConditionType =
   | "price_above"
   | "price_below"
+  | "price_cross_above"
+  | "price_cross_below"
+  | "rejection_above"
+  | "rejection_below"
   | "pct_change_above"
   | "pct_change_below"
   | "candle_close_above"
   | "candle_close_below"
+  | "pin_bar_bullish"
+  | "pin_bar_bearish"
+  | "cisd_bullish"
+  | "cisd_bearish"
   | "rsi_above"
   | "rsi_below"
   | "ma_cross_above"
@@ -22,7 +30,7 @@ export type AlertConditionType =
 export interface AlertConditionDef {
   type: AlertConditionType;
   label: string;
-  group: "Price" | "Momentum" | "Moving averages" | "Market structure";
+  group: "Price" | "Candle patterns" | "Momentum" | "Moving averages" | "Market structure";
   /** What the threshold number means (null = no number needed). */
   thresholdLabel: string | null;
   defaultThreshold: number | null;
@@ -32,8 +40,16 @@ export interface AlertConditionDef {
 export const ALERT_CONDITIONS: AlertConditionDef[] = [
   { type: "price_above", label: "Price above", group: "Price", thresholdLabel: "Price", defaultThreshold: null, needsCandles: false },
   { type: "price_below", label: "Price below", group: "Price", thresholdLabel: "Price", defaultThreshold: null, needsCandles: false },
+  { type: "price_cross_above", label: "Crossing up", group: "Price", thresholdLabel: "Price", defaultThreshold: null, needsCandles: true },
+  { type: "price_cross_below", label: "Crossing down", group: "Price", thresholdLabel: "Price", defaultThreshold: null, needsCandles: true },
+  { type: "rejection_above", label: "Rejects above (wick above, close below)", group: "Price", thresholdLabel: "Price", defaultThreshold: null, needsCandles: true },
+  { type: "rejection_below", label: "Rejects below (wick below, close above)", group: "Price", thresholdLabel: "Price", defaultThreshold: null, needsCandles: true },
   { type: "candle_close_above", label: "Candle closes above", group: "Price", thresholdLabel: "Price", defaultThreshold: null, needsCandles: true },
   { type: "candle_close_below", label: "Candle closes below", group: "Price", thresholdLabel: "Price", defaultThreshold: null, needsCandles: true },
+  { type: "pin_bar_bullish", label: "Confirmation: 4th's bullish pin bar", group: "Candle patterns", thresholdLabel: null, defaultThreshold: null, needsCandles: true },
+  { type: "pin_bar_bearish", label: "Confirmation: 4th's bearish pin bar", group: "Candle patterns", thresholdLabel: null, defaultThreshold: null, needsCandles: true },
+  { type: "cisd_bullish", label: "Confirmation: bullish CISD", group: "Candle patterns", thresholdLabel: null, defaultThreshold: null, needsCandles: true },
+  { type: "cisd_bearish", label: "Confirmation: bearish CISD", group: "Candle patterns", thresholdLabel: null, defaultThreshold: null, needsCandles: true },
   { type: "pct_change_above", label: "24h change above", group: "Price", thresholdLabel: "Change %", defaultThreshold: 2, needsCandles: true },
   { type: "pct_change_below", label: "24h change below", group: "Price", thresholdLabel: "Change %", defaultThreshold: -2, needsCandles: true },
   { type: "rsi_above", label: "RSI above", group: "Momentum", thresholdLabel: "RSI level", defaultThreshold: 70, needsCandles: true },
@@ -136,6 +152,75 @@ function evaluateAlertRaw(input: AlertEvaluationInput): AlertEvaluationResult {
         triggered,
         observed: last.close,
         message: `Last ${timeframe} close ${last.close} is ${triggered ? "beyond" : "not beyond"} ${threshold}`,
+        nextState: state,
+      };
+    }
+    case "price_cross_above":
+    case "price_cross_below": {
+      if (!last || threshold === null || threshold === undefined) return noData("Candles or threshold unavailable.", state);
+      const up = conditionType === "price_cross_above";
+      // A crossing means the bar traded through the level after starting on the other side of it.
+      const priorClose = n >= 2 ? candles[n - 2]!.close : last.open;
+      const touched = up ? last.high >= threshold : last.low <= threshold;
+      const approached = up ? priorClose < threshold : priorClose > threshold;
+      const triggered = touched && approached;
+      const extreme = up ? last.high : last.low;
+      return {
+        triggered,
+        observed: extreme,
+        message: `Last ${timeframe} ${up ? "high" : "low"} ${extreme} ${triggered ? (up ? "crossed up through" : "crossed down through") : "did not cross"} ${threshold}`,
+        nextState: state,
+      };
+    }
+    case "rejection_above":
+    case "rejection_below": {
+      if (!last || threshold === null || threshold === undefined) return noData("Candles or threshold unavailable.", state);
+      const above = conditionType === "rejection_above";
+      const triggered = above
+        ? last.high > threshold && last.close < threshold && last.close < last.open
+        : last.low < threshold && last.close > threshold && last.close > last.open;
+      return {
+        triggered,
+        observed: last.close,
+        message: `Last ${timeframe} candle ${above ? "wicked above" : "wicked below"} ${threshold} and closed ${triggered ? "back on the other side" : "without rejecting"} (${last.close})`,
+        nextState: state,
+      };
+    }
+    case "pin_bar_bullish":
+    case "pin_bar_bearish": {
+      if (!last) return noData("Candles unavailable.", state);
+      const range = last.high - last.low;
+      if (range <= 0) return noData("Last candle has no range.", state);
+      const body = Math.abs(last.close - last.open);
+      const lowerWick = Math.min(last.open, last.close) - last.low;
+      const upperWick = last.high - Math.max(last.open, last.close);
+      const thresholdWick = Math.max(body * 2, range * 0.4);
+      const bullish = lowerWick >= thresholdWick && last.close >= last.low + range * 0.6;
+      const bearish = upperWick >= thresholdWick && last.close <= last.high - range * 0.6;
+      const triggered = conditionType === "pin_bar_bullish" ? bullish : bearish;
+      const wick = conditionType === "pin_bar_bullish" ? lowerWick : upperWick;
+      return {
+        triggered,
+        observed: last.close,
+        message: `Last ${timeframe} candle ${triggered ? "printed" : "is not"} a ${conditionType === "pin_bar_bullish" ? "bullish" : "bearish"} pin bar (${triggered ? "rejection wick" : "wick"} ${wick.toFixed(4)} vs range ${range.toFixed(4)})`,
+        nextState: state,
+      };
+    }
+    case "cisd_bullish":
+    case "cisd_bearish": {
+      if (n < 2 || !last) return noData("Need at least 2 candles for CISD.", state);
+      const prev = candles[n - 2]!;
+      const prevBearish = prev.close < prev.open;
+      const prevBullish = prev.close > prev.open;
+      // Change in State of Delivery: the latest candle closes through the open of the prior opposite-colour candle.
+      const triggered =
+        conditionType === "cisd_bullish"
+          ? prevBearish && last.close >= last.open && last.close > prev.open
+          : prevBullish && last.close < last.open && last.close < prev.open;
+      return {
+        triggered,
+        observed: last.close,
+        message: `Last ${timeframe} close ${last.close} ${triggered ? "reclaimed" : "did not reclaim"} the prior candle open ${prev.open} (${triggered ? "CISD" : "no CISD"})`,
         nextState: state,
       };
     }

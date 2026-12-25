@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { PROVIDER_IDS, providerInfo } from "@/lib/types";
 import { providerCapabilities } from "@/lib/market/capabilities";
 import { providerConfiguration } from "@/lib/market/config";
+import { providerHealthSnapshot } from "@/lib/market/health";
 import { ROUTING_POLICY } from "@/lib/market/router";
 import { clientIp, rateLimit, rateLimitResponse } from "@/lib/server/http";
 
@@ -22,6 +23,7 @@ export async function GET(req: Request) {
       missingEnv: config.missingEnv,
       requiresCredentials: config.requiresCredentials,
       capabilities: providerCapabilities(id),
+      health: providerHealthSnapshot(id),
     };
   });
   return NextResponse.json(

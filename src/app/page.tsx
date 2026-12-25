@@ -153,13 +153,13 @@ export default function LandingPage() {
         <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold leading-4 text-white">New</span>
         <span className="hidden truncate sm:inline">Charts, deterministic structure, alerts, journal and chart-aware AI are live in Vantick.</span>
         <span className="truncate sm:hidden">Charts, structure, alerts and AI are live.</span>
-        <a href="#features" className="shrink-0 font-medium text-[#448aff] transition hover:text-white">
+        <a href="#features" className="shrink-0 font-medium text-[#52a8ff] transition hover:text-white">
           See what&apos;s new
         </a>
       </div>
 
       {/* Navigation */}
-      <header className="sticky top-0 z-40 border-b border-line bg-[#131722]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-line bg-[#0a0a0a]/85 backdrop-blur-xl">
         <div className="mx-auto flex h-[72px] w-full max-w-[1200px] items-center justify-between gap-4 px-5 sm:px-6">
           <Link href="/" className="focus-ring flex shrink-0 items-center gap-2.5 rounded-lg" aria-label="Vantick home">
             <BrandMark size={34} />
@@ -186,7 +186,7 @@ export default function LandingPage() {
             </Link>
             <Link
               href="/signup"
-              className="focus-ring inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-[14.5px] font-medium text-white shadow-[0_8px_30px_-10px_#2962ff] transition hover:bg-accent-strong"
+              className="focus-ring inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-[14.5px] font-medium text-white shadow-[0_8px_30px_-10px_#0072f5] transition hover:bg-accent-strong"
             >
               Start free
             </Link>
@@ -199,14 +199,14 @@ export default function LandingPage() {
         <div className="bg-grid pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
         <div
           className="pointer-events-none absolute -top-32 left-1/2 h-[440px] w-[860px] -translate-x-1/2 rounded-full opacity-60 blur-3xl"
-          style={{ background: "radial-gradient(ellipse at center, rgba(11,92,255,0.22), transparent 65%)" }}
+          style={{ background: "radial-gradient(ellipse at center, rgba(0,114,245,0.22), transparent 65%)" }}
           aria-hidden="true"
         />
         <div className="relative mx-auto w-full max-w-[1200px] px-5 pb-16 pt-20 text-center sm:px-6 sm:pt-24 lg:pb-20">
           <h1 className="mx-auto max-w-[1000px] text-[40px] font-medium leading-[1.06] tracking-[-0.035em] text-ink sm:text-[54px] lg:text-[62px]">
             Your charts, your alerts,
             <br />
-            <span className="text-[#9aa0ac]">your journal. One app.</span>
+            <span className="text-[#8f8f8f]">your journal. One app.</span>
           </h1>
           <p className="mx-auto mt-6 max-w-[640px] text-[16px] leading-[1.6] text-muted sm:text-[17px]">
             Vantick is a free charting platform with drawing tools, bar replay, deterministic market structure and price alerts. Connect a Supabase account to add cloud sync, a trade journal and
@@ -215,7 +215,7 @@ export default function LandingPage() {
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/dashboard"
-              className="focus-ring inline-flex h-[46px] items-center gap-2 rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white shadow-[0_10px_40px_-12px_#2962ff] transition hover:bg-accent-strong"
+              className="focus-ring inline-flex h-[46px] items-center gap-2 rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white shadow-[0_10px_40px_-12px_#0072f5] transition hover:bg-accent-strong"
             >
               Create free account <ArrowRight size={16} />
             </Link>
@@ -228,7 +228,7 @@ export default function LandingPage() {
           </div>
           <p className="mt-5 text-[13px] text-faint">
             Free, with no card.{" "}
-            <a href="#plans" className="text-[#448aff] transition hover:text-white">
+            <a href="#plans" className="text-[#52a8ff] transition hover:text-white">
               See what works in local mode
             </a>
           </p>
@@ -236,10 +236,10 @@ export default function LandingPage() {
           {/* App preview illustration */}
           <div className="relative mx-auto mt-14 max-w-[1120px] text-left sm:mt-16">
             <div className="overflow-hidden rounded-[14px] border border-white/10 bg-surface p-1.5 shadow-[0_50px_120px_-50px_rgba(0,0,0,0.95)]">
-              <div className="overflow-hidden rounded-[10px] border border-line bg-[#131722]">
+              <div className="overflow-hidden rounded-[10px] border border-line bg-[#0a0a0a]">
                 {/* mock tabbar */}
-                <div className="flex h-8 items-center gap-1.5 border-b border-line bg-[#1e222d] px-2.5 text-[11px]">
-                  <span className="h-4 w-4 rounded-[5px] bg-gradient-to-br from-accent to-[#0ea5e9]" />
+                <div className="flex h-8 items-center gap-1.5 border-b border-line bg-[#1a1a1a] px-2.5 text-[11px]">
+                  <span className="h-4 w-4 rounded-[5px] bg-gradient-to-br from-accent to-[#52a8ff]" />
                   <span className="flex h-[23px] items-center gap-1.5 rounded-[6px] border border-line bg-surface px-2 font-semibold text-ink">
                     BTCUSDT <span className="font-normal text-muted">1H</span>
                   </span>
@@ -292,29 +292,29 @@ export default function LandingPage() {
                     <svg viewBox="0 0 900 400" className="h-auto w-full" role="img" aria-label="Decorative illustration of a candlestick chart with structure overlays">
                       <defs>
                         <linearGradient id="heroUp" x1="0" x2="1">
-                          <stop offset="0%" stopColor="#089981" stopOpacity="0.16" />
-                          <stop offset="100%" stopColor="#089981" stopOpacity="0.02" />
+                          <stop offset="0%" stopColor="#62c073" stopOpacity="0.16" />
+                          <stop offset="100%" stopColor="#62c073" stopOpacity="0.02" />
                         </linearGradient>
                         <linearGradient id="heroDown" x1="0" x2="1">
-                          <stop offset="0%" stopColor="#f23645" stopOpacity="0.14" />
-                          <stop offset="100%" stopColor="#f23645" stopOpacity="0.02" />
+                          <stop offset="0%" stopColor="#ff6166" stopOpacity="0.14" />
+                          <stop offset="100%" stopColor="#ff6166" stopOpacity="0.02" />
                         </linearGradient>
                       </defs>
                       {[60, 120, 180, 240, 300, 360].map((y) => (
-                        <line key={y} x1="0" y1={y} x2="900" y2={y} stroke="rgba(255,255,255,0.045)" />
+                        <line key={y} x1="0" y1={y} x2="900" y2={y} stroke="rgba(237,237,237,0.055)" />
                       ))}
                       {[120, 240, 360, 480, 600, 720, 840].map((x) => (
-                        <line key={x} x1={x} y1="0" x2={x} y2="400" stroke="rgba(255,255,255,0.03)" />
+                        <line key={x} x1={x} y1="0" x2={x} y2="400" stroke="rgba(237,237,237,0.04)" />
                       ))}
                       {/* illustrative FVG / order block zones */}
                       <rect x="236" y="232" width="560" height="26" fill="url(#heroUp)" />
-                      <line x1="236" y1="232" x2="796" y2="232" stroke="#089981" strokeOpacity="0.45" strokeDasharray="4 4" />
+                      <line x1="236" y1="232" x2="796" y2="232" stroke="#62c073" strokeOpacity="0.45" strokeDasharray="4 4" />
                       <rect x="326" y="124" width="440" height="22" fill="url(#heroDown)" />
-                      <line x1="326" y1="146" x2="766" y2="146" stroke="#f23645" strokeOpacity="0.4" strokeDasharray="4 4" />
+                      <line x1="326" y1="146" x2="766" y2="146" stroke="#ff6166" strokeOpacity="0.4" strokeDasharray="4 4" />
                       {/* candles from deterministic series */}
                       {chart.candles.map((c, i) => {
                         const up = c.c >= c.o;
-                        const col = up ? "#089981" : "#f23645";
+                        const col = up ? "#62c073" : "#ff6166";
                         const yO = chart.y(c.o);
                         const yC = chart.y(c.c);
                         const top = Math.min(yO, yC);
@@ -327,23 +327,23 @@ export default function LandingPage() {
                         );
                       })}
                       {/* moving average */}
-                      <path d={smaPath} fill="none" stroke="#448aff" strokeWidth="1.4" opacity="0.8" />
+                      <path d={smaPath} fill="none" stroke="#52a8ff" strokeWidth="1.4" opacity="0.8" />
                       {/* BOS marker */}
-                      <line x1="470" y1="112" x2="836" y2="112" stroke="#2962ff" strokeWidth="1" strokeDasharray="3 3" opacity="0.85" />
-                      <circle cx="742" cy="112" r="3" fill="#2962ff" />
-                      <text x="750" y="109" fontSize="9" fontWeight="700" fill="#448aff">
+                      <line x1="470" y1="112" x2="836" y2="112" stroke="#0072f5" strokeWidth="1" strokeDasharray="3 3" opacity="0.85" />
+                      <circle cx="742" cy="112" r="3" fill="#0072f5" />
+                      <text x="750" y="109" fontSize="9" fontWeight="700" fill="#52a8ff">
                         BOS
                       </text>
-                      <text x="330" y="250" fontSize="8.5" fontWeight="600" fill="#089981" opacity="0.9">
+                      <text x="330" y="250" fontSize="8.5" fontWeight="600" fill="#62c073" opacity="0.9">
                         FVG ▲
                       </text>
                       {/* last price tag (illustrative) */}
-                      <line x1={chart.last.x} y1={chart.y(chart.last.c)} x2="900" y2={chart.y(chart.last.c)} stroke="#089981" strokeDasharray="3 3" opacity="0.6" />
-                      <rect x="846" y={chart.y(chart.last.c) - 10} width="46" height="20" rx="4" fill="#089981" />
-                      <text x="869" y={chart.y(chart.last.c) + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#06120f">
+                      <line x1={chart.last.x} y1={chart.y(chart.last.c)} x2="900" y2={chart.y(chart.last.c)} stroke="#62c073" strokeDasharray="3 3" opacity="0.6" />
+                      <rect x="846" y={chart.y(chart.last.c) - 10} width="46" height="20" rx="4" fill="#62c073" />
+                      <text x="869" y={chart.y(chart.last.c) + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#0a0a0a">
                         illus.
                       </text>
-                      <text x="16" y="388" fontSize="8.5" fill="#6f7787">
+                      <text x="16" y="388" fontSize="8.5" fill="#878787">
                         Decorative illustration · simulated series · not live market data
                       </text>
                     </svg>
@@ -400,7 +400,7 @@ export default function LandingPage() {
         <div className="mx-auto w-full max-w-[1200px] px-5 py-20 sm:px-6 lg:py-28">
           <div className="grid gap-6 lg:grid-cols-[1.05fr_1fr] lg:items-end">
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#448aff]">Everything in one loop</p>
+              <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#52a8ff]">Everything in one loop</p>
               <h2 className="mt-3 text-[32px] font-medium leading-[1.08] tracking-[-0.03em] text-ink sm:text-[40px] lg:text-[46px]">
                 A full charting platform,
                 <br />
@@ -426,12 +426,12 @@ export default function LandingPage() {
                 {f.featured ? (
                   <div
                     className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full opacity-70 blur-3xl"
-                    style={{ background: "radial-gradient(circle, rgba(11,92,255,0.25), transparent 65%)" }}
+                    style={{ background: "radial-gradient(circle, rgba(0,114,245,0.25), transparent 65%)" }}
                     aria-hidden="true"
                   />
                 ) : null}
                 <div className="relative">
-                  <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-[10px] border border-line bg-surface-2 text-[#448aff]">
+                  <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-[10px] border border-line bg-surface-2 text-[#52a8ff]">
                     <f.icon size={17} />
                   </div>
                   <h3 className={f.featured ? "text-[22px] font-medium leading-[1.15] tracking-[-0.02em] text-ink sm:text-[26px]" : "text-[18px] font-medium leading-[1.25] tracking-[-0.015em] text-ink"}>
@@ -459,7 +459,7 @@ export default function LandingPage() {
         <div className="mx-auto w-full max-w-[1200px] px-5 py-20 sm:px-6 lg:py-28">
           <div className="grid gap-6 lg:grid-cols-[1fr_1fr] lg:items-start">
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#448aff]">The loop</p>
+              <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#52a8ff]">The loop</p>
               <h2 className="mt-3 text-[32px] font-medium leading-[1.08] tracking-[-0.03em] text-ink sm:text-[40px] lg:text-[46px]">The Process.</h2>
             </div>
             <p className="max-w-[480px] text-[15px] leading-[1.65] text-muted lg:justify-self-end">
@@ -475,7 +475,7 @@ export default function LandingPage() {
                   <span
                     className={
                       i === PROCESS.length - 1
-                        ? "flex h-[27px] w-[27px] items-center justify-center rounded-full border border-[#448aff]/40 bg-[#2962ff]/15 text-[#448aff]"
+                        ? "flex h-[27px] w-[27px] items-center justify-center rounded-full border border-[#52a8ff]/40 bg-[#0072f5]/15 text-[#52a8ff]"
                         : "flex h-[27px] w-[27px] items-center justify-center rounded-full border border-line bg-surface text-faint"
                     }
                   >
@@ -484,7 +484,7 @@ export default function LandingPage() {
                   <span className="font-mono text-[11px] font-semibold tracking-wide text-faint">{step.n}</span>
                 </div>
                 <h3 className="mt-6 flex items-center gap-2 text-[19px] font-medium tracking-[-0.015em] text-ink">
-                  <step.icon size={16} className="text-[#448aff]" /> {step.title}
+                  <step.icon size={16} className="text-[#52a8ff]" /> {step.title}
                 </h3>
                 <p className="mt-2.5 max-w-[270px] text-[14px] leading-[1.65] text-muted">{step.body}</p>
               </li>
@@ -506,7 +506,7 @@ export default function LandingPage() {
       <section id="data" className="scroll-mt-20">
         <div className="mx-auto w-full max-w-[1200px] px-5 py-20 sm:px-6 lg:py-28">
           <div className="max-w-[640px]">
-            <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#448aff]">Radical clarity about data</p>
+            <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#52a8ff]">Radical clarity about data</p>
             <h2 className="mt-3 text-[32px] font-medium leading-[1.08] tracking-[-0.03em] text-ink sm:text-[40px] lg:text-[46px]">Live, delayed or sample — always labelled.</h2>
             <p className="mt-4 text-[15px] leading-[1.65] text-muted">
               Every chart, quote, scan row and AI answer carries its data status. If a source is unavailable, Vantick tells you instead of quietly showing something else.
@@ -517,7 +517,7 @@ export default function LandingPage() {
             {DATA_CARDS.map((d) => (
               <article key={d.label} className="rounded-[14px] border border-line bg-surface p-6">
                 <div className="flex items-center justify-between">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-line bg-surface-2 text-[#448aff]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-line bg-surface-2 text-[#52a8ff]">
                     {d.status === "live" ? <Waves size={17} /> : d.status === "delayed" ? <Cloud size={17} /> : <FlaskConical size={17} />}
                   </div>
                   <StatusPill status={d.status} label={d.label} />
@@ -532,7 +532,7 @@ export default function LandingPage() {
             {PRINCIPLES.map((p) => (
               <div key={p.title} className="rounded-[14px] border border-line bg-bg-soft p-6">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-[9px] border border-line bg-surface text-[#448aff]">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-[9px] border border-line bg-surface text-[#52a8ff]">
                     <p.icon size={15} />
                   </span>
                   <h3 className="text-[15px] font-medium text-ink">{p.title}</h3>
@@ -549,7 +549,7 @@ export default function LandingPage() {
         <div className="mx-auto w-full max-w-[1200px] px-5 py-20 sm:px-6 lg:py-28">
           <div className="grid gap-6 lg:grid-cols-[1fr_1fr] lg:items-start">
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#448aff]">Simple access</p>
+              <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#52a8ff]">Simple access</p>
               <h2 className="mt-3 text-[32px] font-medium leading-[1.08] tracking-[-0.03em] text-ink sm:text-[40px] lg:text-[46px]">
                 Chart for free.
                 <br />
@@ -591,19 +591,19 @@ export default function LandingPage() {
                   "Everything persists locally — layouts, drawings, watchlists and preferences",
                 ].map((line) => (
                   <li key={line} className="flex items-start gap-2.5 py-3 text-[13.5px] leading-relaxed text-muted">
-                    <Check size={15} className="mt-0.5 shrink-0 text-[#448aff]" /> {line}
+                    <Check size={15} className="mt-0.5 shrink-0 text-[#52a8ff]" /> {line}
                   </li>
                 ))}
               </ul>
             </article>
 
-            <article className="relative overflow-hidden rounded-[16px] border border-accent/45 bg-[linear-gradient(180deg,rgba(41,98,255,0.16),rgba(19,23,34,0.92)_42%)] p-7 sm:p-9">
+            <article className="relative overflow-hidden rounded-[16px] border border-accent/45 bg-[linear-gradient(180deg,rgba(0,114,245,0.16),rgba(10,10,10,0.92)_42%)] p-7 sm:p-9">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h3 className="text-[20px] font-medium text-ink">Cloud account</h3>
                   <p className="mt-1.5 text-[14px] leading-relaxed text-muted">Optional Supabase sync for accounts, layouts, drawings and journal.</p>
                 </div>
-                <span className="shrink-0 rounded-full border border-accent/40 bg-accent/15 px-3 py-1 text-[12px] font-medium text-[#9db9ff]">Bring your own Supabase</span>
+                <span className="shrink-0 rounded-full border border-accent/40 bg-accent/15 px-3 py-1 text-[12px] font-medium text-[#52a8ff]">Bring your own Supabase</span>
               </div>
               <div className="mt-7 flex items-baseline gap-2">
                 <span className="text-[46px] font-medium leading-none tracking-[-0.03em] text-ink">$0</span>
@@ -626,7 +626,7 @@ export default function LandingPage() {
                   "No vendor lock-in: export and import your workspace as JSON",
                 ].map((line) => (
                   <li key={line} className="flex items-start gap-2.5 py-3 text-[13.5px] leading-relaxed text-muted">
-                    <Check size={15} className="mt-0.5 shrink-0 text-[#9db9ff]" /> {line}
+                    <Check size={15} className="mt-0.5 shrink-0 text-[#52a8ff]" /> {line}
                   </li>
                 ))}
               </ul>
@@ -642,7 +642,7 @@ export default function LandingPage() {
       <section id="faq" className="scroll-mt-20">
         <div className="mx-auto grid w-full max-w-[1200px] gap-10 px-5 py-20 sm:px-6 lg:grid-cols-[0.8fr_1.2fr] lg:py-28">
           <div>
-            <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#448aff]">Questions</p>
+            <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[#52a8ff]">Questions</p>
             <h2 className="mt-3 text-[32px] font-medium leading-[1.08] tracking-[-0.03em] text-ink sm:text-[40px] lg:text-[46px]">Built with trust in mind.</h2>
             <p className="mt-4 max-w-[360px] text-[15px] leading-[1.65] text-muted">Straight answers about data, accounts, the AI analyst and what Vantick will never do.</p>
           </div>
@@ -664,7 +664,7 @@ export default function LandingPage() {
       <section className="relative overflow-hidden border-t border-line">
         <div
           className="pointer-events-none absolute inset-0"
-          style={{ background: "radial-gradient(ellipse at top center, rgba(11,92,255,0.3), transparent 62%)" }}
+          style={{ background: "radial-gradient(ellipse at top center, rgba(0,114,245,0.3), transparent 62%)" }}
           aria-hidden="true"
         />
         <div className="relative mx-auto w-full max-w-[1200px] px-5 pt-24 text-center sm:px-6 lg:pt-28">
@@ -675,7 +675,7 @@ export default function LandingPage() {
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/dashboard"
-              className="focus-ring inline-flex h-[46px] items-center gap-2 rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white shadow-[0_10px_40px_-12px_#2962ff] transition hover:bg-accent-strong"
+              className="focus-ring inline-flex h-[46px] items-center gap-2 rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white shadow-[0_10px_40px_-12px_#0072f5] transition hover:bg-accent-strong"
             >
               Open the workspace <ArrowRight size={16} />
             </Link>

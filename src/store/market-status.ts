@@ -23,6 +23,14 @@ export interface MarketStatusEntry {
   routingReason: string | null;
   sessionNote?: string | null;
   marketOpen?: boolean | null;
+  /** Latest normalized book fields from the provider's live ticks/preview quote. */
+  bid?: number | null;
+  ask?: number | null;
+  spread?: number | null;
+  precision?: number | null;
+  priceBasis?: "bid" | "ask" | "mid" | null;
+  /** Provider timestamp (epoch ms) of the last tick. */
+  lastTickAt?: number | null;
   updatedAt: number;
 }
 
@@ -60,7 +68,7 @@ export function useMarketStatusEntry(key: string): MarketStatusEntry | undefined
 /** Initial honest state before any stream/poll result arrives. Polling providers are never labelled LIVE. */
 export function defaultConnectionState(provider: ProviderId): ConnectionState {
   if (provider === "demo") return "demo";
-  if (provider === "yahoo") return "delayed";
+  if (provider === "yahoo" || provider === "fxcm") return "delayed";
   return "polling";
 }
 

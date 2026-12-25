@@ -22,7 +22,9 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import Link from "next/link";
-import { Copy, Layers, Minus, Plus, RotateCcw, Settings2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Copy, Eye, EyeOff, Layers, Lock, LockOpen, Minus, Plus, RotateCcw, Settings2, Trash2 } from "lucide-react";
+import { SlkUiGlyph } from "@/components/chart/slk-tool-icons";
 import { BrandMark } from "@/components/brand";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { publishCrosshair, subscribeCrosshair } from "@/lib/client/crosshair-bus";
@@ -30,6 +32,7 @@ import { registerChartSnapshot } from "@/lib/client/chart-registry";
 import { toast } from "@/lib/client/toast";
 import { useLiveMarket } from "@/lib/client/use-live-market";
 import { mergeLiveTick } from "@/lib/live";
+import { useMarketStatusEntry } from "@/store/market-status";
 import { BarCloseTimer, BookQuote, UtcClock } from "./LiveStatus";
 import { DrawingSelectionToolbar } from "./DrawingSelectionToolbar";
 import { DrawingSettingsModal } from "./ObjectTreeDock";
@@ -58,7 +61,9 @@ import {
 } from "@/store/chart";
 import { usePreferences } from "@/store/preferences";
 import { getChartPalette, defaultDrawingColor, indicatorColors, withAlpha, type ChartPalette } from "./palette";
+import { resolveCandleColors } from "@/lib/chart/candle-colors";
 import { renderDrawingShape, type PxPoint } from "./drawing-shapes";
+import { targetPriceFor } from "@/lib/chart/position-settings";
 
 // Lightweight Charts v5 series APIs are generic over series type; this component manages
 // heterogeneous series collections, so a permissive alias keeps the plumbing readable.
@@ -243,6 +248,39 @@ function timeAxisLabel(time: number, intraday: boolean, app: Appearance): string
   return formatCrosshairTime(time, intraday, { timeZone: app.timeZone, hourFormat: app.timeFormat });
 }
 
+function CtxMenuButton({
+  icon,
+  label,
+  shortcut,
+  onClick,
+  disabled,
+  danger,
+}: {
+  icon: ReactNode;
+  label: ReactNode;
+  shortcut?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      onClick={onClick}
+      className={cls(
+        "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        danger ? "text-muted hover:bg-down/10 hover:text-down" : "text-muted hover:bg-surface-2 hover:text-ink",
+      )}
+    >
+      <span className="shrink-0 text-faint">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {shortcut ? <span className="ml-auto shrink-0 pl-2 text-[10.5px] text-faint">{shortcut}</span> : null}
+    </button>
+  );
+}
+
 export function PriceChart({
   slot,
   candles: baseCandles,
@@ -265,7 +303,9 @@ export function PriceChart({
   const activeTool = useChart((s) => s.activeTool);
   const magnet = useChart((s) => s.magnet);
   const allDrawings = useChart((s) => s.drawings);
+  const drawingClipboard = useChart((s) => s.drawingClipboard);
   const toolStyles = useChart((s) => s.toolStyles);
+  const router = useRouter();
   const volumeProfile = useChart((s) => s.volumeProfile);
   const smcOptions = useChart((s) => s.smcOptions);
   const live = useLiveMarket(slot.provider, slot.symbol, !replay);
@@ -276,6 +316,7 @@ export function PriceChart({
 
   const pal = getChartPalette(theme);
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
+  const statusEntry = useMarketStatusEntry(slotKey);
   const drawings = allDrawings[slotKey] ?? EMPTY_DRAWINGS;
   const clipId = `vt-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const sourceId = `chart-${paneIndex}`;
@@ -307,7 +348,9 @@ export function PriceChart({
   const [tick, setTick] = useState(0);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; price: number | null } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<
+    { kind: "chart"; x: number; y: number; price: number | null } | { kind: "drawing"; x: number; y: number; id: string } | null
+  >(null);
   const ctxMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Creation / drag state
@@ -315,7 +358,7 @@ export function PriceChart({
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const [hoverPoint, setHoverPoint] = useState<DrawingPoint | null>(null);
-  const dragRef = useRef<{ id: string; mode: number | "body"; startPoint: DrawingPoint; origin: DrawingPoint[] } | null>(null);
+  const dragRef = useRef<{ id: string; mode: number | "body" | "target" | "stop" | "width"; startPoint: DrawingPoint; origin: DrawingPoint[] } | null>(null);
   const [dragTick, setDragTick] = useState(0);
   const freehandRef = useRef<{ lastX: number; lastY: number } | null>(null);
   const finishDraftRef = useRef<() => void>(() => {});
@@ -428,8 +471,10 @@ export function PriceChart({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const pal = getChartPalette(usePreferences.getState().theme);
+    const themeMode = usePreferences.getState().theme;
+    const pal = getChartPalette(themeMode);
     const app = useChart.getState().appearance;
+    const candle = resolveCandleColors(app, themeMode);
     const inds = useChart.getState().indicators;
     const seedCandles = candlesRef.current;
 
@@ -453,13 +498,13 @@ export function PriceChart({
       mainSeries = chart.addSeries(
         CandlestickSeries,
         {
-          upColor: app.upColor,
-          downColor: app.downColor,
-          wickUpColor: app.wickUpColor,
-          wickDownColor: app.wickDownColor,
+          upColor: candle.up,
+          downColor: candle.down,
+          wickUpColor: candle.wickUp,
+          wickDownColor: candle.wickDown,
           borderVisible: app.borderVisible,
-          borderUpColor: app.borderUpColor,
-          borderDownColor: app.borderDownColor,
+          borderUpColor: candle.borderUp,
+          borderDownColor: candle.borderDown,
           priceLineVisible: app.showPriceLine,
           priceLineColor: app.priceLineColor ?? pal.accent,
           priceLineWidth: app.priceLineWidth,
@@ -471,8 +516,8 @@ export function PriceChart({
       mainSeries = chart.addSeries(
         BarSeries,
         {
-          upColor: app.upColor,
-          downColor: app.downColor,
+          upColor: candle.up,
+          downColor: candle.down,
           thinBars: false,
           priceLineVisible: app.showPriceLine,
           priceLineColor: app.priceLineColor ?? pal.accent,
@@ -514,12 +559,12 @@ export function PriceChart({
         BaselineSeries,
         {
           baseValue: { type: "price", price: firstClose },
-          topLineColor: app.upColor,
-          topFillColor1: withAlpha(app.upColor, 0.28),
-          topFillColor2: withAlpha(app.upColor, 0.03),
-          bottomLineColor: app.downColor,
-          bottomFillColor1: withAlpha(app.downColor, 0.03),
-          bottomFillColor2: withAlpha(app.downColor, 0.28),
+          topLineColor: candle.up,
+          topFillColor1: withAlpha(candle.up, 0.28),
+          topFillColor2: withAlpha(candle.up, 0.03),
+          bottomLineColor: candle.down,
+          bottomFillColor1: withAlpha(candle.down, 0.03),
+          bottomFillColor2: withAlpha(candle.down, 0.28),
           lineWidth: 2,
           priceLineVisible: app.showPriceLine,
           priceLineColor: app.priceLineColor ?? pal.accent,
@@ -712,6 +757,7 @@ export function PriceChart({
     if (!built) return;
     const app = appearance;
     const pal = getChartPalette(theme);
+    const candle = resolveCandleColors(app, theme);
     const styled = styleChartOptions(pal, app, intraday, app.showVolume ? { top: 0.08, bottom: 0.24 } : { top: 0.08, bottom: 0.08 });
     built.chart.applyOptions({
       ...styled,
@@ -732,16 +778,16 @@ export function PriceChart({
     if (built.kind === "candles") {
       built.mainSeries.applyOptions({
         ...commonSeriesStyle,
-        upColor: app.upColor,
-        downColor: app.downColor,
-        wickUpColor: app.wickUpColor,
-        wickDownColor: app.wickDownColor,
+        upColor: candle.up,
+        downColor: candle.down,
+        wickUpColor: candle.wickUp,
+        wickDownColor: candle.wickDown,
         borderVisible: app.borderVisible,
-        borderUpColor: app.borderUpColor,
-        borderDownColor: app.borderDownColor,
+        borderUpColor: candle.borderUp,
+        borderDownColor: candle.borderDown,
       });
     } else if (built.kind === "bars") {
-      built.mainSeries.applyOptions({ ...commonSeriesStyle, upColor: app.upColor, downColor: app.downColor });
+      built.mainSeries.applyOptions({ ...commonSeriesStyle, upColor: candle.up, downColor: candle.down });
     } else if (built.kind === "line") {
       built.mainSeries.applyOptions({ ...commonSeriesStyle, color: app.lineColor });
     } else if (built.kind === "area") {
@@ -749,12 +795,12 @@ export function PriceChart({
     } else {
       built.mainSeries.applyOptions({
         ...commonSeriesStyle,
-        topLineColor: app.upColor,
-        topFillColor1: withAlpha(app.upColor, 0.28),
-        topFillColor2: withAlpha(app.upColor, 0.03),
-        bottomLineColor: app.downColor,
-        bottomFillColor1: withAlpha(app.downColor, 0.03),
-        bottomFillColor2: withAlpha(app.downColor, 0.28),
+        topLineColor: candle.up,
+        topFillColor1: withAlpha(candle.up, 0.28),
+        topFillColor2: withAlpha(candle.up, 0.03),
+        bottomLineColor: candle.down,
+        bottomFillColor1: withAlpha(candle.down, 0.03),
+        bottomFillColor2: withAlpha(candle.down, 0.28),
       });
     }
 
@@ -1023,6 +1069,29 @@ export function PriceChart({
         finishDraftRef.current();
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && !typing && isActive && toolRef.current === "cursor") {
+        const k = e.key.toLowerCase();
+        if (k === "c" && selectedRef.current) {
+          e.preventDefault();
+          if (useChart.getState().copyDrawing(slotKeyRef.current, selectedRef.current)) toast("Drawing copied", { kind: "success", message: "Press Ctrl/Cmd+V to paste it on this chart." });
+          return;
+        }
+        if (k === "v" && useChart.getState().drawingClipboard) {
+          e.preventDefault();
+          const id = useChart.getState().pasteDrawing(slotKeyRef.current);
+          if (id) onSelectDrawing(id);
+          return;
+        }
+        if (k === "d" && selectedRef.current) {
+          const d = drawingsRef.current.find((x) => x.id === selectedRef.current);
+          if (d && !d.locked) {
+            e.preventDefault();
+            const id = useChart.getState().duplicateDrawing(slotKeyRef.current, d.id);
+            if (id) onSelectDrawing(id);
+            return;
+          }
+        }
+      }
       if ((e.key === "Delete" || e.key === "Backspace") && !typing && isActive && selectedRef.current) {
         const d = drawingsRef.current.find((x) => x.id === selectedRef.current);
         if (!d) return;
@@ -1103,7 +1172,7 @@ export function PriceChart({
       width,
       lineStyle,
       ...(defaultText !== undefined ? { text: defaultText } : {}),
-      ...(kind === "long" || kind === "short" ? { extra: { rr: 2 } } : {}),
+      ...(kind === "long" || kind === "short" ? { extra: { rr: 1 } } : {}),
     });
     setDraft(null);
     setHoverPoint(null);
@@ -1250,7 +1319,7 @@ export function PriceChart({
     setDragTick((v) => v + 1);
   }
 
-  function onHandlePointerDown(e: ReactPointerEvent<SVGCircleElement>, d: Drawing, index: number) {
+  function onHandlePointerDown(e: ReactPointerEvent<SVGElement>, d: Drawing, index: number | "target" | "stop" | "width") {
     if (toolRef.current !== "cursor") return;
     e.stopPropagation();
     onSelectDrawing(d.id);
@@ -1293,6 +1362,25 @@ export function PriceChart({
           }
           return { time, price };
         });
+        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
+      } else if (drag.mode === "target") {
+        const entry = d.points[0]?.price;
+        const stop = d.points[1]?.price;
+        if (entry !== undefined && stop !== undefined) {
+          const risk = Math.abs(entry - stop);
+          const dir = d.kind === "short" ? -1 : 1;
+          const reward = Math.abs((current.price - entry) * dir);
+          if (risk > 1e-12) {
+            const rr = Math.min(50, Math.max(0.1, reward / risk));
+            useChart.getState().updateDrawing(slotKeyRef.current, d.id, { extra: { ...d.extra, rr: Number(rr.toFixed(3)) } }, false);
+          }
+        }
+      } else if (drag.mode === "stop") {
+        // SLK's stop handle sits on the left edge: it moves the stop level only, not the box width.
+        const points = d.points.map((p, i) => (i === 1 ? { time: p.time, price: current.price } : p));
+        useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
+      } else if (drag.mode === "width") {
+        const points = d.points.map((p, i) => (i === 1 ? { time: current.time, price: p.price } : p));
         useChart.getState().updateDrawing(slotKeyRef.current, d.id, { points }, false);
       } else {
         const idx = drag.mode;
@@ -1346,6 +1434,9 @@ export function PriceChart({
   }
 
   const selected = selectedDrawingId ? drawings.find((d) => d.id === selectedDrawingId) ?? null : null;
+  const ctxDrawing = ctxMenu?.kind === "drawing" ? drawings.find((d) => d.id === ctxMenu.id) ?? null : null;
+  const everyDrawing = Object.values(allDrawings).flat();
+  const allDrawingsHidden = everyDrawing.length > 0 && everyDrawing.every((d) => d.hidden);
   const legendCandle = hoverIndex !== null ? candles[hoverIndex] ?? null : candles[candles.length - 1] ?? null;
   const lastBar = candles[candles.length - 1] ?? null;
   const readouts = useMemo(() => computeIndicatorReadouts(indicators, candles), [indicators, candles]);
@@ -1400,7 +1491,7 @@ export function PriceChart({
               : previewTool === "icon"
                 ? activeIconGlyph
                 : undefined,
-      extra: previewTool === "long" || previewTool === "short" ? { rr: 2 } : undefined,
+      extra: previewTool === "long" || previewTool === "short" ? { rr: 1 } : undefined,
       createdAt: "",
     };
     const px: PxPoint[] = [];
@@ -1421,11 +1512,12 @@ export function PriceChart({
         cursorMode: false,
         selected: false,
         palette: pal,
-        rr: 2,
+        rr: 1,
         barsBetween: (t0, t1) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
         onShapePointerDown: () => {},
         preview: true,
         allCandles: candles,
+        currentPrice: candles[candles.length - 1]?.close ?? null,
         toX: (t) => xOfTime(geom, t),
         toY: (p) => yOfPrice(geom, p),
       });
@@ -1450,7 +1542,7 @@ export function PriceChart({
           const p = g.built.mainSeries.coordinateToPrice(e.clientY - rect.top);
           if (p !== null && Number.isFinite(Number(p))) price = Number(p);
         }
-        setCtxMenu({ x: e.clientX, y: e.clientY, price });
+        setCtxMenu({ kind: "chart", x: e.clientX, y: e.clientY, price });
       }}
     >
       <div ref={containerRef} className="absolute inset-0" data-chart-canvas={paneIndex} />
@@ -1540,7 +1632,24 @@ export function PriceChart({
                 ))}
               </span>
             ) : null}
-            {!replay && appearance.showBidAsk ? <BookQuote provider={slot.provider} live={live} pal={pal} showSpread={appearance.showSpread} /> : null}
+            {!replay && appearance.showBidAsk ? (
+              <BookQuote
+                provider={slot.provider}
+                live={live}
+                pal={pal}
+                showSpread={appearance.showSpread}
+                book={
+                  slot.provider === "binance"
+                    ? undefined
+                    : {
+                        bid: statusEntry?.bid ?? null,
+                        ask: statusEntry?.ask ?? null,
+                        precision: statusEntry?.precision ?? null,
+                        basis: statusEntry?.priceBasis ?? null,
+                      }
+                }
+              />
+            ) : null}
             {!replay && appearance.showBarTimer && lastBar ? <BarCloseTimer timeframe={slot.timeframe} barOpenTime={lastBar.time} pal={pal} onExpire={onRetry} /> : null}
           </div>
         ) : null}
@@ -1685,17 +1794,28 @@ export function PriceChart({
                 cursorMode: (toolRef.current === "cursor" || toolRef.current === "eraser") && isActive,
                 selected: isSel,
                 palette: pal,
-                rr: d.extra?.rr ?? 2,
+                rr: d.extra?.rr ?? 1,
                 barsBetween: (t0, t1) => Math.abs(nearestIndex(candles, t1) - nearestIndex(candles, t0)),
                 onShapePointerDown,
                 allCandles: candles,
+                currentPrice: candles[candles.length - 1]?.close ?? null,
                 toX: (t) => xOfTime(geom, t),
                 toY: (p) => yOfPrice(geom, p),
               });
               if (!node) return null;
               return (
-                <g key={d.id} opacity={isSel ? 1 : 0.96}>
-                  {isSel ? <circle cx={px[0]!.x} cy={px[0]!.y} r={9} fill="none" stroke={withAlpha(d.color, 0.35)} strokeWidth={1} style={{ pointerEvents: "none" }} /> : null}
+                <g
+                  key={d.id}
+                  opacity={isSel ? 1 : 0.96}
+                  onContextMenu={(e) => {
+                    if (!isActive || toolRef.current !== "cursor" || draftRef.current) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onSelectDrawing(d.id);
+                    setCtxMenu({ kind: "drawing", x: e.clientX, y: e.clientY, id: d.id });
+                  }}
+                >
+                  {isSel && d.kind !== "long" && d.kind !== "short" ? <circle cx={px[0]!.x} cy={px[0]!.y} r={9} fill="none" stroke={withAlpha(d.color, 0.35)} strokeWidth={1} style={{ pointerEvents: "none" }} /> : null}
                   {node}
                 </g>
               );
@@ -1706,6 +1826,51 @@ export function PriceChart({
               ? (() => {
                   const px = pxByDrawing.get(selected.id);
                   if (!px || selected.kind === "brush" || selected.kind === "highlighter" || px.length > 8) return null;
+                  if (selected.kind === "long" || selected.kind === "short") {
+                    if (px.length < 2 || !geom) return null;
+                    // SLK Long / Short handles: target square and entry/stop circles on the left edge,
+                    // plus a square on the right edge that resizes the position box.
+                    const p0 = px[0]!;
+                    const p1 = px[1]!;
+                    const isLong = selected.kind === "long";
+                    const rr = Math.max(0.1, selected.extra?.rr ?? 1);
+                    const targetPrice = targetPriceFor(isLong, p0.price, p1.price, rr);
+                    const yT = yOfPrice(geom, targetPrice);
+                    const handleStroke = "#2962ff";
+                    const style = { pointerEvents: selected.locked ? ("none" as const) : ("all" as const), cursor: selected.locked ? "default" : "grab" };
+                    return (
+                      <g>
+                        {yT !== null ? (
+                          <rect
+                            x={p0.x - 4.5}
+                            y={yT - 4.5}
+                            width={9}
+                            height={9}
+                            rx={1.5}
+                            fill={pal.bg}
+                            stroke={handleStroke}
+                            strokeWidth={2}
+                            style={style}
+                            onPointerDown={(e) => onHandlePointerDown(e, selected, "target")}
+                          />
+                        ) : null}
+                        <circle cx={p0.x} cy={p0.y} r={4.5} fill={pal.bg} stroke={handleStroke} strokeWidth={2} style={style} onPointerDown={(e) => onHandlePointerDown(e, selected, 0)} />
+                        <circle cx={p0.x} cy={p1.y} r={4.5} fill={pal.bg} stroke={handleStroke} strokeWidth={2} style={style} onPointerDown={(e) => onHandlePointerDown(e, selected, "stop")} />
+                        <rect
+                          x={p1.x - 4.5}
+                          y={p0.y - 4.5}
+                          width={9}
+                          height={9}
+                          rx={1.5}
+                          fill={pal.bg}
+                          stroke={handleStroke}
+                          strokeWidth={2}
+                          style={style}
+                          onPointerDown={(e) => onHandlePointerDown(e, selected, "width")}
+                        />
+                      </g>
+                    );
+                  }
                   return px.map((p, i) => (
                     <circle
                       key={i}
@@ -1775,7 +1940,7 @@ export function PriceChart({
               onClick={() => zoomChart(0.8)}
               className="focus-ring flex h-6 w-6 items-center justify-center text-muted transition hover:bg-surface-2 hover:text-ink"
             >
-              <Plus size={13} />
+              <SlkUiGlyph name="zoomIn" size={13} />
             </button>
             <button
               type="button"
@@ -1784,7 +1949,7 @@ export function PriceChart({
               onClick={() => zoomChart(1.25)}
               className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
             >
-              <Minus size={13} />
+              <SlkUiGlyph name="zoomOut" size={13} />
             </button>
             <button
               type="button"
@@ -1793,7 +1958,7 @@ export function PriceChart({
               onClick={resetChartView}
               className="focus-ring flex h-6 w-6 items-center justify-center border-l border-line text-muted transition hover:bg-surface-2 hover:text-ink"
             >
-              <RotateCcw size={11} />
+              <SlkUiGlyph name="resetView" size={13} />
             </button>
           </div>
           <button
@@ -1827,66 +1992,206 @@ export function PriceChart({
         <div
           ref={ctxMenuRef}
           role="menu"
-          aria-label="Chart context menu"
-          className="fixed z-[85] w-[230px] rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up"
+          aria-label={ctxMenu.kind === "drawing" ? "Drawing context menu" : "Chart context menu"}
+          className="fixed z-[85] w-[238px] rounded-[10px] border border-line bg-surface p-1.5 shadow-[var(--c-shadow)] animate-fade-up"
           style={{
-            left: Math.max(8, Math.min(ctxMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 238)),
-            top: Math.max(8, Math.min(ctxMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 168)),
+            left: Math.max(8, Math.min(ctxMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 246)),
+            top: Math.max(8, Math.min(ctxMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - (ctxMenu.kind === "drawing" ? 410 : 380))),
           }}
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              resetChartView();
-              setCtxMenu(null);
-            }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-          >
-            <RotateCcw size={13} className="text-faint" /> Reset chart view
-            <span className="ml-auto text-[10.5px] text-faint">Alt + R</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={ctxMenu.price === null}
-            onClick={() => {
-              const p = ctxMenu.price;
-              if (p === null) return;
-              const raw = p >= 100 ? p.toFixed(2) : p >= 1 ? p.toFixed(4) : p.toFixed(5);
-              void navigator.clipboard?.writeText(raw).then(
-                () => toast("Price copied", { kind: "success", message: `${fmtPrice(p)} copied to clipboard.` }),
-                () => toast("Copy failed", { kind: "error", message: "Clipboard access was blocked by the browser." }),
+          {ctxMenu.kind === "drawing" && ctxDrawing ? (
+            (() => {
+              const d = ctxDrawing;
+              const label = drawingToolMeta(d.kind).label;
+              const alertPrice = d.points[0]?.price ?? d.points[d.points.length - 1]?.price ?? null;
+              return (
+                <>
+                  <CtxMenuButton
+                    icon={<Copy size={13} />}
+                    label="Clone"
+                    onClick={() => {
+                      const id = useChart.getState().duplicateDrawing(slotKey, d.id);
+                      if (id) onSelectDrawing(id);
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Copy size={13} />}
+                    label="Copy"
+                    shortcut="Ctrl + C"
+                    onClick={() => {
+                      if (useChart.getState().copyDrawing(slotKey, d.id)) toast("Drawing copied", { kind: "success", message: "Press Ctrl/Cmd+V to paste it on this chart." });
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={d.locked ? <Lock size={13} /> : <LockOpen size={13} />}
+                    label={d.locked ? "Unlock" : "Lock"}
+                    onClick={() => {
+                      useChart.getState().updateDrawing(slotKey, d.id, { locked: !d.locked }, true);
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={d.hidden ? <Eye size={13} /> : <EyeOff size={13} />}
+                    label={d.hidden ? "Show" : "Hide"}
+                    onClick={() => {
+                      useChart.getState().updateDrawing(slotKey, d.id, { hidden: !d.hidden }, true);
+                      if (!d.hidden) onSelectDrawing(null);
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <div className="my-1 h-px bg-line" aria-hidden="true" />
+                  <CtxMenuButton
+                    icon={<Layers size={13} />}
+                    label="Bring to front"
+                    onClick={() => {
+                      useChart.getState().reorderDrawing(slotKey, d.id, "front");
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Layers size={13} />}
+                    label="Send to back"
+                    onClick={() => {
+                      useChart.getState().reorderDrawing(slotKey, d.id, "back");
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <div className="my-1 h-px bg-line" aria-hidden="true" />
+                  <CtxMenuButton
+                    icon={<Plus size={13} />}
+                    label={`Add alert on ${label.toLowerCase()}…`}
+                    disabled={alertPrice === null}
+                    onClick={() => {
+                      setCtxMenu(null);
+                      if (alertPrice === null) return;
+                      router.push(
+                        `/alerts?new=1&provider=${slot.provider}&symbol=${encodeURIComponent(slot.symbol)}&timeframe=${slot.timeframe}&conditionType=price_above&threshold=${alertPrice}`,
+                      );
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Layers size={13} />}
+                    label="Object tree"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      onOpenObjects?.();
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Trash2 size={13} />}
+                    label="Remove"
+                    shortcut="Del"
+                    danger
+                    onClick={() => {
+                      useChart.getState().removeDrawing(slotKey, d.id);
+                      if (selectedRef.current === d.id) onSelectDrawing(null);
+                      setCtxMenu(null);
+                    }}
+                  />
+                  <CtxMenuButton
+                    icon={<Settings2 size={13} />}
+                    label="Settings…"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      onSelectDrawing(d.id);
+                      setDrawingSettingsOpen(true);
+                    }}
+                  />
+                </>
               );
-              setCtxMenu(null);
-            }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Copy size={13} className="text-faint" /> Copy price {ctxMenu.price !== null ? fmtPrice(ctxMenu.price) : ""}
-          </button>
-          <div className="my-1 h-px bg-line" aria-hidden="true" />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setCtxMenu(null);
-              onOpenObjects?.();
-            }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-          >
-            <Layers size={13} className="text-faint" /> Object tree
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setCtxMenu(null);
-              onOpenChartSettings?.();
-            }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-          >
-            <Settings2 size={13} className="text-faint" /> Settings…
-          </button>
+            })()
+          ) : ctxMenu.kind === "chart" ? (
+            <>
+              <CtxMenuButton
+                icon={<RotateCcw size={13} />}
+                label="Reset chart view"
+                shortcut="Alt + R"
+                onClick={() => {
+                  resetChartView();
+                  setCtxMenu(null);
+                }}
+              />
+              <CtxMenuButton
+                icon={<Copy size={13} />}
+                label={`Copy price ${ctxMenu.price !== null ? fmtPrice(ctxMenu.price) : ""}`}
+                disabled={ctxMenu.price === null}
+                onClick={() => {
+                  const p = ctxMenu.price;
+                  if (p === null) return;
+                  const raw = p >= 100 ? p.toFixed(2) : p >= 1 ? p.toFixed(4) : p.toFixed(5);
+                  void navigator.clipboard?.writeText(raw).then(
+                    () => toast("Price copied", { kind: "success", message: `${fmtPrice(p)} copied to clipboard.` }),
+                    () => toast("Copy failed", { kind: "error", message: "Clipboard access was blocked by the browser." }),
+                  );
+                  setCtxMenu(null);
+                }}
+              />
+              <CtxMenuButton
+                icon={<Copy size={13} />}
+                label="Paste"
+                shortcut="Ctrl + V"
+                disabled={!drawingClipboard}
+                onClick={() => {
+                  const id = useChart.getState().pasteDrawing(slotKey);
+                  if (id) onSelectDrawing(id);
+                  setCtxMenu(null);
+                }}
+              />
+              <CtxMenuButton
+                icon={<Plus size={13} />}
+                label={`Add alert on ${display} at ${ctxMenu.price !== null ? fmtPrice(ctxMenu.price) : "price"}…`}
+                disabled={ctxMenu.price === null}
+                onClick={() => {
+                  const p = ctxMenu.price;
+                  setCtxMenu(null);
+                  if (p === null) return;
+                  router.push(
+                    `/alerts?new=1&provider=${slot.provider}&symbol=${encodeURIComponent(slot.symbol)}&timeframe=${slot.timeframe}&conditionType=price_above&threshold=${p}`,
+                  );
+                }}
+              />
+              <div className="my-1 h-px bg-line" aria-hidden="true" />
+              <CtxMenuButton
+                icon={<Layers size={13} />}
+                label="Object tree"
+                onClick={() => {
+                  setCtxMenu(null);
+                  onOpenObjects?.();
+                }}
+              />
+              <CtxMenuButton
+                icon={allDrawingsHidden ? <Eye size={13} /> : <EyeOff size={13} />}
+                label={allDrawingsHidden ? "Show all drawings" : "Hide all drawings"}
+                disabled={everyDrawing.length === 0}
+                onClick={() => {
+                  useChart.getState().patchAllDrawings({ hidden: !allDrawingsHidden });
+                  setCtxMenu(null);
+                }}
+              />
+              <CtxMenuButton
+                icon={<Trash2 size={13} />}
+                label={`Remove ${drawings.length} drawing${drawings.length === 1 ? "" : "s"}`}
+                disabled={drawings.length === 0}
+                danger
+                onClick={() => {
+                  useChart.getState().clearContextDrawings(slotKey);
+                  onSelectDrawing(null);
+                  setCtxMenu(null);
+                }}
+              />
+              <div className="my-1 h-px bg-line" aria-hidden="true" />
+              <CtxMenuButton
+                icon={<Settings2 size={13} />}
+                label="Settings…"
+                onClick={() => {
+                  setCtxMenu(null);
+                  onOpenChartSettings?.();
+                }}
+              />
+            </>
+          ) : null}
         </div>
       ) : null}
 

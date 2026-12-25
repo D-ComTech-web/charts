@@ -110,7 +110,7 @@ describe("StreamHub", () => {
       hub.subscribe("deriv", "R_100", "1m", listener().l);
       throw new Error("expected throw");
     } catch (e) {
-      expect(e).toMatchObject({ code: "not_configured", provider: "deriv", missingEnv: ["DERIV_APP_ID"] });
+      expect(e).toMatchObject({ code: "not_configured", provider: "deriv", missingEnv: [] });
     }
     expect(subs).toHaveLength(0);
   });

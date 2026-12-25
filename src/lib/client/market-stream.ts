@@ -183,10 +183,21 @@ function baseEntry(slot: ChartSlot, provider: ProviderId, symbol: string, patch:
 function mapServerState(state: string): ConnectionState {
   if (state === "connected") return "live";
   if (state === "idle") return "connecting";
+  if (state === "authentication_error") return "auth_error";
+  if (state === "subscription_error") return "subscription_error";
+  if (state === "rate_limited") return "rate_limited";
   if (state === "connecting" || state === "reconnecting" || state === "degraded" || state === "stale" || state === "offline") {
     return state;
   }
   return "connecting";
+}
+
+function errorCodeToState(code: string | undefined): ConnectionState {
+  if (code === "authentication_error") return "auth_error";
+  if (code === "rate_limited") return "rate_limited";
+  if (code === "subscription_error") return "subscription_error";
+  if (code === "not_configured") return "not_configured";
+  return "offline";
 }
 
 /**
@@ -212,7 +223,7 @@ export function useMarketStream(slot: ChartSlot, query: QuerySnapshot): void {
         store.setEntry(
           slotKey,
           baseEntry(slot, slot.provider, slot.symbol, {
-            state: code === "not_configured" ? "not_configured" : "offline",
+            state: errorCodeToState(code),
             error: errorText(query.error),
             transport: "none",
           }),
@@ -255,7 +266,9 @@ export function useMarketStream(slot: ChartSlot, query: QuerySnapshot): void {
     }
 
     if (!streamingAvailable) {
-      store.setEntry(slotKey, baseEntry(slot, provider, nativeSymbol, { ...basePatch, state: "polling", transport: "polling" }));
+      // Delayed providers (FXCM archive, Yahoo) are never labelled LIVE or plain polling.
+      const state: ConnectionState = data.delayed || provider === "fxcm" ? "delayed" : "polling";
+      store.setEntry(slotKey, baseEntry(slot, provider, nativeSymbol, { ...basePatch, state, transport: "polling" }));
       return () => {
         useMarketStatusStore.getState().removeEntry(slotKey);
       };
@@ -358,16 +371,33 @@ export function useMarketStream(slot: ChartSlot, query: QuerySnapshot): void {
               const merged = mergeLiveCandle(prev, incoming, { mode: "snapshot", now: receivedAt });
               return merged.action === "ignore" ? prev : merged.candles;
             });
-            patchStatus({ lastUpdate: receivedAt, lastMessageAt: receivedAt, error: null });
+            patchStatus({
+              lastUpdate: receivedAt,
+              lastMessageAt: receivedAt,
+              lastTickAt: incoming.time * 1000,
+              error: null,
+              ...(incoming.precision !== undefined ? { precision: incoming.precision } : {}),
+              ...(incoming.basis ? { priceBasis: incoming.basis } : {}),
+            });
           } else if (msg.event === "tick" && msg.payload && typeof msg.payload === "object") {
-            const payload = msg.payload as { price?: number; time?: number };
+            const payload = msg.payload as { price?: number; time?: number; bid?: number; ask?: number; mid?: number; spread?: number; precision?: number; basis?: "bid" | "ask" | "mid" };
             if (typeof payload.price !== "number" || typeof payload.time !== "number") return;
             const step = timeframeSeconds(slot.timeframe);
             applyCandles((prev) => {
               const merged = applyTickToCandles(prev, { price: payload.price!, time: payload.time! }, step, { now: receivedAt });
               return merged.action === "ignore" ? prev : merged.candles;
             });
-            patchStatus({ lastUpdate: receivedAt, lastMessageAt: receivedAt, error: null });
+            patchStatus({
+              lastUpdate: receivedAt,
+              lastMessageAt: receivedAt,
+              lastTickAt: payload.time * 1000,
+              error: null,
+              ...(typeof payload.bid === "number" ? { bid: payload.bid } : {}),
+              ...(typeof payload.ask === "number" ? { ask: payload.ask } : {}),
+              ...(typeof payload.spread === "number" ? { spread: payload.spread } : {}),
+              ...(typeof payload.precision === "number" ? { precision: payload.precision } : {}),
+              ...(payload.basis ? { priceBasis: payload.basis } : {}),
+            });
           }
         },
         onStateChange: onSnapshot,

@@ -65,8 +65,11 @@ export function timeframeLabel(tf: Timeframe): string {
   return TIMEFRAMES.find((t) => t.id === tf)?.label ?? tf;
 }
 
-export type ProviderId = "binance" | "twelvedata" | "deriv" | "yahoo" | "demo";
-export const PROVIDER_IDS: ProviderId[] = ["binance", "twelvedata", "deriv", "yahoo", "demo"];
+export type ProviderId = "binance" | "oanda" | "fxcm" | "twelvedata" | "deriv" | "yahoo" | "demo";
+export const PROVIDER_IDS: ProviderId[] = ["binance", "oanda", "fxcm", "deriv", "twelvedata", "yahoo", "demo"];
+
+/** Which side of the book (or the midpoint) a price series represents. Never conflate these. */
+export type PriceBasis = "bid" | "ask" | "mid";
 
 /** Data provenance class. `live` only applies to real-time market data; sample data is always `sample`. */
 export type DataStatus = "live" | "delayed" | "sample";
@@ -87,7 +90,10 @@ export type ConnectionState =
   | "delayed"
   | "offline"
   | "demo"
-  | "not_configured";
+  | "not_configured"
+  | "auth_error"
+  | "rate_limited"
+  | "subscription_error";
 
 export const CONNECTION_STATE_LABEL: Record<ConnectionState, string> = {
   connecting: "CONNECTING",
@@ -100,23 +106,38 @@ export const CONNECTION_STATE_LABEL: Record<ConnectionState, string> = {
   offline: "OFFLINE",
   demo: "DEMO",
   not_configured: "NOT CONFIGURED",
+  auth_error: "AUTH ERROR",
+  rate_limited: "RATE LIMITED",
+  subscription_error: "SUBSCRIPTION ERROR",
 };
 
 export const PROVIDERS: { id: ProviderId; label: string; status: DataStatus; note: string }[] = [
   { id: "binance", label: "Binance", status: "live", note: "Spot crypto · REST history + live WebSocket klines (public market data)" },
   {
+    id: "oanda",
+    label: "OANDA",
+    status: "live",
+    note: "Forex & precious metals · v20 REST history + pricing stream · requires OANDA_API_TOKEN, OANDA_ACCOUNT_ID and OANDA_ENVIRONMENT",
+  },
+  {
+    id: "fxcm",
+    label: "FXCM",
+    status: "delayed",
+    note: "Forex · FXCM public weekly candle archive (delayed) · optional operator-configured stream relay",
+  },
+  {
     id: "twelvedata",
     label: "Twelve Data",
     status: "live",
-    note: "Forex, metals, commodities, stocks & indices · REST history + live price stream · requires TWELVE_DATA_API_KEY",
+    note: "Legacy: no longer used for default forex routing · stocks, indices & commodities · REST history + live stream · requires TWELVE_DATA_API_KEY",
   },
   {
     id: "deriv",
     label: "Deriv",
     status: "live",
-    note: "Synthetic indices · historical candles & ticks + live tick stream · requires DERIV_APP_ID",
+    note: "Synthetic indices · public market-data WebSocket: symbol discovery, historical candles & ticks, live candle/tick stream",
   },
-  { id: "yahoo", label: "Yahoo Finance", status: "delayed", note: "Forex, stocks, indices & commodities · delayed / unofficial" },
+  { id: "yahoo", label: "Yahoo Finance", status: "delayed", note: "Stocks, indices & commodities · delayed / unofficial" },
   { id: "demo", label: "DEMO (sample data)", status: "sample", note: "Deterministic synthetic series for development only — never real market data" },
 ];
 
@@ -151,6 +172,20 @@ export interface Candle {
   synthetic?: boolean;
   /** True when the previous bar is further away than the timeframe expects (data gap). */
   gap?: boolean;
+  /** Provider that produced this bar (same as `source`; explicit for normalized payloads). */
+  provider?: ProviderId;
+  /** Provider-native symbol the bar was requested with (e.g. EUR_USD, EURUSD, R_100). */
+  symbol?: string;
+  /** Timeframe this bar belongs to (set when the bar was built or aggregated). */
+  timeframe?: Timeframe;
+  /** Which price side the OHLC series represents. Bars built from bid/ask are mid unless stated. */
+  basis?: PriceBasis;
+  /** Decimal precision published by the provider for this instrument. */
+  precision?: number;
+  /** Ask close minus bid close at bar close, when the provider reports both sides. */
+  spreadAtClose?: number;
+  /** Server epoch ms when the bar was received from the provider. */
+  receivedAt?: number;
 }
 
 export interface Instrument {
@@ -191,6 +226,13 @@ export interface Quote {
   providerSymbol?: string;
   delayed?: boolean;
   synthetic?: boolean;
+  /** Normalized book fields. Bid/ask/mid stay distinct; `price` is the published mid or last. */
+  bid?: number;
+  ask?: number;
+  mid?: number;
+  spread?: number;
+  precision?: number;
+  basis?: PriceBasis;
 }
 
 export interface BookQuote {
@@ -205,9 +247,27 @@ export interface BookQuote {
   status: DataStatus;
 }
 
+/**
+ * Normalized tick. `price` keeps the legacy meaning (the price shown on the chart: mid when both
+ * sides are published, otherwise the provider quote). Bid, ask, mid, last and spread are kept distinct.
+ */
 export interface Tick {
+  /** Unix epoch seconds (UTC) of the provider timestamp. */
   time: number;
   price: number;
+  provider?: ProviderId;
+  symbol?: string;
+  bid?: number;
+  ask?: number;
+  mid?: number;
+  last?: number;
+  spread?: number;
+  precision?: number;
+  /** Original provider timestamp in epoch ms (UTC), before any normalization. */
+  providerTimestampMs?: number;
+  /** Server epoch ms when the tick was received. */
+  receivedAt?: number;
+  basis?: PriceBasis;
 }
 
 export function isTimeframe(value: unknown): value is Timeframe {
@@ -215,11 +275,19 @@ export function isTimeframe(value: unknown): value is Timeframe {
 }
 
 export function isProvider(value: unknown): value is ProviderId {
-  return value === "binance" || value === "twelvedata" || value === "deriv" || value === "yahoo" || value === "demo";
+  return (
+    value === "binance" ||
+    value === "oanda" ||
+    value === "fxcm" ||
+    value === "twelvedata" ||
+    value === "deriv" ||
+    value === "yahoo" ||
+    value === "demo"
+  );
 }
 
 export function isDelayedProvider(provider: ProviderId): boolean {
-  return provider === "yahoo";
+  return provider === "yahoo" || provider === "fxcm";
 }
 
 export function isDemoProvider(provider: ProviderId): boolean {

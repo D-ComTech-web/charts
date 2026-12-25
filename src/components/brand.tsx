@@ -5,7 +5,7 @@ import Link from "next/link";
 export function BrandMark({ size = 30 }: { size?: number }) {
   return (
     <span
-      className="inline-flex items-center justify-center rounded-[10px] bg-gradient-to-br from-accent to-[#0ea5e9] shadow-[0_6px_20px_-6px_var(--c-accent)]"
+      className="inline-flex items-center justify-center rounded-[10px] bg-gradient-to-br from-[#0072f5] to-[#52a8ff] shadow-[0_6px_20px_-6px_var(--c-accent)]"
       style={{ width: size, height: size }}
       aria-hidden="true"
     >

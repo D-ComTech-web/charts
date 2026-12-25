@@ -9,6 +9,7 @@ import {
   BellRing,
   Brain,
   Calculator,
+  CalendarDays,
   Check,
   ChevronDown,
   Eye,
@@ -18,6 +19,7 @@ import {
   LockOpen,
   PanelRight,
   Plus,
+  Radar,
   Send,
   SlidersHorizontal,
   Sparkles,
@@ -31,6 +33,11 @@ import {
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { ObjectsDataDock } from "./ObjectTreeDock";
+import { SlkGlyphPicker } from "./SlkGlyphPicker";
+import { SlkGlyph } from "./slk-tool-icons";
+import { iconGlyphLabel, parseIconGlyph } from "@/lib/slk-glyphs";
+import { BiasAlertsPanel } from "./BiasAlertsPanel";
+import { NewsCalendarPanel, useCalendarFeed } from "./NewsCalendarPanel";
 import { Badge, Button, EmptyState, Field, Input, Select, Toggle } from "@/components/ui";
 import { fetchAiStatus, streamAi } from "@/lib/client/api";
 import { useQuotes } from "@/lib/client/queries";
@@ -39,6 +46,7 @@ import { buildAnalysisContext } from "@/lib/ai-context";
 import { ALERT_CONDITIONS, alertConditionDef, type AlertConditionType } from "@/lib/alerts";
 import { cls, fmtDateTime, fmtPct, fmtPrice } from "@/lib/format";
 import { INDICATOR_DEFS, indicatorDef, latestIndicatorSnapshot, type IndicatorType } from "@/lib/indicators";
+import { calendarRangeLabel } from "@/lib/market/economic-calendar";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
 import { calculateLotSize, formatLotSize, formatPipSize, pipSizeForAssetClass, unitLabelForSlot, type RiskMode, type StopMode } from "@/lib/lot-size";
 import { analyzeStructure } from "@/lib/structure";
@@ -50,7 +58,7 @@ import { DRAWING_TOOLS, drawingContextKey, drawingToolMeta, useChart, type Chart
 import { usePreferences } from "@/store/preferences";
 import { useWatchlist } from "@/store/watchlist";
 
-export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "alerts" | "ai" | "lots";
+export type PanelTab = "watchlist" | "objects" | "indicators" | "structure" | "alerts" | "bias" | "news" | "ai" | "lots";
 
 const EMPTY: Drawing[] = [];
 
@@ -115,6 +123,18 @@ const KIND_ICON: Partial<Record<DrawingKind, string>> = {
   anchoredVolumeProfile: "vp",
   icon: "◉",
 };
+
+/** Object-row marker: SLK emoji image or icon glyph for Icon drawings, the compact text hint otherwise. */
+function DrawingRowGlyph({ kind, text, color }: { kind: DrawingKind; text?: string; color: string }) {
+  if (kind !== "icon") return <>{KIND_ICON[kind] ?? "•"}</>;
+  const glyph = parseIconGlyph(text);
+  if (glyph.kind === "emoji") {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={glyph.src} alt="" width={16} height={16} draggable={false} className="select-none" />;
+  }
+  if (glyph.kind === "icon") return <SlkGlyph markup={glyph.markup} size={16} className="text-ink" />;
+  return <span style={{ color }}>{glyph.text}</span>;
+}
 
 // ---------------------------------------------------------------------------
 // Indicator manager (used in the side panel and the toolbar modal)
@@ -325,7 +345,7 @@ export function IndicatorManager() {
                       <input
                         type="color"
                         aria-label={`${def.label} colour`}
-                        value={/^#[0-9a-fA-F]{6}$/.test(ind.color ?? "") ? ind.color! : /^#[0-9a-fA-F]{6}$/.test(def.colors[0] ?? "") ? def.colors[0]! : "#2962ff"}
+                        value={/^#[0-9a-fA-F]{6}$/.test(ind.color ?? "") ? ind.color! : /^#[0-9a-fA-F]{6}$/.test(def.colors[0] ?? "") ? def.colors[0]! : "#0072f5"}
                         onChange={(e) => setIndicatorStyle(ind.id, { color: e.target.value })}
                         className="h-6 w-7 cursor-pointer rounded border border-line bg-surface p-0.5"
                       />
@@ -463,12 +483,14 @@ function WatchlistPanel({
   }, [menuOpen]);
 
   const symbolsByProvider = useMemo(() => {
-    const groups: Record<ProviderId, string[]> = { binance: [], twelvedata: [], deriv: [], yahoo: [], demo: [] };
+    const groups: Record<ProviderId, string[]> = { binance: [], oanda: [], fxcm: [], twelvedata: [], deriv: [], yahoo: [], demo: [] };
     for (const it of items) groups[it.provider].push(it.symbol);
     return groups;
   }, [items]);
 
   const binanceQ = useQuotes("binance", symbolsByProvider.binance, quotesPollMs);
+  const oandaQ = useQuotes("oanda", symbolsByProvider.oanda, quotesPollMs);
+  const fxcmQ = useQuotes("fxcm", symbolsByProvider.fxcm, quotesPollMs);
   const twelvedataQ = useQuotes("twelvedata", symbolsByProvider.twelvedata, quotesPollMs);
   const derivQ = useQuotes("deriv", symbolsByProvider.deriv, quotesPollMs);
   const yahooQ = useQuotes("yahoo", symbolsByProvider.yahoo, quotesPollMs);
@@ -478,6 +500,8 @@ function WatchlistPanel({
     const map = new Map<string, { price: number; changePercent: number; status: string }>();
     for (const [provider, q] of [
       ["binance", binanceQ.data],
+      ["oanda", oandaQ.data],
+      ["fxcm", fxcmQ.data],
       ["twelvedata", twelvedataQ.data],
       ["deriv", derivQ.data],
       ["yahoo", yahooQ.data],
@@ -486,7 +510,7 @@ function WatchlistPanel({
       for (const quote of q?.quotes ?? []) map.set(`${provider}:${quote.symbol}`, quote);
     }
     return map;
-  }, [binanceQ.data, yahooQ.data, demoQ.data]);
+  }, [binanceQ.data, oandaQ.data, fxcmQ.data, yahooQ.data, demoQ.data]);
 
   const anyLoading = binanceQ.isFetching || yahooQ.isFetching || demoQ.isFetching;
   const allError = items.length > 0 && binanceQ.isError && yahooQ.isError && demoQ.isError;
@@ -702,7 +726,7 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
               <Field label="Colour">
                 <input
                   type="color"
-                  value={/^#[0-9a-fA-F]{6}$/.test(selected.color) ? selected.color : "#2962ff"}
+                  value={/^#[0-9a-fA-F]{6}$/.test(selected.color) ? selected.color : "#0072f5"}
                   onChange={(e) => patchStyle({ color: e.target.value })}
                   className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
                   aria-label="Drawing colour"
@@ -730,6 +754,18 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                 <option value="dotted">Dotted</option>
               </Select>
             </Field>
+            {selected.kind === "icon" ? (
+              <Field label="Marker glyph">
+                <div className="space-y-1.5">
+                  <p className="text-[11px] text-muted">
+                    Current marker: <span className="font-medium text-ink">{iconGlyphLabel(selected.text)}</span>
+                  </p>
+                  <div className="overflow-hidden rounded-lg border border-line">
+                    <SlkGlyphPicker value={selected.text ?? ""} onPick={(encoded) => patch(selected.id, { text: encoded })} inline />
+                  </div>
+                </div>
+              </Field>
+            ) : null}
             {selected.kind === "text" ||
             selected.kind === "note" ||
             selected.kind === "callout" ||
@@ -740,7 +776,6 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
             selected.kind === "priceNote" ||
             selected.kind === "priceLabel" ||
             selected.kind === "flagMark" ||
-            selected.kind === "icon" ||
             selected.kind === "arrowUp" ||
             selected.kind === "arrowDown" ||
             selected.kind === "arrowMarker" ? (
@@ -750,26 +785,22 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                     ? "Text"
                     : selected.kind === "callout"
                       ? "Callout text"
-                      : selected.kind === "icon"
-                        ? "Marker glyph"
-                        : selected.kind === "priceNote"
-                          ? "Sub-label (optional)"
-                          : "Label (optional)"
+                      : selected.kind === "priceNote"
+                        ? "Sub-label (optional)"
+                        : "Label (optional)"
                 }
               >
                 <Input
                   value={selected.text ?? ""}
-                  maxLength={selected.kind === "icon" ? 4 : 120}
+                  maxLength={120}
                   placeholder={
                     selected.kind === "text" || selected.kind === "note"
                       ? "Note text"
                       : selected.kind === "callout"
                         ? "Callout text"
-                        : selected.kind === "icon"
-                          ? "◉"
-                          : selected.kind === "priceNote"
-                            ? "e.g. Target zone"
-                            : "e.g. Weekly open"
+                        : selected.kind === "priceNote"
+                          ? "e.g. Target zone"
+                          : "e.g. Weekly open"
                   }
                   onChange={(e) => patch(selected.id, { text: e.target.value })}
                   className="h-8 text-xs"
@@ -852,11 +883,15 @@ function ObjectsPanel({ slotKey, selectedDrawingId, onSelectDrawing }: { slotKey
                 >
                   <button type="button" onClick={() => onSelectDrawing(isSel ? null : d.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title={meta.hint}>
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-[10px] font-semibold" style={{ color: d.color }}>
-                      {KIND_ICON[d.kind] ?? "•"}
+                      <DrawingRowGlyph kind={d.kind} text={d.text} color={d.color} />
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate text-xs font-medium text-ink">
-                        {d.kind === "text" || d.kind === "note" || d.kind === "callout" || d.kind === "icon" ? d.text?.trim() || meta.label : meta.label}
+                        {d.kind === "icon"
+                          ? iconGlyphLabel(d.text)
+                          : d.kind === "text" || d.kind === "note" || d.kind === "callout"
+                            ? d.text?.trim() || meta.label
+                            : meta.label}
                       </span>
                       <span className="block text-[10px] text-faint">
                         {d.points[0] ? `${fmtPrice(d.points[0].price)} · ${fmtDateTime(d.points[0].time * 1000)}` : ""}
@@ -1750,7 +1785,7 @@ function AiPanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] }) {
               aria-label="Send question"
               disabled={!input.trim()}
               onClick={() => void send()}
-              className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-white transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Send size={14} />
             </button>
@@ -1777,6 +1812,8 @@ const TAB_TITLES: Record<PanelTab, string> = {
   indicators: "Indicators",
   structure: "Structure",
   alerts: "Alerts",
+  bias: "Bias alerts",
+  news: "News",
   ai: "AI analyst",
   lots: "Lot size",
 };
@@ -1787,6 +1824,8 @@ const TAB_ICONS: Record<PanelTab, LucideIcon> = {
   indicators: SlidersHorizontal,
   structure: TrendingUp,
   alerts: BellRing,
+  bias: Radar,
+  news: CalendarDays,
   ai: Sparkles,
   lots: Calculator,
 };
@@ -1800,6 +1839,7 @@ export function ChartSidePanel({
   onTab,
   onClose,
   onSelectInstrument,
+  onDrawingCreated,
   className,
 }: {
   slot: ChartSlot;
@@ -1810,6 +1850,7 @@ export function ChartSidePanel({
   onTab: (t: PanelTab) => void;
   onClose: () => void;
   onSelectInstrument?: (provider: ProviderId, symbol: string) => void;
+  onDrawingCreated?: (drawingId: string) => void;
   className?: string;
 }) {
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
@@ -1818,7 +1859,9 @@ export function ChartSidePanel({
     const activeTab = tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     activeTab?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [tab]);
-  const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "ai" || tab === "objects";
+  const calendarQuery = useCalendarFeed(tab === "news");
+  const newsRange = tab === "news" && calendarQuery.data ? calendarRangeLabel(calendarQuery.data.events) : "";
+  const isFlexBody = tab === "watchlist" || tab === "alerts" || tab === "bias" || tab === "news" || tab === "ai" || tab === "objects";
   let body: ReactNode;
   if (tab === "watchlist") body = <WatchlistPanel slot={slot} onSelectInstrument={onSelectInstrument} onClose={onClose} />;
   else if (tab === "objects")
@@ -1834,6 +1877,8 @@ export function ChartSidePanel({
   else if (tab === "indicators") body = <IndicatorManager />;
   else if (tab === "structure") body = <StructurePanel slot={slot} candles={candles} />;
   else if (tab === "alerts") body = <AlertsPanel slot={slot} candles={candles} />;
+  else if (tab === "bias") body = <BiasAlertsPanel slot={slot} candles={candles} onDrawingCreated={onDrawingCreated} />;
+  else if (tab === "news") body = <NewsCalendarPanel slot={slot} />;
   else if (tab === "lots") body = <LotSizePanel slot={slot} />;
   else body = <AiPanel slot={slot} candles={candles} />;
 
@@ -1841,7 +1886,10 @@ export function ChartSidePanel({
     <aside className={cls("flex h-full min-h-0 flex-col overflow-hidden border-l border-line bg-surface", className)} aria-label="Chart side panel">
       {tab !== "watchlist" && tab !== "objects" ? (
         <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
-          <p className="truncate text-[13px] font-semibold text-ink">{TAB_TITLES[tab]}</p>
+          <div className="flex min-w-0 items-baseline gap-2">
+            <p className="truncate text-[13px] font-semibold text-ink">{TAB_TITLES[tab]}</p>
+            {tab === "news" && newsRange ? <span className="shrink-0 text-[11.5px] font-medium text-muted">{newsRange}</span> : null}
+          </div>
           <button type="button" onClick={onClose} className="focus-ring rounded-md p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close panel">
             <X size={15} />
           </button>

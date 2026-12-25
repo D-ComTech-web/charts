@@ -7,6 +7,17 @@ import type { LineStyleKind } from "@/lib/drawing-geometry";
 import { DEFAULT_VOLUME_PROFILE, type VolumeProfileSettings } from "@/lib/volume-profile";
 import { DEFAULT_STRUCTURE_OPTIONS, type StructureOptions } from "@/lib/structure";
 import { uid } from "@/lib/format";
+import { SLK_CANDLE_DOWN, SLK_CANDLE_UP } from "@/lib/chart/candle-colors";
+import {
+  applyDrawingTemplate,
+  captureDrawingStyle,
+  templateMatchesKind,
+  type DrawingTemplate,
+  type FibSettings,
+} from "@/lib/chart/drawing-settings";
+import type { PositionSettings } from "@/lib/chart/position-settings";
+import { mergeRemoteDrawings } from "@/lib/chart/drawing-sync";
+import { SLK_DEFAULT_ICON_GLYPH, parseIconGlyph } from "@/lib/slk-glyphs";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
 export type ChartType = "candles" | "hollow" | "heikinAshi" | "bars" | "line" | "area" | "baseline" | "renko";
@@ -58,14 +69,14 @@ export type LineWidthSetting = 1 | 2 | 3 | 4;
 export interface Appearance {
   chartType: ChartType;
   showVolume: boolean;
-  // Symbol / candles
+  // Symbol / candles — null wick/border colours follow the theme (SLK outlines)
   upColor: string;
   downColor: string;
-  wickUpColor: string;
-  wickDownColor: string;
+  wickUpColor: string | null;
+  wickDownColor: string | null;
   borderVisible: boolean;
-  borderUpColor: string;
-  borderDownColor: string;
+  borderUpColor: string | null;
+  borderDownColor: string | null;
   lineColor: string;
   areaTopColor: string;
   areaBottomColor: string;
@@ -223,6 +234,14 @@ export interface DrawingPoint {
   price: number;
 }
 
+export interface DrawingExtra {
+  rr?: number;
+  /** Fib retracement / extension settings (levels, extend, reverse, labels). */
+  fib?: Partial<FibSettings>;
+  /** Long / short position inputs + style overrides (see position-settings.ts). */
+  position?: Partial<PositionSettings>;
+}
+
 export interface Drawing {
   id: string;
   kind: DrawingKind;
@@ -233,9 +252,13 @@ export interface Drawing {
   text?: string;
   locked?: boolean;
   hidden?: boolean;
-  extra?: { rr?: number };
+  extra?: DrawingExtra;
   createdAt: string;
+  updatedAt?: string;
 }
+
+/** Style-only drawing copy used for clipboard paste; never persisted. */
+export type DrawingClipboard = Omit<Drawing, "id" | "createdAt" | "updatedAt">;
 
 export interface ToolStyle {
   color: string;
@@ -300,8 +323,8 @@ export const DRAWING_TOOLS: DrawingToolMeta[] = [
   { kind: "elliottCorrection", label: "Elliott correction wave (A·B·C)", hint: "Click start, A, B then C.", points: 4, group: "Patterns" },
 
   // Forecasting and measurement tools
-  { kind: "long", label: "Long position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Forecasting and measurement tools" },
-  { kind: "short", label: "Short position", hint: "Click entry, then stop-loss. Target uses R:R from properties.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "long", label: "Long position", hint: "Click the entry, then the stop. The target mirrors the risk at 1:1 until you drag it.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "short", label: "Short position", hint: "Click the entry, then the stop. The target mirrors the risk at 1:1 until you drag it.", points: 2, group: "Forecasting and measurement tools" },
   { kind: "anchoredVwap", label: "Anchored VWAP", hint: "Click a bar to anchor a VWAP line from that bar forward.", points: 1, group: "Forecasting and measurement tools" },
   { kind: "fixedRangeVolumeProfile", label: "Fixed range volume profile", hint: "Click two corners to bound a fixed-range volume profile.", points: 2, group: "Forecasting and measurement tools" },
   { kind: "anchoredVolumeProfile", label: "Anchored volume profile", hint: "Click a bar to anchor a volume profile from that bar to the latest candle.", points: 1, group: "Forecasting and measurement tools" },
@@ -357,16 +380,16 @@ const DEFAULT_SLOTS: ChartSlot[] = [
 export const DEFAULT_APPEARANCE: Appearance = {
   chartType: "candles",
   showVolume: false,
-  upColor: "#089981",
-  downColor: "#f23645",
-  wickUpColor: "#089981",
-  wickDownColor: "#f23645",
+  upColor: SLK_CANDLE_UP,
+  downColor: SLK_CANDLE_DOWN,
+  wickUpColor: null,
+  wickDownColor: null,
   borderVisible: true,
-  borderUpColor: "#089981",
-  borderDownColor: "#f23645",
-  lineColor: "#2962ff",
-  areaTopColor: "rgba(41, 98, 255, 0.28)",
-  areaBottomColor: "rgba(41, 98, 255, 0.02)",
+  borderUpColor: null,
+  borderDownColor: null,
+  lineColor: "#0072f5",
+  areaTopColor: "rgba(0, 114, 245, 0.28)",
+  areaBottomColor: "rgba(0, 114, 245, 0.02)",
   timeZone: "utc",
   timeFormat: "24",
   showLogo: true,
@@ -382,8 +405,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   showIndicatorInputs: false,
   showIndicatorValues: true,
   backgroundOverride: null,
-  gridVert: true,
-  gridHorz: true,
+  gridVert: false,
+  gridHorz: false,
   gridVertColor: null,
   gridHorzColor: null,
   crosshair: true,
@@ -403,8 +426,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   priceLineWidth: 1,
   bidAskLines: true,
   bidAskLineLabels: true,
-  bidColor: "#089981",
-  askColor: "#f23645",
+  bidColor: "#45a557",
+  askColor: "#e5484d",
   bidAskLineWidth: 2,
   bidAskLineStyle: "solid",
   sessionBreaks: false,
@@ -412,6 +435,31 @@ export const DEFAULT_APPEARANCE: Appearance = {
   sessionBreakWidth: 1,
   sessionBreakLineStyle: "dashed",
 };
+
+const LEGACY_CANDLE_UP = "#45a557";
+const LEGACY_CANDLE_DOWN = "#e5484d";
+
+/** Promote untouched legacy candle/grid defaults to the SLK style without overwriting custom choices. */
+function upgradeToSlkCandles(app: Appearance): Appearance {
+  const up = app.upColor.toLowerCase();
+  const down = app.downColor.toLowerCase();
+  const untouchedUp = up === LEGACY_CANDLE_UP || up === SLK_CANDLE_UP;
+  const untouchedDown = down === LEGACY_CANDLE_DOWN || down === SLK_CANDLE_DOWN;
+  const followUp = (value: string | null) => value !== null && (value.toLowerCase() === LEGACY_CANDLE_UP || value.toLowerCase() === SLK_CANDLE_UP);
+  const followDown = (value: string | null) => value !== null && (value.toLowerCase() === LEGACY_CANDLE_DOWN || value.toLowerCase() === SLK_CANDLE_DOWN);
+  const gridUntouched = app.gridVert && app.gridHorz && app.gridVertColor === null && app.gridHorzColor === null;
+  return {
+    ...app,
+    upColor: up === LEGACY_CANDLE_UP ? SLK_CANDLE_UP : app.upColor,
+    downColor: down === LEGACY_CANDLE_DOWN ? SLK_CANDLE_DOWN : app.downColor,
+    wickUpColor: untouchedUp && followUp(app.wickUpColor) ? null : app.wickUpColor,
+    wickDownColor: untouchedDown && followDown(app.wickDownColor) ? null : app.wickDownColor,
+    borderUpColor: untouchedUp && followUp(app.borderUpColor) ? null : app.borderUpColor,
+    borderDownColor: untouchedDown && followDown(app.borderDownColor) ? null : app.borderDownColor,
+    gridVert: gridUntouched ? false : app.gridVert,
+    gridHorz: gridUntouched ? false : app.gridHorz,
+  };
+}
 
 export const DEFAULT_SMC: SmcSettings = {
   swings: false,
@@ -427,6 +475,7 @@ export const DEFAULT_SMC: SmcSettings = {
 export const DEFAULT_INDICATORS: ChartIndicator[] = [];
 
 const MAX_HISTORY = 40;
+const MAX_RECENT_GLYPHS = 18;
 
 export interface ChartState {
   layout: LayoutCount;
@@ -444,7 +493,16 @@ export interface ChartState {
   keepDrawing: boolean;
   favouriteTools: DrawingKind[];
   activeIcon: string;
+  /** Recently picked emoji/icon glyphs, most recent first (SLK picker's "Recently used"). */
+  recentGlyphs: string[];
   drawings: DrawingMap;
+  /** Last local mutation timestamp (epoch ms) per chart context, used for last-write-wins cloud merge. */
+  drawingUpdatedAt: Record<string, number>;
+  /** Saved drawing templates (style + tool-specific settings, never geometry). */
+  drawingTemplates: DrawingTemplate[];
+  defaultDrawingTemplateId: string | null;
+  /** Last copied drawing, kept in memory only (Ctrl+C / Ctrl+V and context-menu Paste). */
+  drawingClipboard: DrawingClipboard | null;
   /** Last used style per tool, so new drawings of the same kind reuse it. */
   toolStyles: Partial<Record<DrawingKind, ToolStyle>>;
   past: DrawingMap[];
@@ -478,6 +536,7 @@ export interface ChartState {
   setKeepDrawing: (on: boolean) => void;
   toggleFavouriteTool: (kind: DrawingKind) => void;
   setActiveIcon: (glyph: string) => void;
+  pushRecentGlyph: (glyph: string) => void;
   setToolStyle: (kind: DrawingKind, patch: Partial<ToolStyle>) => void;
 
   snapshotDrawings: () => void;
@@ -485,11 +544,20 @@ export interface ChartState {
   updateDrawing: (key: string, id: string, patch: Partial<Drawing>, history?: boolean) => void;
   removeDrawing: (key: string, id: string) => void;
   reorderDrawing: (key: string, id: string, direction: "front" | "back") => void;
+  duplicateDrawing: (key: string, id: string) => string | null;
+  copyDrawing: (key: string, id: string) => boolean;
+  pasteDrawing: (key: string, shift?: { dt: number; dp: number }) => string | null;
   clearContextDrawings: (key: string) => void;
   patchAllDrawings: (patch: Partial<Pick<Drawing, "locked" | "hidden">>) => void;
   clearAllDrawings: () => void;
   undoDrawings: () => void;
   redoDrawings: () => void;
+  mergeCloudDrawings: (remote: DrawingMap, remoteUpdatedAt: Record<string, number>) => void;
+
+  saveDrawingTemplate: (source: Drawing, name: string) => string;
+  applyTemplateToDrawing: (key: string, id: string, templateId: string) => void;
+  deleteDrawingTemplate: (id: string) => void;
+  setDefaultDrawingTemplate: (id: string | null) => void;
 
   saveLayout: (name: string) => string;
   restoreLayout: (id: string) => void;
@@ -529,8 +597,13 @@ export const useChart = create<ChartState>()(
       magnetStrength: "weak",
       keepDrawing: false,
       favouriteTools: [],
-      activeIcon: "◉",
+      activeIcon: SLK_DEFAULT_ICON_GLYPH,
+      recentGlyphs: [],
       drawings: {},
+      drawingUpdatedAt: {},
+      drawingTemplates: [],
+      defaultDrawingTemplateId: null,
+      drawingClipboard: null,
       toolStyles: {},
       past: [],
       future: [],
@@ -623,9 +696,14 @@ export const useChart = create<ChartState>()(
             ? get().favouriteTools.filter((k) => k !== kind)
             : [...get().favouriteTools, kind].slice(-24),
         }),
-      setActiveIcon: (glyph) => set({ activeIcon: glyph.slice(0, 4) || "◉" }),
+      setActiveIcon: (glyph) => set({ activeIcon: glyph.trim().slice(0, 48) || SLK_DEFAULT_ICON_GLYPH }),
+      pushRecentGlyph: (glyph) => {
+        const next = glyph.trim();
+        if (parseIconGlyph(next).kind === "text") return;
+        set({ recentGlyphs: [next, ...get().recentGlyphs.filter((g) => g !== next)].slice(0, MAX_RECENT_GLYPHS) });
+      },
       setToolStyle: (kind, patch) => {
-        const prev = get().toolStyles[kind] ?? { color: "#2962ff", width: 1.4, lineStyle: "solid" as LineStyleKind };
+        const prev = get().toolStyles[kind] ?? { color: "#0072f5", width: 1.4, lineStyle: "solid" as LineStyleKind };
         set({ toolStyles: { ...get().toolStyles, [kind]: { ...prev, ...patch } } });
       },
 
@@ -635,71 +713,171 @@ export const useChart = create<ChartState>()(
       },
       addDrawing: (key, drawing) => {
         const id = uid("dr");
-        const full: Drawing = { ...drawing, id, createdAt: new Date().toISOString() };
-        const { drawings, past } = get();
+        const now = new Date().toISOString();
+        const full: Drawing = { ...drawing, id, createdAt: now, updatedAt: now };
+        const { drawings, past, drawingUpdatedAt } = get();
         set({
           past: [...past, drawings].slice(-MAX_HISTORY),
           future: [],
           drawings: { ...drawings, [key]: [...(drawings[key] ?? []), full] },
+          drawingUpdatedAt: { ...drawingUpdatedAt, [key]: Date.now() },
         });
         return id;
       },
       updateDrawing: (key, id, patch, history = true) => {
-        const { drawings, past } = get();
+        const { drawings, past, drawingUpdatedAt } = get();
         const list = drawings[key] ?? [];
         if (!list.some((d) => d.id === id)) return;
-        const next = { ...drawings, [key]: list.map((d) => (d.id === id ? { ...d, ...patch } : d)) };
-        set(history ? { past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: next } : { drawings: next });
+        const stamped: Partial<Drawing> = { ...patch, updatedAt: new Date().toISOString() };
+        const next = { ...drawings, [key]: list.map((d) => (d.id === id ? { ...d, ...stamped } : d)) };
+        const stamps = { ...drawingUpdatedAt, [key]: Date.now() };
+        set(history ? { past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: next, drawingUpdatedAt: stamps } : { drawings: next, drawingUpdatedAt: stamps });
       },
       removeDrawing: (key, id) => {
-        const { drawings, past } = get();
+        const { drawings, past, drawingUpdatedAt } = get();
         const list = drawings[key] ?? [];
         if (!list.some((d) => d.id === id)) return;
         set({
           past: [...past, drawings].slice(-MAX_HISTORY),
           future: [],
           drawings: { ...drawings, [key]: list.filter((d) => d.id !== id) },
+          drawingUpdatedAt: { ...drawingUpdatedAt, [key]: Date.now() },
         });
       },
       reorderDrawing: (key, id, direction) => {
-        const { drawings, past } = get();
+        const { drawings, past, drawingUpdatedAt } = get();
         const list = drawings[key] ?? [];
         const target = list.find((d) => d.id === id);
         if (!target) return;
         const rest = list.filter((d) => d.id !== id);
         const next = direction === "front" ? [...rest, target] : [target, ...rest];
-        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: { ...drawings, [key]: next } });
+        set({
+          past: [...past, drawings].slice(-MAX_HISTORY),
+          future: [],
+          drawings: { ...drawings, [key]: next },
+          drawingUpdatedAt: { ...drawingUpdatedAt, [key]: Date.now() },
+        });
+      },
+      duplicateDrawing: (key, id) => {
+        const drawing = (get().drawings[key] ?? []).find((d) => d.id === id);
+        if (!drawing) return null;
+        const copy: Omit<Drawing, "id" | "createdAt"> = {
+          kind: drawing.kind,
+          points: drawing.points.map((p) => ({ ...p })),
+          color: drawing.color,
+          width: drawing.width,
+          lineStyle: drawing.lineStyle,
+          text: drawing.text,
+          extra: drawing.extra ? JSON.parse(JSON.stringify(drawing.extra)) : undefined,
+        };
+        return get().addDrawing(key, copy);
+      },
+      copyDrawing: (key, id) => {
+        const drawing = (get().drawings[key] ?? []).find((d) => d.id === id);
+        if (!drawing) return false;
+        const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, locked: _locked, hidden: _hidden, ...clipboard } = drawing;
+        set({ drawingClipboard: JSON.parse(JSON.stringify(clipboard)) as DrawingClipboard });
+        return true;
+      },
+      pasteDrawing: (key, shift) => {
+        const clip = get().drawingClipboard;
+        if (!clip) return null;
+        const dt = shift?.dt ?? 0;
+        const dp = shift?.dp ?? 0;
+        const copy: Omit<Drawing, "id" | "createdAt"> = {
+          ...JSON.parse(JSON.stringify(clip)),
+          points: clip.points.map((p) => ({ time: p.time + dt, price: p.price + dp })),
+        };
+        return get().addDrawing(key, copy);
       },
       clearContextDrawings: (key) => {
-        const { drawings, past } = get();
+        const { drawings, past, drawingUpdatedAt } = get();
         if ((drawings[key] ?? []).length === 0) return;
-        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: { ...drawings, [key]: [] } });
+        set({
+          past: [...past, drawings].slice(-MAX_HISTORY),
+          future: [],
+          drawings: { ...drawings, [key]: [] },
+          drawingUpdatedAt: { ...drawingUpdatedAt, [key]: Date.now() },
+        });
       },
       patchAllDrawings: (patch) => {
-        const { drawings, past } = get();
+        const { drawings, past, drawingUpdatedAt } = get();
         const keys = Object.keys(drawings);
         if (keys.length === 0) return;
+        const now = Date.now();
         const next: DrawingMap = {};
         for (const key of keys) next[key] = (drawings[key] ?? []).map((d) => ({ ...d, ...patch }));
-        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: next });
+        const stamps = { ...drawingUpdatedAt };
+        for (const key of keys) stamps[key] = now;
+        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: next, drawingUpdatedAt: stamps });
       },
       clearAllDrawings: () => {
-        const { drawings, past } = get();
-        if (Object.values(drawings).every((list) => list.length === 0)) return;
-        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: {} });
+        const { drawings, past, drawingUpdatedAt } = get();
+        const keys = Object.keys(drawings);
+        if (keys.every((k) => (drawings[k] ?? []).length === 0)) return;
+        // Keep emptied context keys so the clear propagates to cloud sync as an empty list.
+        const now = Date.now();
+        const next: DrawingMap = { ...drawings };
+        const stamps = { ...drawingUpdatedAt };
+        for (const key of keys) {
+          next[key] = [];
+          stamps[key] = now;
+        }
+        set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [], drawings: next, drawingUpdatedAt: stamps });
       },
       undoDrawings: () => {
-        const { past, future, drawings } = get();
+        const { past, future, drawings, drawingUpdatedAt } = get();
         const prev = past[past.length - 1];
         if (!prev) return;
-        set({ drawings: prev, past: past.slice(0, -1), future: [drawings, ...future].slice(0, MAX_HISTORY) });
+        const now = Date.now();
+        const stamps = { ...drawingUpdatedAt };
+        for (const key of new Set([...Object.keys(drawings), ...Object.keys(prev)])) stamps[key] = now;
+        set({ drawings: prev, past: past.slice(0, -1), future: [drawings, ...future].slice(0, MAX_HISTORY), drawingUpdatedAt: stamps });
       },
       redoDrawings: () => {
-        const { past, future, drawings } = get();
+        const { past, future, drawings, drawingUpdatedAt } = get();
         const next = future[0];
         if (!next) return;
-        set({ drawings: next, past: [...past, drawings].slice(-MAX_HISTORY), future: future.slice(1) });
+        const now = Date.now();
+        const stamps = { ...drawingUpdatedAt };
+        for (const key of new Set([...Object.keys(drawings), ...Object.keys(next)])) stamps[key] = now;
+        set({ drawings: next, past: [...past, drawings].slice(-MAX_HISTORY), future: future.slice(1), drawingUpdatedAt: stamps });
       },
+      mergeCloudDrawings: (remote, remoteUpdatedAt) => {
+        const { drawings, drawingUpdatedAt } = get();
+        const remoteContexts: Record<string, { drawings: Drawing[]; updatedAt: number }> = {};
+        for (const key of new Set([...Object.keys(remote), ...Object.keys(remoteUpdatedAt)])) {
+          remoteContexts[key] = { drawings: remote[key] ?? [], updatedAt: remoteUpdatedAt[key] ?? 0 };
+        }
+        const result = mergeRemoteDrawings(drawings, drawingUpdatedAt, remoteContexts);
+        if (result.changed) set({ drawings: result.drawings, drawingUpdatedAt: result.updatedAt });
+      },
+
+      saveDrawingTemplate: (source, name) => {
+        const id = uid("dt");
+        const style = captureDrawingStyle(source);
+        const template: DrawingTemplate = {
+          id,
+          name: name.trim().slice(0, 60) || `Template ${get().drawingTemplates.length + 1}`,
+          createdAt: new Date().toISOString(),
+          ...style,
+        };
+        set({ drawingTemplates: [template, ...get().drawingTemplates].slice(0, 30) });
+        return id;
+      },
+      applyTemplateToDrawing: (key, id, templateId) => {
+        const template = get().drawingTemplates.find((t) => t.id === templateId);
+        const drawing = (get().drawings[key] ?? []).find((d) => d.id === id);
+        if (!template || !drawing || !templateMatchesKind(template, drawing.kind)) return;
+        const next = applyDrawingTemplate(drawing, template);
+        get().updateDrawing(key, id, { color: next.color, width: next.width, lineStyle: next.lineStyle, text: next.text, extra: next.extra }, true);
+      },
+      deleteDrawingTemplate: (id) =>
+        set({
+          drawingTemplates: get().drawingTemplates.filter((t) => t.id !== id),
+          defaultDrawingTemplateId: get().defaultDrawingTemplateId === id ? null : get().defaultDrawingTemplateId,
+        }),
+      setDefaultDrawingTemplate: (id) => set({ defaultDrawingTemplateId: id }),
 
       saveLayout: (name) => {
         const id = uid("lay");
@@ -734,27 +912,30 @@ export const useChart = create<ChartState>()(
     }),
     {
       name: "vantick.chart.v1",
-      version: 4,
+      version: 5,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<ChartState>;
-        const appearance = { ...DEFAULT_APPEARANCE, ...(state.appearance ?? {}) } as Appearance;
+        let appearance = { ...DEFAULT_APPEARANCE, ...(state.appearance ?? {}) } as Appearance;
         // v4: the original phase-7 defaults (1px dotted) were hard to see; promote only untouched legacy defaults.
-        const upgraded: Appearance =
-          version < 4 && appearance.bidAskLineWidth === 1 && appearance.bidAskLineStyle === "dotted"
-            ? { ...appearance, bidAskLineWidth: 2, bidAskLineStyle: "solid" }
-            : appearance;
+        if (version < 4 && appearance.bidAskLineWidth === 1 && appearance.bidAskLineStyle === "dotted") {
+          appearance = { ...appearance, bidAskLineWidth: 2, bidAskLineStyle: "solid" };
+        }
+        if (version < 5) {
+          // v5: SLK Radar candle palette and gridless canvas; promote only untouched legacy defaults.
+          appearance = upgradeToSlkCandles(appearance);
+        }
         if (version < 2) {
           // v2: charts start clean (SLK reference) — drop the legacy default
           // indicators, volume histogram and structure overlays from saved state.
           return {
             ...state,
             indicators: [],
-            appearance: { ...upgraded, showVolume: false },
+            appearance: { ...appearance, showVolume: false },
             smc: { ...DEFAULT_SMC },
           } as ChartState;
         }
-        if (version < 4) {
-          return { ...state, appearance: upgraded } as ChartState;
+        if (version < 5) {
+          return { ...state, appearance } as ChartState;
         }
         return state as ChartState;
       },
@@ -774,7 +955,11 @@ export const useChart = create<ChartState>()(
         keepDrawing: s.keepDrawing,
         favouriteTools: s.favouriteTools,
         activeIcon: s.activeIcon,
+        recentGlyphs: s.recentGlyphs,
         drawings: s.drawings,
+        drawingUpdatedAt: s.drawingUpdatedAt,
+        drawingTemplates: s.drawingTemplates,
+        defaultDrawingTemplateId: s.defaultDrawingTemplateId,
         toolStyles: s.toolStyles,
         savedLayouts: s.savedLayouts,
       }),

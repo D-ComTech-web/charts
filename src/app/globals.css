@@ -2,90 +2,92 @@
 @source not "../../lightweight-charts";
 
 /* ---------------------------------------------------------------------------
-   TradingView colour system, applied across the SLK Radar chart workspace.
-   Values sampled from tradingview.com (light chart + dark chart): white canvas
-   with #ebebeb chrome and #2962ff / #089981 / #f23645 data colours in light;
-   #131722 canvas with #1e222d / #2a2e39 surfaces and #d1d4dc ink in dark.
-   `.landing` scopes the fixed dark marketing palette built from the same set.
+   Next.js / Vercel Geist colour system, applied across the SLK Radar chart
+   workspace. Values come from the Geist scales — background-100/200, the
+   neutral gray ramp, and the blue / red / green / amber / purple accents —
+   mapped to light and dark roles the way vercel.com does.
+   `.landing` scopes the fixed dark marketing palette built from the dark set.
 --------------------------------------------------------------------------- */
 
 :root,
 [data-theme="light"] {
   color-scheme: light;
   --c-bg: #ffffff;
-  --c-bg-soft: #f2f2f2;
+  --c-bg-soft: #fafafa;
   --c-surface: #ffffff;
-  --c-surface-2: #f0f3fa;
+  --c-surface-2: #f2f2f2;
   --c-surface-3: #ebebeb;
   --c-line: #ebebeb;
-  --c-line-strong: #d1d4dc;
-  --c-ink: #131722;
-  --c-muted: #787b86;
-  --c-faint: #9598a1;
-  --c-accent: #2962ff;
-  --c-accent-strong: #1e53e5;
+  --c-line-strong: #c9c9c9;
+  --c-ink: #171717;
+  --c-muted: #4d4d4d;
+  --c-faint: #7d7d7d;
+  --c-accent: #0072f5;
+  --c-accent-strong: #0062d1;
   --c-accent-ink: #ffffff;
-  --c-up: #089981;
-  --c-down: #f23645;
-  --c-warn: #f59e0b;
-  --c-info: #2962ff;
-  --c-purple: #7c3aed;
-  --c-shadow: 0 8px 24px -10px rgba(19, 23, 34, 0.16);
-  --grid-line: rgba(19, 23, 34, 0.045);
-  --chart-bar: #f0f3fa;
+  --c-up: #297a3a;
+  --c-down: #cb2a2f;
+  --c-warn: #a35200;
+  --c-info: #0068d6;
+  --c-purple: #7820bc;
+  --c-shadow: 0 8px 24px -10px rgba(23, 23, 23, 0.16);
+  --grid-line: rgba(23, 23, 23, 0.055);
+  --chart-bar: #f2f2f2;
   --chart-active: #ebebeb;
   --chart-overlay: rgba(255, 255, 255, 0.94);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --c-bg: #131722;
-  --c-bg-soft: #0f121a;
-  --c-surface: #131722;
-  --c-surface-2: #1e222d;
-  --c-surface-3: #2a2e39;
-  --c-line: #2a2e39;
-  --c-line-strong: #363a45;
-  --c-ink: #d1d4dc;
-  --c-muted: #8f96a3;
-  --c-faint: #5d606b;
-  --c-accent: #2962ff;
-  --c-accent-strong: #3d74ff;
-  --c-accent-ink: #ffffff;
-  --c-up: #089981;
-  --c-down: #f23645;
-  --c-warn: #ff9800;
-  --c-info: #2962ff;
-  --c-purple: #a78bfa;
-  --c-shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.78);
-  --grid-line: rgba(209, 212, 220, 0.045);
-  --chart-bar: #1e222d;
-  --chart-active: #2a2e39;
-  --chart-overlay: rgba(19, 23, 34, 0.94);
+  --c-bg: #0a0a0a;
+  --c-bg-soft: #000000;
+  --c-surface: #0a0a0a;
+  --c-surface-2: #1a1a1a;
+  --c-surface-3: #292929;
+  --c-line: #2e2e2e;
+  --c-line-strong: #454545;
+  --c-ink: #ededed;
+  --c-muted: #a1a1a1;
+  --c-faint: #878787;
+  --c-accent: #52a8ff;
+  --c-accent-strong: #0091ff;
+  --c-accent-ink: #0a0a0a;
+  --c-up: #62c073;
+  --c-down: #ff6166;
+  --c-warn: #f2a20d;
+  --c-info: #52a8ff;
+  --c-purple: #bf7af0;
+  --c-shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.85);
+  --grid-line: rgba(237, 237, 237, 0.055);
+  --chart-bar: #1a1a1a;
+  --chart-active: #292929;
+  --chart-overlay: rgba(10, 10, 10, 0.94);
 }
 
-/* Fixed-dark TradingView marketing palette (landing page only). */
+/* Fixed-dark Geist marketing palette (landing page only). Solid buttons carry
+   white labels here, so accent stays on the blue-700 fill step. */
 .landing {
-  --c-bg: #131722;
-  --c-bg-soft: #181c27;
-  --c-surface: #1e222d;
-  --c-surface-2: #222733;
-  --c-surface-3: #2a2e39;
-  --c-line: rgba(209, 212, 220, 0.1);
-  --c-line-strong: rgba(209, 212, 220, 0.2);
-  --c-ink: #d1d4dc;
-  --c-muted: #9aa0ac;
-  --c-faint: #6a6d78;
-  --c-accent: #2962ff;
-  --c-accent-strong: #4a76ff;
+  color-scheme: dark;
+  --c-bg: #0a0a0a;
+  --c-bg-soft: #000000;
+  --c-surface: #0a0a0a;
+  --c-surface-2: #1a1a1a;
+  --c-surface-3: #292929;
+  --c-line: #2e2e2e;
+  --c-line-strong: #454545;
+  --c-ink: #ededed;
+  --c-muted: #a1a1a1;
+  --c-faint: #878787;
+  --c-accent: #0072f5;
+  --c-accent-strong: #3291ff;
   --c-accent-ink: #ffffff;
-  --c-up: #089981;
-  --c-down: #f23645;
-  --c-warn: #ff9800;
-  --c-info: #6ea4ff;
-  --c-purple: #a78bfa;
-  --c-shadow: 0 28px 70px -28px rgba(0, 0, 0, 0.85);
-  --grid-line: rgba(209, 212, 220, 0.04);
+  --c-up: #62c073;
+  --c-down: #ff6166;
+  --c-warn: #f2a20d;
+  --c-info: #52a8ff;
+  --c-purple: #bf7af0;
+  --c-shadow: 0 28px 70px -28px rgba(0, 0, 0, 0.9);
+  --grid-line: rgba(237, 237, 237, 0.05);
   color: var(--c-ink);
   background: var(--c-bg);
 }

@@ -1,0 +1,5 @@
+Emoji artwork in this folder is Twemoji (https://github.com/jdecked/twemoji),
+copyright Twitter, Inc and other contributors, licensed under CC-BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).
+
+The chart's Emojis and icons picker shows the attribution "Emoji art: Twemoji (CC BY 4.0)".

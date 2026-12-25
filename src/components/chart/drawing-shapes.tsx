@@ -6,7 +6,6 @@ import { withAlpha, type ChartPalette } from "./palette";
 import { fmtPrice } from "@/lib/format";
 import {
   FIB_EXTENSION_RATIOS,
-  FIB_RETRACEMENT_RATIOS,
   GANN_BOX_RATIOS,
   abcdRatios,
   anchoredVwapSeries,
@@ -24,6 +23,21 @@ import {
   smoothPath,
 } from "@/lib/drawing-geometry";
 import { computeVolumeProfile } from "@/lib/volume-profile";
+import { parseIconGlyph } from "@/lib/slk-glyphs";
+import {
+  fibLevelColor,
+  fibLevelFraction,
+  fibLevelPrice,
+  formatFibLabel,
+  resolveFibSettings,
+} from "@/lib/chart/drawing-settings";
+import {
+  buildPositionStatLines,
+  computePositionMetrics,
+  formatPositionPill,
+  resolvePositionSettings,
+  targetPriceFor,
+} from "@/lib/chart/position-settings";
 import type { Candle } from "@/lib/types";
 
 export interface PxPoint {
@@ -47,6 +61,10 @@ export interface ShapeCtx {
   allCandles?: Candle[];
   toX?: (time: number) => number | null;
   toY?: (price: number) => number | null;
+  /** Latest traded price, used by Long / Short position open PnL. */
+  currentPrice?: number | null;
+  /** Instrument pip size for position pips / stats (defaults to the price-magnitude rule). */
+  pipSize?: number;
 }
 
 const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -248,12 +266,104 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
       );
     }
 
-    case "fib":
+    case "fib": {
+      if (pts.length < 2) return null;
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      const fib = resolveFibSettings(d);
+      const active = fib.levels.filter((l) => l.enabled).sort((a, b) => a.value - b.value);
+      const xLeft = fib.extendLeft ? 0 : Math.max(0, Math.min(p0.x, p1.x));
+      const xRight = fib.extendRight ? W - 4 : Math.min(W, Math.max(p0.x, p1.x));
+      if (xRight - xLeft < 8) return null;
+      const yFor = (ratio: number) => p0.y + (p1.y - p0.y) * fibLevelFraction(ratio, fib.reverse);
+      const priceFor = (ratio: number) => fibLevelPrice(p0.price, p1.price, ratio, fib.reverse);
+      const opacity = fib.backgroundOpacity / 100;
+      let yMin = Math.min(p0.y, p1.y);
+      let yMax = Math.max(p0.y, p1.y);
+      for (const l of active) {
+        const y = yFor(l.value);
+        yMin = Math.min(yMin, y);
+        yMax = Math.max(yMax, y);
+      }
+      const labelX = fib.labelsAcross === "left" ? xLeft + 4 : fib.labelsAcross === "center" ? (xLeft + xRight) / 2 : xRight - 4;
+      const labelAnchor = fib.labelsAcross === "left" ? "start" : fib.labelsAcross === "center" ? "middle" : "end";
+      const trendStroke = fib.singleColor ?? color;
+      return (
+        <g key={d.id}>
+          {fib.background
+            ? active.slice(1).map((level, i) => {
+                const lower = active[i]!;
+                const yA = yFor(lower.value);
+                const yB = yFor(level.value);
+                return (
+                  <rect
+                    key={`band-${level.value}`}
+                    x={xLeft}
+                    y={Math.min(yA, yB)}
+                    width={xRight - xLeft}
+                    height={Math.max(0, Math.abs(yB - yA))}
+                    fill={withAlpha(fibLevelColor(level, fib), opacity)}
+                    style={{ pointerEvents: "none" }}
+                  />
+                );
+              })
+            : null}
+          {active.map((level) => {
+            const y = yFor(level.value);
+            if (y < -60 || y > H + 60) return null;
+            const levelColor = fibLevelColor(level, fib);
+            const label = formatFibLabel(level, priceFor(level.value), fib, fmtPrice);
+            const labelY = y + (fib.labelsVertical === "top" ? -4 : fib.labelsVertical === "middle" ? fib.fontSize * 0.35 : fib.fontSize + 3);
+            return (
+              <g key={level.value}>
+                <line
+                  x1={xLeft}
+                  y1={y}
+                  x2={xRight}
+                  y2={y}
+                  stroke={levelColor}
+                  strokeWidth={fib.levelsLineWidth}
+                  strokeDasharray={dashArray(fib.levelsLineStyle)}
+                  style={{ pointerEvents: "none" }}
+                />
+                {label ? (
+                  <Label
+                    x={labelX}
+                    y={labelY}
+                    text={label}
+                    color={levelColor}
+                    anchor={labelAnchor}
+                    bg={pal.bg}
+                    size={fib.fontSize}
+                    weight={level.value === 0.618 || level.value === 0.5 || level.value === 1 ? 700 : 500}
+                  />
+                ) : null}
+              </g>
+            );
+          })}
+          {fib.trendLine ? (
+            <line
+              x1={p0.x}
+              y1={p0.y}
+              x2={p1.x}
+              y2={p1.y}
+              stroke={trendStroke}
+              strokeWidth={fib.trendLineWidth}
+              strokeDasharray={dashArray(fib.trendLineStyle)}
+              style={{ pointerEvents: "none" }}
+            />
+          ) : null}
+          {fib.trendLine || active.length > 0 ? <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} {...hitProps} /> : null}
+          <rect x={xLeft} y={Math.max(0, yMin)} width={xRight - xLeft} height={Math.max(4, Math.min(H, yMax) - Math.max(0, yMin))} {...allHit} />
+        </g>
+      );
+    }
+
     case "fibExt": {
       if (pts.length < 2) return null;
       const p0 = pts[0]!;
       const p1 = pts[1]!;
-      const ratios = d.kind === "fib" ? FIB_RETRACEMENT_RATIOS : FIB_EXTENSION_RATIOS;
+      const ratios = FIB_EXTENSION_RATIOS;
       const xLeft = Math.max(0, Math.min(p0.x, p1.x));
       const xRight = W - 4;
       if (xRight - xLeft < 8) return null;
@@ -431,14 +541,20 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
       const p0 = pts[0]!;
       const p1 = pts[1]!;
       const isLong = d.kind === "long";
-      const rr = Math.max(0.1, ctx.rr);
+      const rr = Math.max(0.1, ctx.rr || 1);
+      const settings = resolvePositionSettings(d);
       const entry = p0.price;
       const stop = p1.price;
-      const risk = isLong ? entry - stop : stop - entry;
-      const wrongSide = risk <= 1e-12;
-      const yE = p0.y;
-      const yS = p1.y;
-      const yT = isLong ? yE - rr * (yS - yE) : yE + rr * (yE - yS);
+      const targetPrice = targetPriceFor(isLong, entry, stop, rr);
+      const metrics = computePositionMetrics({
+        isLong,
+        entry,
+        stop,
+        target: targetPrice,
+        settings,
+        currentPrice: ctx.currentPrice,
+        pipSize: ctx.pipSize,
+      });
       let xMin = Math.min(p0.x, p1.x);
       let xMax = Math.max(p0.x, p1.x);
       if (xMax - xMin < 34) {
@@ -448,29 +564,110 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
       xMin = Math.max(0, xMin);
       xMax = Math.min(W, xMax);
       if (xMax - xMin < 6) return null;
-      const up = pal.up;
-      const down = pal.down;
-      const targetPrice = isLong ? entry + rr * Math.abs(entry - stop) : entry - rr * Math.abs(entry - stop);
-      const stopPct = entry !== 0 ? ((stop - entry) / entry) * 100 : 0;
-      const targetPct = entry !== 0 ? ((targetPrice - entry) / entry) * 100 : 0;
-      const labelX = xMin + 5;
-      const clampLabelY = (y: number) => Math.max(12, Math.min(H - 4, y));
-      const midStopY = (yE + yS) / 2;
-      const midTargetY = (yE + yT) / 2;
-      return (
-        <g key={d.id}>
-          {/* profit zone */}
-          <rect x={xMin} y={Math.min(yE, yT)} width={xMax - xMin} height={Math.abs(yT - yE)} fill={withAlpha(up, 0.13)} stroke={withAlpha(up, 0.55)} strokeWidth={0.9} strokeDasharray="4 3" style={{ pointerEvents: "none" }} />
-          {/* loss zone */}
-          <rect x={xMin} y={Math.min(yE, yS)} width={xMax - xMin} height={Math.abs(yS - yE)} fill={withAlpha(down, 0.15)} stroke={withAlpha(down, 0.6)} strokeWidth={0.9} strokeDasharray="4 3" style={{ pointerEvents: "none" }} />
-          <line x1={xMin} y1={yE} x2={xMax} y2={yE} stroke={pal.text} strokeWidth={1} strokeDasharray={dash} style={{ pointerEvents: "none" }} />
-          <Label x={labelX} y={clampLabelY(yE - 4)} text={`${isLong ? "LONG" : "SHORT"} · Entry ${fmtPrice(entry)}`} color={pal.text} bg={pal.bg} />
-          <Label x={labelX} y={clampLabelY(midStopY + 3)} text={`Stop ${fmtPrice(stop)} (${stopPct >= 0 ? "+" : ""}${stopPct.toFixed(2)}%)`} color={down} bg={pal.bg} />
-          <Label x={labelX} y={clampLabelY(midTargetY + 3)} text={`Target ${fmtPrice(targetPrice)} (${targetPct >= 0 ? "+" : ""}${targetPct.toFixed(2)}%)`} color={up} bg={pal.bg} />
-          <Label x={labelX} y={clampLabelY(Math.max(yE, yS, yT) + 13)} text={`R:R ${rr.toFixed(2)}${wrongSide ? " · ⚠ stop on wrong side" : ""}`} color={wrongSide ? pal.warn : selected ? pal.accent : pal.muted} bg={pal.bg} size={9.5} />
-          <rect x={xMin} y={Math.min(yE, yS, yT, H)} width={xMax - xMin} height={Math.max(8, Math.min(H, Math.max(yE, yS, yT)) - Math.min(yE, yS, yT))} {...allHit} />
-        </g>
+      const up = settings.targetColor;
+      const down = settings.stopColor;
+      const textCol = settings.textColor;
+      const yE = p0.y;
+      const yS = p1.y;
+      const yT = yE + ((targetPrice - entry) / (stop - entry || 1)) * (yS - yE);
+      const topY = Math.min(yE, yT, yS);
+      const bottomY = Math.max(yE, yT, yS);
+      const cx = (xMin + xMax) / 2;
+      const showLabels = selected || settings.alwaysShowStats;
+
+      // SLK draws solid tinted reward / risk rectangles, a lines-coloured entry line and an
+      // optional dashed trade arrow from the entry anchor towards the target corner.
+      const children: ReactNode[] = [
+        <rect key="tp" x={xMin} y={Math.min(yE, yT)} width={xMax - xMin} height={Math.abs(yT - yE)} fill={withAlpha(up, 0.2)} stroke={withAlpha(up, 0.5)} strokeWidth={1} style={{ pointerEvents: "none" }} />,
+        <rect key="sl" x={xMin} y={Math.min(yE, yS)} width={xMax - xMin} height={Math.abs(yS - yE)} fill={withAlpha(down, 0.2)} stroke={withAlpha(down, 0.5)} strokeWidth={1} style={{ pointerEvents: "none" }} />,
+      ];
+      if (settings.showTradeArrow && Math.abs(yT - yE) > 18) {
+        const ax = xMax;
+        const ay = yT;
+        const ang = Math.atan2(ay - yE, ax - p0.x);
+        const head = 8;
+        children.push(
+          <g key="arrow" style={{ pointerEvents: "none" }}>
+            <line x1={p0.x} y1={yE} x2={ax} y2={ay} stroke={withAlpha(up, 0.65)} strokeWidth={1} strokeDasharray="4 4" />
+            <path d={`M${ax} ${ay} L${ax - Math.cos(ang - 0.45) * head} ${ay - Math.sin(ang - 0.45) * head} M${ax} ${ay} L${ax - Math.cos(ang + 0.45) * head} ${ay - Math.sin(ang + 0.45) * head}`} fill="none" stroke={withAlpha(up, 0.8)} strokeWidth={1.2} strokeLinecap="round" />
+          </g>,
+        );
+      }
+      children.push(
+        <line key="entry" x1={xMin} y1={yE} x2={xMax} y2={yE} stroke={settings.linesColor} strokeWidth={settings.lineWidth} strokeDasharray={settings.lineStyle === "solid" ? undefined : settings.lineStyle === "dashed" ? "6 4" : "1.5 3"} style={{ pointerEvents: "none" }} />,
       );
+
+      if (settings.showPriceLabels) {
+        const tagH = 16;
+        const fmtTag = (price: number) => price.toFixed(metrics.priceDigits);
+        const tags: Array<{ y: number; text: string; bg: string }> = [
+          { y: yS, text: fmtTag(stop), bg: down },
+          { y: yT, text: fmtTag(targetPrice), bg: up },
+          { y: yE, text: fmtTag(entry), bg: settings.linesColor },
+        ];
+        for (const tag of tags) {
+          const w = tag.text.length * 6.4 + 10;
+          const fitsRight = xMax + 2 + w <= W - 2;
+          const x = fitsRight ? xMax + 2 : Math.max(2, xMin - w - 2);
+          const y = clampNum(tag.y - tagH / 2, 1, Math.max(1, H - tagH - 1));
+          children.push(
+            <g key={`tag-${tag.text}-${tag.bg}`} style={{ pointerEvents: "none" }}>
+              <rect x={x} y={y} width={w} height={tagH} rx={3} fill={tag.bg} />
+              <text x={x + w / 2} y={y + 11.5} textAnchor="middle" fill="#ffffff" fontSize={10.5} fontWeight={600} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ userSelect: "none" }}>
+                {tag.text}
+              </text>
+            </g>,
+          );
+        }
+      }
+
+      if (showLabels) {
+        const size = settings.fontSize;
+        const pillH = size + 9;
+        const pill = (key: string, text: string, bg: string, edgeY: number, place: "above" | "below") => {
+          if (!text) return null;
+          const w = Math.max(48, text.length * size * 0.5 + 16);
+          const x = clampNum(cx - w / 2, 2, Math.max(2, W - w - 2));
+          const rawY = place === "above" ? edgeY - pillH - 6 : edgeY + 6;
+          const y = clampNum(rawY, 2, Math.max(2, H - pillH - 2));
+          return (
+            <g key={key} style={{ pointerEvents: "none" }}>
+              <rect x={x} y={y} width={w} height={pillH} rx={3} fill={bg} />
+              <text x={x + w / 2} y={y + pillH / 2 + size * 0.36} textAnchor="middle" fill={textCol} fontSize={size} fontWeight={500} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ userSelect: "none" }}>
+                {text}
+              </text>
+            </g>
+          );
+        };
+        // Pills sit on the outer edge of the box, so a short's target label goes below the
+        // profit zone (and its stop label above the loss zone) instead of covering the entry.
+        children.push(pill("target-pill", formatPositionPill(metrics, settings, "target"), up, yT, yT < yE ? "above" : "below"));
+        children.push(pill("stop-pill", formatPositionPill(metrics, settings, "stop"), down, yS, yS > yE ? "below" : "above"));
+
+        const statLines = buildPositionStatLines(metrics, settings);
+        if (statLines.length > 0) {
+          const lineH = size + 3;
+          const boxH = statLines.length * lineH + 9;
+          const widest = Math.max(...statLines.map((line) => line.length));
+          const boxW = Math.max(80, widest * size * 0.53 + 20);
+          const bx = clampNum(cx - boxW / 2, 2, Math.max(2, W - boxW - 2));
+          const by = clampNum(yE + 6, 2, Math.max(2, H - boxH - 2));
+          const losing = metrics.openPnl !== null && metrics.openPnl < 0;
+          children.push(
+            <g key="stats" style={{ pointerEvents: "none" }}>
+              <rect x={bx} y={by} width={boxW} height={boxH} rx={4} fill={losing ? down : up} />
+              {statLines.map((line, i) => (
+                <text key={i} x={bx + boxW / 2} y={by + 4 + size + i * lineH} textAnchor="middle" fill={textCol} fontSize={size} fontWeight={500} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ userSelect: "none" }}>
+                  {line}
+                </text>
+              ))}
+            </g>,
+          );
+        }
+      }
+
+      children.push(<rect key="hit" x={xMin} y={clampNum(topY, 0, H)} width={xMax - xMin} height={Math.max(8, clampNum(bottomY, 0, H) - clampNum(topY, 0, H))} {...allHit} />);
+      return <g key={d.id}>{children}</g>;
     }
 
     case "measure": {
@@ -1384,14 +1581,26 @@ export function renderDrawingShape(d: Drawing, pts: PxPoint[], ctx: ShapeCtx): R
     case "icon": {
       if (pts.length < 1) return null;
       const p = pts[0]!;
-      const glyph = d.text?.trim() || "◉";
+      const glyph = parseIconGlyph(d.text);
+      const size = 28;
+      const half = size / 2;
       return (
         <g key={d.id}>
-          <circle cx={p.x} cy={p.y} r={12} fill={withAlpha(pal.surface2, 0.88)} stroke={withAlpha(color, 0.65)} strokeWidth={1} style={{ pointerEvents: "none" }} />
-          <text x={p.x} y={p.y + 5} textAnchor="middle" fill={color} fontSize={15} fontWeight={700} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ pointerEvents: "none", userSelect: "none" }}>
-            {glyph}
-          </text>
-          <circle cx={p.x} cy={p.y} r={15} {...allHit} />
+          {glyph.kind === "emoji" ? (
+            <image href={glyph.src} x={p.x - half} y={p.y - half} width={size} height={size} preserveAspectRatio="xMidYMid meet" style={{ pointerEvents: "none" }} />
+          ) : glyph.kind === "icon" ? (
+            <g
+              color={color}
+              style={{ pointerEvents: "none" }}
+              transform={`translate(${p.x - half} ${p.y - half}) scale(${size / 24})`}
+              dangerouslySetInnerHTML={{ __html: glyph.markup }}
+            />
+          ) : (
+            <text x={p.x} y={p.y + 7} textAnchor="middle" fill={color} fontSize={22} fontWeight={700} fontFamily="ui-sans-serif, system-ui, sans-serif" style={{ pointerEvents: "none", userSelect: "none" }}>
+              {glyph.text}
+            </text>
+          )}
+          <circle cx={p.x} cy={p.y} r={half + 2} {...allHit} />
         </g>
       );
     }

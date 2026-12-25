@@ -84,11 +84,11 @@ export const VOLUME_PROFILE_RANGE_OPTIONS: IndicatorParamOption[] = [
   { value: 2, label: "Anchored range" },
 ];
 
-export const CUSTOM_SCRIPT_COLORS = ["#2962ff", "#f59e0b", "#089981", "#ec4899", "#7c3aed", "#f97316"];
+export const CUSTOM_SCRIPT_COLORS = ["#0072f5", "#ffb224", "#45a557", "#ea3e83", "#8e4ec6", "#12a594"];
 
 const INSTANCE_COLORS: Partial<Record<IndicatorType, string[]>> = {
-  sma: ["#2962ff", "#f59e0b", "#7c3aed", "#ec4899", "#089981", "#f97316"],
-  ema: ["#f59e0b", "#2962ff", "#ec4899", "#089981", "#7c3aed", "#f97316"],
+  sma: ["#0072f5", "#ffb224", "#8e4ec6", "#ea3e83", "#45a557", "#12a594"],
+  ema: ["#ffb224", "#0072f5", "#ea3e83", "#45a557", "#8e4ec6", "#12a594"],
 };
 
 export const INDICATOR_DEFS: IndicatorDef[] = [
@@ -99,7 +99,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "overlay",
     description: "Simple moving average of close.",
     params: [{ key: "period", label: "Period", default: 20, min: 2, max: 400, step: 1 }],
-    colors: ["#38bdf8"],
+    colors: ["#0091ff"],
     plots: [{ key: "sma", label: "SMA" }],
   },
   {
@@ -109,7 +109,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "overlay",
     description: "Exponential moving average of close.",
     params: [{ key: "period", label: "Period", default: 50, min: 2, max: 400, step: 1 }],
-    colors: ["#f59e0b"],
+    colors: ["#ffb224"],
     plots: [{ key: "ema", label: "EMA" }],
   },
   {
@@ -119,7 +119,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "overlay",
     description: "Linearly weighted moving average of close.",
     params: [{ key: "period", label: "Period", default: 20, min: 2, max: 400, step: 1 }],
-    colors: ["#38bdf8"],
+    colors: ["#0091ff"],
     plots: [{ key: "wma", label: "WMA" }],
   },
   {
@@ -129,7 +129,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "overlay",
     description: "Hull moving average (weighted MA of 2×WMA(n/2) − WMA(n)).",
     params: [{ key: "period", label: "Period", default: 20, min: 4, max: 400, step: 1 }],
-    colors: ["#f472b6"],
+    colors: ["#ea3e83"],
     plots: [{ key: "hma", label: "HMA" }],
   },
   {
@@ -139,7 +139,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "Aroon Up and Aroon Down — time since the highest high and lowest low.",
     params: [{ key: "period", label: "Period", default: 14, min: 2, max: 100, step: 1 }],
-    colors: ["#22c55e", "#ef4444"],
+    colors: ["#45a557", "#e5484d"],
     plots: [
       { key: "aroonUp", label: "Aroon Up" },
       { key: "aroonDown", label: "Aroon Down" },
@@ -152,7 +152,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "Money Flow Index — volume-weighted RSI of typical price.",
     params: [{ key: "period", label: "Period", default: 14, min: 2, max: 100, step: 1 }],
-    colors: ["#f59e0b"],
+    colors: ["#ffb224"],
     plots: [{ key: "mfi", label: "MFI" }],
   },
   {
@@ -162,7 +162,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "overlay",
     description: "Volume-weighted moving average. Needs provider volume; returns no values where volume is absent.",
     params: [{ key: "period", label: "Period", default: 20, min: 2, max: 400, step: 1 }],
-    colors: ["#a78bfa"],
+    colors: ["#bf7af0"],
     plots: [{ key: "vwma", label: "VWMA" }],
   },
   {
@@ -175,7 +175,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
       { key: "anchor", label: "Anchor", default: 0, min: 0, max: 6, step: 1, kind: "select", options: VWAP_ANCHOR_OPTIONS, hint: "Auto uses UTC days for crypto, New York days for stocks/indices/commodities and London days for forex." },
       { key: "anchorBars", label: "Anchor bars back", default: 100, min: 0, max: 1000, step: 10, showWhen: { key: "anchor", values: [6] }, hint: "Used when anchor is set to Anchored from bar." },
     ],
-    colors: ["#a78bfa"],
+    colors: ["#bf7af0"],
     plots: [{ key: "vwap", label: "VWAP" }],
   },
   {
@@ -188,7 +188,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
       { key: "period", label: "ATR period", default: 10, min: 2, max: 100, step: 1 },
       { key: "multiplier", label: "Multiplier", default: 3, min: 0.5, max: 10, step: 0.1 },
     ],
-    colors: ["#22c55e", "#ef4444"],
+    colors: ["#45a557", "#e5484d"],
     plots: [
       { key: "stUp", label: "Up" },
       { key: "stDown", label: "Down" },
@@ -206,7 +206,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
       { key: "spanB", label: "Span B", default: 52, min: 2, max: 300, step: 1 },
       { key: "displacement", label: "Displacement", default: 26, min: 2, max: 200, step: 1 },
     ],
-    colors: ["#f472b6", "#38bdf8", "#22c55e", "#ef4444", "#64748b"],
+    colors: ["#ea3e83", "#0091ff", "#45a557", "#e5484d", "#8f8f8f"],
     plots: [
       { key: "tenkan", label: "Tenkan" },
       { key: "kijun", label: "Kijun" },
@@ -225,7 +225,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
       { key: "step", label: "Step", default: 0.02, min: 0.005, max: 0.2, step: 0.005 },
       { key: "maxStep", label: "Max step", default: 0.2, min: 0.05, max: 1, step: 0.01 },
     ],
-    colors: ["#f97316"],
+    colors: ["#ff990a"],
     plots: [{ key: "psar", label: "PSAR" }],
   },
   {
@@ -238,7 +238,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
       { key: "period", label: "Period", default: 20, min: 2, max: 200, step: 1 },
       { key: "stdDev", label: "Std dev", default: 2, min: 0.5, max: 5, step: 0.1 },
     ],
-    colors: ["#94a3b8", "#60a5fa", "#94a3b8"],
+    colors: ["#8f8f8f", "#0091ff", "#8f8f8f"],
     plots: [
       { key: "bbUpper", label: "Upper" },
       { key: "bbMiddle", label: "Basis" },
@@ -256,7 +256,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
       { key: "atrPeriod", label: "ATR period", default: 10, min: 2, max: 100, step: 1 },
       { key: "multiplier", label: "Multiplier", default: 2, min: 0.5, max: 6, step: 0.1 },
     ],
-    colors: ["#94a3b8", "#60a5fa", "#94a3b8"],
+    colors: ["#8f8f8f", "#0091ff", "#8f8f8f"],
     plots: [
       { key: "kcUpper", label: "Upper" },
       { key: "kcMiddle", label: "Basis" },
@@ -270,7 +270,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "overlay",
     description: "Highest high and lowest low channel over a lookback window.",
     params: [{ key: "period", label: "Period", default: 20, min: 2, max: 300, step: 1 }],
-    colors: ["#94a3b8", "#60a5fa", "#94a3b8"],
+    colors: ["#8f8f8f", "#0091ff", "#8f8f8f"],
     plots: [
       { key: "dcUpper", label: "Upper" },
       { key: "dcMiddle", label: "Middle" },
@@ -284,7 +284,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "overlay",
     description: "Auto retracement levels of the recent swing range.",
     params: [{ key: "lookback", label: "Lookback bars", default: 100, min: 10, max: 500, step: 10 }],
-    colors: ["#fbbf24"],
+    colors: ["#ffb224"],
     plots: [{ key: "levels", label: "Levels" }],
   },
   {
@@ -294,7 +294,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "Wilder relative strength index.",
     params: [{ key: "period", label: "Period", default: 14, min: 2, max: 100, step: 1 }],
-    colors: ["#c084fc"],
+    colors: ["#bf7af0"],
     plots: [{ key: "rsi", label: "RSI" }],
   },
   {
@@ -308,7 +308,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
       { key: "slow", label: "Slow", default: 26, min: 3, max: 200, step: 1 },
       { key: "signal", label: "Signal", default: 9, min: 2, max: 100, step: 1 },
     ],
-    colors: ["#38bdf8", "#f59e0b", "#22c55e"],
+    colors: ["#0091ff", "#ffb224", "#45a557"],
     plots: [
       { key: "macdHist", label: "Histogram" },
       { key: "macd", label: "MACD" },
@@ -326,7 +326,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
       { key: "dPeriod", label: "D period", default: 3, min: 1, max: 50, step: 1 },
       { key: "smooth", label: "Smooth", default: 3, min: 1, max: 50, step: 1 },
     ],
-    colors: ["#38bdf8", "#f59e0b"],
+    colors: ["#0091ff", "#ffb224"],
     plots: [
       { key: "stochK", label: "%K" },
       { key: "stochD", label: "%D" },
@@ -339,7 +339,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "Commodity channel index of typical price deviations.",
     params: [{ key: "period", label: "Period", default: 20, min: 2, max: 200, step: 1 }],
-    colors: ["#c084fc"],
+    colors: ["#bf7af0"],
     plots: [{ key: "cci", label: "CCI" }],
   },
   {
@@ -349,7 +349,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "Average directional index with +DI and −DI lines.",
     params: [{ key: "period", label: "Period", default: 14, min: 2, max: 100, step: 1 }],
-    colors: ["#38bdf8", "#22c55e", "#ef4444"],
+    colors: ["#0091ff", "#45a557", "#e5484d"],
     plots: [
       { key: "adx", label: "ADX" },
       { key: "plusDI", label: "+DI" },
@@ -363,7 +363,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "Difference between close and the close N bars ago.",
     params: [{ key: "period", label: "Period", default: 10, min: 1, max: 200, step: 1 }],
-    colors: ["#38bdf8"],
+    colors: ["#0091ff"],
     plots: [{ key: "momentum", label: "Momentum" }],
   },
   {
@@ -373,7 +373,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "Rate of change of close over N bars, in percent.",
     params: [{ key: "period", label: "Period", default: 12, min: 1, max: 200, step: 1 }],
-    colors: ["#38bdf8"],
+    colors: ["#0091ff"],
     plots: [{ key: "roc", label: "ROC %" }],
   },
   {
@@ -383,7 +383,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "Average true range (Wilder smoothing).",
     params: [{ key: "period", label: "Period", default: 14, min: 2, max: 100, step: 1 }],
-    colors: ["#fb7185"],
+    colors: ["#e5484d"],
     plots: [{ key: "atr", label: "ATR" }],
   },
   {
@@ -393,7 +393,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "Per-bar traded volume, coloured by candle direction.",
     params: [],
-    colors: ["#26a69a", "#ef5350"],
+    colors: ["#45a557", "#e5484d"],
     plots: [{ key: "volume", label: "Volume" }],
   },
   {
@@ -403,7 +403,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
     pane: "oscillator",
     description: "On-balance volume: cumulative volume signed by close direction.",
     params: [],
-    colors: ["#38bdf8"],
+    colors: ["#0091ff"],
     plots: [{ key: "obv", label: "OBV" }],
   },
   {
@@ -420,7 +420,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
       { key: "fixedEnd", label: "Fixed to %", default: 100, min: 0, max: 100, step: 5, showWhen: { key: "rangeMode", values: [1] } },
       { key: "anchor", label: "Anchor at %", default: 70, min: 0, max: 100, step: 5, showWhen: { key: "rangeMode", values: [2] }, hint: "Anchored range runs from this bar position to the latest loaded bar." },
     ],
-    colors: ["#2962ff", "#f59e0b", "#089981"],
+    colors: ["#0072f5", "#ffb224", "#45a557"],
     plots: [
       { key: "histogram", label: "Histogram" },
       { key: "poc", label: "POC" },
@@ -1228,7 +1228,7 @@ export function computeIndicator(
     const v = params[key];
     return typeof v === "number" && Number.isFinite(v) ? v : def.params.find((x) => x.key === key)?.default ?? 0;
   };
-  const col = (i: number) => colors?.[i] ?? def.colors[i % def.colors.length] ?? "#38bdf8";
+  const col = (i: number) => colors?.[i] ?? def.colors[i % def.colors.length] ?? "#0091ff";
   const closes = candles.map((c) => c.close);
 
   switch (type) {
@@ -1359,7 +1359,7 @@ export function computeIndicator(
       const slow = Math.max(fast + 1, Math.round(p("slow")));
       const signal = Math.max(1, Math.round(p("signal")));
       const m = macd(closes, fast, slow, signal);
-      const histColors = candles.map((_, i) => ((m.histogram[i] ?? 0) >= 0 ? col(2) : "#ef4444"));
+      const histColors = candles.map((_, i) => ((m.histogram[i] ?? 0) >= 0 ? col(2) : "#e5484d"));
       return {
         pane: "oscillator",
         series: [

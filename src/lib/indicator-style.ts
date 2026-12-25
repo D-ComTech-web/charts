@@ -36,7 +36,7 @@ function clampNumber(value: unknown, fallback: number, min: number, max: number)
 }
 
 export function defaultIndicatorStyle(fallbackColors: string[]): IndicatorStyle {
-  const colors = fallbackColors.length > 0 ? [...fallbackColors] : ["#2962ff"];
+  const colors = fallbackColors.length > 0 ? [...fallbackColors] : ["#0072f5"];
   return { colors, lineWidth: 2, lineStyle: "solid", opacity: 1, plots: {}, pane: "auto" };
 }
 
@@ -75,7 +75,7 @@ export function normalizeIndicatorStyle(style: Partial<IndicatorStyle> | undefin
 
 /** Resolve the colour for plot index `i`, falling back cyclically to the palette. */
 export function plotColor(style: Pick<IndicatorStyle, "colors">, index: number, fallback: string[]): string {
-  return style.colors[index] ?? fallback[index % Math.max(1, fallback.length)] ?? fallback[0] ?? "#2962ff";
+  return style.colors[index] ?? fallback[index % Math.max(1, fallback.length)] ?? fallback[0] ?? "#0072f5";
 }
 
 /** Apply alpha to a hex or rgb/rgba colour. Non-colour strings are returned unchanged. */

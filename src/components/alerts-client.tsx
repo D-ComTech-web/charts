@@ -61,7 +61,13 @@ interface AlertFormState {
   swingLength: string;
 }
 
-const GROUPS: Array<"Price" | "Momentum" | "Moving averages" | "Market structure"> = ["Price", "Momentum", "Moving averages", "Market structure"];
+const GROUPS: Array<"Price" | "Candle patterns" | "Momentum" | "Moving averages" | "Market structure"> = [
+  "Price",
+  "Candle patterns",
+  "Momentum",
+  "Moving averages",
+  "Market structure",
+];
 
 function parseNum(s: string): number | null {
   if (s.trim() === "") return null;
@@ -450,7 +456,7 @@ export function AlertsClient() {
                             {rule.state.conditionMet ? <Badge tone="warn">Condition currently met</Badge> : null}
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                            <Badge tone={def.group === "Market structure" ? "purple" : def.group === "Momentum" ? "info" : "neutral"}>{def.label}</Badge>
+                            <Badge tone={def.group === "Market structure" ? "purple" : def.group === "Momentum" || def.group === "Candle patterns" ? "info" : "neutral"}>{def.label}</Badge>
                             {rule.threshold !== null ? (
                               <span className="tabular font-semibold text-ink">
                                 {rule.threshold}

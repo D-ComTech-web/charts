@@ -108,6 +108,33 @@ describe("drawing tool renderers", () => {
     expect(html).toContain("no volume data");
   });
 
+  it("renders SLK Long / Short pills, stats and price tags for positions", () => {
+    const points: DrawingPoint[] = [
+      { time: candles[5]!.time, price: 1.0722 },
+      { time: candles[25]!.time, price: 1.06982 },
+    ];
+    const px = points.map((p) => ({ x: xOfTime(p.time), y: yOfPrice(p.price), price: p.price, time: p.time }));
+    const long: Drawing = { id: "pos", kind: "long", points, color: pal.accent, width: 1, extra: { rr: 1 }, createdAt: "" };
+    const ctx = { ...baseCtx, rr: 1, selected: true, currentPrice: 1.06988, pipSize: 0.0001, onShapePointerDown: () => {} };
+    const html = markup(renderDrawingShape(long, px, ctx));
+    expect(html).toContain("Target: 0.00238 (0.222%) 23.8 pips, Amount: 1250");
+    expect(html).toContain("Stop: 0.00238 (0.222%) 23.8 pips, Amount: 750");
+    expect(html).toContain("Open PnL: −0.00232, Qty: 1.05");
+    expect(html).toContain("Risk/reward ratio: 1");
+    expect(html).toContain("1.07458");
+
+    // Unselected positions stay clean: no pills or stats box.
+    const plain = markup(renderDrawingShape(long, px, { ...ctx, selected: false }));
+    expect(plain).not.toContain("Open PnL");
+    expect(plain).not.toContain("Target:");
+
+    const shortPoints: DrawingPoint[] = [points[0]!, { ...points[1]!, price: 1.0745 }];
+    const shortPx = shortPoints.map((p) => ({ x: xOfTime(p.time), y: yOfPrice(p.price), price: p.price, time: p.time }));
+    const short: Drawing = { ...long, id: "short", kind: "short", points: shortPoints };
+    const shortHtml = markup(renderDrawingShape(short, shortPx, { ...ctx, currentPrice: 1.0722 }));
+    expect(shortHtml).toContain("Stop: 0.0023 (0.215%) 23.0 pips, Amount: 750");
+  });
+
   it("renders icon markers with the chosen glyph", () => {
     const meta = DRAWING_TOOLS.find((t) => t.kind === "icon")!;
     const { points, px } = makePoints(meta.points);

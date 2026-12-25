@@ -49,7 +49,7 @@ export function computeIndicatorReadouts(indicators: IndicatorLike[], candles: C
         id: ind.id,
         type: ind.type,
         label: def.label,
-        series: [{ label: def.label, value: `${lines.length} levels`, color: lines[0]?.color ?? "#2962ff" }],
+        series: [{ label: def.label, value: `${lines.length} levels`, color: lines[0]?.color ?? "#0072f5" }],
       });
       continue;
     }

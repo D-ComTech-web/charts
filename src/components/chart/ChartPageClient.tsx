@@ -4,15 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
-  ArrowDown,
-  ArrowRight,
-  ArrowUp,
-  ArrowUpDown,
   ArrowUpRight,
-  BellRing,
-  BookOpen,
-  CalendarRange,
-  Calculator,
   Camera,
   ChartArea,
   ChartCandlestick,
@@ -20,97 +12,48 @@ import {
   ChartLine,
   ChartNoAxesCombined,
   Check,
-  CheckCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronsRight,
-  Circle,
-  Clock,
-  Columns3,
   Ellipsis,
   FolderOpen,
-  GitBranch,
-  GitFork,
   History,
   Layers,
+  Lock,
   LogOut,
   Magnet,
   Maximize2,
-  MessageSquareText,
   Minimize2,
-  Minus,
   MousePointer2,
-  PanelRight,
   Pause,
-  Pencil,
   Play,
   Plus,
-  Redo2,
+  Radar,
   RotateCcw,
-  Ruler,
   Save,
   Settings,
   Settings2,
-  Shapes,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
   Sparkles,
-  Split,
-  Square,
-  Star,
   Sun,
   Trash2,
   TrendingUp,
-  Triangle,
-  Type,
-  Undo2,
   UserRound,
   X,
   type LucideIcon,
-} from "lucide-react";
-import {
-  Activity,
-  Anchor,
-  ArrowBigDown,
-  ArrowBigUp,
-  Blocks,
-  Bolt,
-  ChartSpline,
-  Crosshair,
-  Dot,
-  DraftingCompass,
-  Eraser,
-  Eye,
-  EyeOff,
-  Fan,
-  Flag,
-  Grid3x3,
-  Highlighter,
-  Info,
-  Lock,
-  Milestone,
-  MoveRight,
-  Network,
-  PanelBottom,
-  PanelTop,
-  Route,
-  Scan,
-  Spline,
-  SquareDashed,
-  StickyNote,
-  Tag,
-  Waypoints,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { ChartPane } from "@/components/chart/ChartPane";
 import { AppearanceModal } from "@/components/chart/ChartSettingsModal";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
+import { SlkGlyphPicker } from "@/components/chart/SlkGlyphPicker";
+import { SlkIconToolGlyph, SlkUiGlyph, slkToolIcon, slkUiIcon } from "@/components/chart/slk-tool-icons";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
 import { Button, Field, Input, Modal, Select, Toggle } from "@/components/ui";
 import { DEFAULT_STRUCTURE_OPTIONS } from "@/lib/structure";
-import { DIRECT_TOOLS, ICON_TOOL_GLYPHS, TOOL_CATEGORIES, categoryOfTool, toolDisplayLabel } from "@/lib/drawing-tool-catalog";
+import { DIRECT_TOOLS, TOOL_CATEGORIES, categoryOfTool, toolDisplayLabel } from "@/lib/drawing-tool-catalog";
 import { takeChartSnapshot } from "@/lib/client/chart-registry";
 import { useCandles } from "@/lib/client/queries";
 import { toast } from "@/lib/client/toast";
@@ -134,69 +77,15 @@ import { useWatchlist } from "@/store/watchlist";
 // Static maps
 // ---------------------------------------------------------------------------
 
-const TOOL_ICONS: Record<DrawingTool, LucideIcon> = {
-  cursor: MousePointer2,
-  eraser: Eraser,
-  trend: TrendingUp,
-  ray: ArrowUpRight,
-  infoLine: Info,
-  extended: ChevronsRight,
-  trendAngle: DraftingCompass,
-  horizontal: Minus,
-  horizontalRay: MoveRight,
-  vertical: Columns3,
-  crossLine: Crosshair,
-  channel: Layers,
-  regressionTrend: ChartNoAxesCombined,
-  flatTopBottom: PanelTop,
-  disjointChannel: PanelBottom,
-  pitchfork: GitFork,
-  schiffPitchfork: Network,
-  fib: GitBranch,
-  fibExt: Split,
-  fibChannel: BookOpen,
-  fibTimeZone: Clock,
-  gannBox: Grid3x3,
-  gannFan: Fan,
-  xabcd: Waypoints,
-  headShoulders: Activity,
-  abcd: Shapes,
-  trianglePattern: Scan,
-  threeDrives: Bolt,
-  elliottImpulse: ChartSpline,
-  elliottCorrection: ChartLine,
-  long: ArrowUp,
-  short: ArrowDown,
-  anchoredVwap: Anchor,
-  fixedRangeVolumeProfile: ChartColumn,
-  anchoredVolumeProfile: ChartArea,
-  priceRange: ArrowUpDown,
-  dateRange: CalendarRange,
-  datePriceRange: SquareDashed,
-  measure: Ruler,
-  brush: Pencil,
-  highlighter: Highlighter,
-  arrowMarker: Dot,
-  arrow: ArrowRight,
-  arrowUp: ArrowBigUp,
-  arrowDown: ArrowBigDown,
-  rect: Square,
-  rotatedRect: Blocks,
-  path: Route,
-  circle: Circle,
-  ellipse: Circle,
-  polyline: Milestone,
-  triangle: Triangle,
-  arc: Spline,
-  curve: Spline,
-  text: Type,
-  note: StickyNote,
-  priceNote: MessageSquareText,
-  callout: MessageSquareText,
-  priceLabel: Tag,
-  flagMark: Flag,
-  icon: Star,
-};
+type ToolIconComponent = ComponentType<{ size?: number; className?: string }>;
+
+/** Every drawing tool renders SLK Radar's own rail / flyout glyph; the Icons tool shows SLK's emoji marker. */
+const TOOL_ICONS = Object.fromEntries(
+  [...DRAWING_TOOLS.map((t) => t.kind), "cursor", "eraser"].map((tool) => [
+    tool,
+    tool === "icon" ? SlkIconToolGlyph : slkToolIcon(tool as DrawingTool),
+  ]),
+) as Record<DrawingTool, ToolIconComponent>;
 
 const CHART_TYPES: Array<{ value: ChartType; label: string; icon: LucideIcon }> = [
   { value: "candles", label: "Candlesticks", icon: ChartCandlestick },
@@ -215,14 +104,16 @@ const GRID_CLASS: Record<LayoutCount, string> = {
   4: "grid-cols-1 auto-rows-[minmax(280px,1fr)] sm:grid-cols-2 lg:grid-cols-2 lg:auto-rows-[minmax(0,1fr)]",
 };
 
-const PANEL_TABS: Array<{ id: PanelTab; label: string; icon: LucideIcon }> = [
-  { id: "watchlist", label: "Watchlist", icon: Star },
-  { id: "alerts", label: "Alerts", icon: BellRing },
+const PANEL_TABS: Array<{ id: PanelTab; label: string; icon: ToolIconComponent }> = [
+  { id: "watchlist", label: "Watchlist", icon: slkUiIcon("watchlist") },
+  { id: "alerts", label: "Alerts", icon: slkUiIcon("alerts") },
+  { id: "bias", label: "Bias alerts", icon: slkUiIcon("biasAlerts") },
+  { id: "news", label: "News: the economic calendar", icon: slkUiIcon("news") },
   { id: "structure", label: "Structure", icon: TrendingUp },
   { id: "indicators", label: "Indicators", icon: SlidersHorizontal },
   { id: "ai", label: "AI analyst", icon: Sparkles },
-  { id: "lots", label: "Lot size", icon: Calculator },
-  { id: "objects", label: "Object tree", icon: Layers },
+  { id: "lots", label: "Lot size", icon: slkUiIcon("lotSize") },
+  { id: "objects", label: "Object tree", icon: slkUiIcon("objectTree") },
 ];
 
 const FEED_ALIASES: Record<string, ProviderId> = {
@@ -715,7 +606,6 @@ export function ChartPageClient() {
   const rIdx = clamp(replayIdx, 1, Math.max(1, nActive));
   const rBar = replayOn ? allActive[rIdx - 1] : undefined;
 
-  const ChartTypeIcon = CHART_TYPES.find((c) => c.value === chartType)?.icon ?? ChartCandlestick;
   const activeToolIcon = TOOL_ICONS[activeTool];
   const ActiveToolIcon = activeToolIcon ?? MousePointer2;
   const initials = initialsOf(displayName || user?.email || "V");
@@ -764,7 +654,7 @@ export function ChartPageClient() {
             onClick={addTab}
             className="focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-muted transition-colors hover:bg-[var(--chart-active)] hover:text-ink"
           >
-            <Plus size={15} />
+            <SlkUiGlyph name="newTab" size={15} />
           </button>
         </div>
 
@@ -821,9 +711,7 @@ export function ChartPageClient() {
           onClick={() => setAddOpen(true)}
           className={cls(ICON_BTN, "rounded-[8px]")}
         >
-          <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full border border-current">
-            <Plus size={11} strokeWidth={2.6} />
-          </span>
+          <SlkUiGlyph name="compare" size={18} />
         </button>
 
         {/* Bar replay */}
@@ -835,7 +723,7 @@ export function ChartPageClient() {
           onClick={() => (replayOn ? exitReplay() : startReplay())}
           className={cls(TEXT_BTN, replayOn && "bg-accent/10 text-accent hover:bg-accent/15 hover:text-accent")}
         >
-          <History size={15} />
+          <SlkUiGlyph name="replay" size={16} />
           <span className="hidden xl:inline">Bar replay</span>
         </button>
 
@@ -847,7 +735,7 @@ export function ChartPageClient() {
           onClick={() => openModal("indicators")}
           className={TEXT_BTN}
         >
-          <SlidersHorizontal size={15} />
+          <SlkUiGlyph name="indicators" size={16} />
           <span className="hidden xl:inline">Indicators</span>
         </button>
 
@@ -859,7 +747,7 @@ export function ChartPageClient() {
           onClick={() => openModal("layouts")}
           className="focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-line bg-surface px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-surface-2"
         >
-          <Save size={15} className="text-muted" />
+          <SlkUiGlyph name="saveLayout" size={16} className="text-muted" />
           <span className="hidden xl:inline">Save layout</span>
           {savedLayouts.length > 0 ? (
             <span className="hidden rounded-full bg-surface-2 px-1.5 text-[10px] font-semibold leading-4 text-muted xl:inline">{savedLayouts.length}</span>
@@ -940,7 +828,7 @@ export function ChartPageClient() {
           title={theme === "dark" ? "Light theme" : "Dark theme"}
           className="focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border border-line bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-ink"
         >
-          {theme === "dark" ? <Sun size={16} /> : <MoonIcon />}
+          <SlkUiGlyph name="theme" size={18} />
         </button>
 
         {/* Inline timeframes + All timeframes */}
@@ -976,7 +864,7 @@ export function ChartPageClient() {
               )}
             >
               <span className="text-[12.5px] font-semibold text-ink lg:hidden">{timeframeLabel(active.timeframe)}</span>
-              <ChevronDown size={15} />
+              <SlkUiGlyph name="allTimeframes" size={15} />
             </button>
             {toolbarMenu === "timeframes" ? (
               <TimeframeMenu active={active.timeframe} onSelect={setSlotTimeframe} className="right-0 top-full mt-1.5" />
@@ -999,7 +887,7 @@ export function ChartPageClient() {
               onClick={() => setToolbarMenu((m) => (m === "chartType" ? null : "chartType"))}
               className={cls(ICON_BTN, toolbarMenu === "chartType" && "bg-surface-2 text-ink")}
             >
-              <ChartTypeIcon size={17} />
+              <SlkUiGlyph name="chartType" size={18} />
             </button>
             {toolbarMenu === "chartType" ? (
               <div role="menu" className={cls(POP_MENU, "right-0 top-full mt-1.5 w-[196px]")}>
@@ -1028,10 +916,10 @@ export function ChartPageClient() {
           </div>
 
           <button type="button" title="Chart snapshot (PNG download)" aria-label="Chart snapshot" onClick={() => void handleSnapshot()} className={ICON_BTN}>
-            <Camera size={17} />
+            <SlkUiGlyph name="snapshot" size={18} />
           </button>
           <button type="button" title="Chart settings & appearance" aria-label="Chart settings" onClick={() => openModal("appearance")} className={ICON_BTN}>
-            <Settings2 size={17} />
+            <SlkUiGlyph name="chartSettings" size={18} />
           </button>
           <button
             type="button"
@@ -1040,7 +928,7 @@ export function ChartPageClient() {
             onClick={toggleFullscreen}
             className={ICON_BTN}
           >
-            {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+            <SlkUiGlyph name="fullscreen" size={18} />
           </button>
           <button
             type="button"
@@ -1053,7 +941,7 @@ export function ChartPageClient() {
               panelOpen && "bg-surface-2 text-ink",
             )}
           >
-            <PanelRight size={17} />
+            <SlkUiGlyph name="panelToggle" size={18} />
           </button>
         </div>
 
@@ -1069,7 +957,7 @@ export function ChartPageClient() {
             onClick={() => useChart.getState().undoDrawings()}
             className={ICON_BTN}
           >
-            <Undo2 size={16} />
+            <SlkUiGlyph name="undo" size={17} />
           </button>
           <button
             type="button"
@@ -1079,7 +967,7 @@ export function ChartPageClient() {
             onClick={() => useChart.getState().redoDrawings()}
             className={ICON_BTN}
           >
-            <Redo2 size={16} />
+            <SlkUiGlyph name="redo" size={17} />
           </button>
         </div>
       </div>
@@ -1119,7 +1007,7 @@ export function ChartPageClient() {
                         active ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                       )}
                     >
-                      <Icon size={17} />
+                      <Icon size={21} />
                     </button>
                     <button
                       type="button"
@@ -1134,7 +1022,7 @@ export function ChartPageClient() {
                         open && "bg-surface-3 text-ink",
                       )}
                     >
-                      <ChevronRight size={9} strokeWidth={2.6} />
+                      <SlkUiGlyph name="flyoutArrow" size={7} />
                     </button>
                   </div>
                 );
@@ -1157,7 +1045,7 @@ export function ChartPageClient() {
                       isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                     )}
                   >
-                    <Icon size={17} />
+                    <Icon size={21} />
                   </button>
                 );
               })}
@@ -1182,7 +1070,7 @@ export function ChartPageClient() {
                           isActive ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                         )}
                       >
-                        <Icon size={17} />
+                        <Icon size={21} />
                       </button>
                     );
                   })}
@@ -1203,7 +1091,7 @@ export function ChartPageClient() {
                       magnet ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                     )}
                   >
-                    <Magnet size={16} />
+                    <SlkUiGlyph name="magnet" size={18} />
                   </button>
                   <button
                     type="button"
@@ -1233,7 +1121,7 @@ export function ChartPageClient() {
                     keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
-                  <CheckCheck size={16} />
+                  <SlkUiGlyph name="keepDrawing" size={18} />
                 </button>
                 <button
                   type="button"
@@ -1247,7 +1135,7 @@ export function ChartPageClient() {
                     allLocked ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
-                  <Lock size={16} />
+                  <SlkUiGlyph name="lockAll" size={18} />
                 </button>
                 <button
                   type="button"
@@ -1261,7 +1149,7 @@ export function ChartPageClient() {
                     allHidden ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
-                  {allHidden ? <EyeOff size={16} /> : <Eye size={16} />}
+                  <SlkUiGlyph name="hideAll" size={18} />
                 </button>
                 <button
                   type="button"
@@ -1276,7 +1164,7 @@ export function ChartPageClient() {
                     openFlyout?.id === "remove" ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                   )}
                 >
-                  <Trash2 size={16} />
+                  <SlkUiGlyph name="removeDrawings" size={18} />
                 </button>
               </div>
             </div>
@@ -1287,7 +1175,7 @@ export function ChartPageClient() {
               onClick={() => setRailOpen(false)}
               className="focus-ring mx-auto flex h-8 w-9 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-surface-2 hover:text-ink"
             >
-              <ChevronLeft size={14} />
+              <SlkUiGlyph name="hideRail" size={16} />
             </button>
           </div>
         ) : (
@@ -1533,7 +1421,7 @@ export function ChartPageClient() {
                                       activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                                     )}
                                   >
-                                    <Icon size={16} />
+                                    <Icon size={19} />
                                   </button>
                                 );
                               })}
@@ -1563,7 +1451,7 @@ export function ChartPageClient() {
                                     activeTool === tool ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                                   )}
                                 >
-                                  <Icon size={16} />
+                                  <Icon size={19} />
                                 </button>
                               );
                             })}
@@ -1582,7 +1470,7 @@ export function ChartPageClient() {
                             magnet ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                           )}
                         >
-                          <Magnet size={14} /> Magnet
+                          <SlkUiGlyph name="magnet" size={16} /> Magnet
                         </button>
                         <button
                           type="button"
@@ -1595,7 +1483,7 @@ export function ChartPageClient() {
                             keepDrawing ? "bg-[var(--chart-active)] text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                           )}
                         >
-                          <CheckCheck size={14} /> Keep drawing
+                          <SlkUiGlyph name="keepDrawing" size={16} /> Keep drawing
                         </button>
                       </div>
                     </div>
@@ -1610,7 +1498,7 @@ export function ChartPageClient() {
                   onClick={() => useChart.getState().undoDrawings()}
                   className={cls(ICON_BTN, "h-10 w-10")}
                 >
-                  <Undo2 size={17} />
+                  <SlkUiGlyph name="undo" size={18} />
                 </button>
                 <button
                   type="button"
@@ -1620,7 +1508,7 @@ export function ChartPageClient() {
                   onClick={() => useChart.getState().redoDrawings()}
                   className={cls(ICON_BTN, "h-10 w-10")}
                 >
-                  <Redo2 size={17} />
+                  <SlkUiGlyph name="redo" size={18} />
                 </button>
                 <button
                   type="button"
@@ -1630,7 +1518,7 @@ export function ChartPageClient() {
                   onClick={() => setPanelOpen((v) => !v)}
                   className={cls(ICON_BTN, "h-10 w-10", panelOpen && "bg-surface-2 text-ink")}
                 >
-                  <PanelRight size={18} />
+                  <SlkUiGlyph name="panelToggle" size={19} />
                 </button>
 
                 <div ref={mobileMoreRef} className="relative">
@@ -1720,6 +1608,7 @@ export function ChartPageClient() {
             onTab={setPanelTab}
             onClose={() => setPanelOpen(false)}
             onSelectInstrument={selectInstrument}
+            onDrawingCreated={setSelectedDrawingId}
             className="fixed inset-y-0 right-0 z-50 w-[min(92vw,320px)] shadow-[var(--c-shadow)] lg:static lg:inset-auto lg:z-auto lg:w-[316px] lg:shrink-0 lg:shadow-none"
           />
         ) : null}
@@ -1742,7 +1631,7 @@ export function ChartPageClient() {
                   activeTab ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
-                <Icon size={17} />
+                <Icon size={21} />
                 {t.id === "alerts" && recentAlerts > 0 ? (
                   <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-down" aria-hidden="true" />
                 ) : null}
@@ -1822,41 +1711,13 @@ export function ChartPageClient() {
             if (category?.id === "icons") {
               const fav = favouriteTools.includes("icon");
               return (
-                <div ref={flyoutRef} role="dialog" aria-label="Emojis and icons" className={cls(shell, "w-[252px]")} style={style}>
-                  <div className="flex items-center justify-between gap-2 px-2 py-1">
-                    <p className="truncate text-[10.5px] font-semibold uppercase tracking-wide text-faint">Emojis and icons</p>
-                    <button
-                      type="button"
-                      title={fav ? "Remove Icons from favourites" : "Add Icons to favourites"}
-                      aria-label={fav ? "Remove Icons from favourites" : "Add Icons to favourites"}
-                      onClick={() => useChart.getState().toggleFavouriteTool("icon")}
-                      className={cls("focus-ring flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-surface-2", fav ? "text-warn" : "text-faint hover:text-ink")}
-                    >
-                      <Star size={12} fill={fav ? "currentColor" : "none"} />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1 px-1 pb-1">
-                    {ICON_TOOL_GLYPHS.map(({ glyph, label }) => {
-                      const selected = activeTool === "icon" && activeIcon === glyph;
-                      return (
-                        <button
-                          key={glyph}
-                          type="button"
-                          title={label}
-                          aria-label={`${label} marker`}
-                          aria-pressed={selected}
-                          onClick={() => pickIconGlyph(glyph)}
-                          className={cls(
-                            "focus-ring flex h-9 cursor-pointer items-center justify-center rounded-md border text-[16px] leading-none transition-colors",
-                            selected ? "border-accent/40 bg-accent/10 text-accent" : "border-line bg-surface text-ink hover:bg-surface-2",
-                          )}
-                        >
-                          {glyph}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="px-2 py-1.5 text-[10.5px] leading-relaxed text-muted">Pick a marker glyph, then click the chart to place it. Edit the glyph later in the object tree.</p>
+                <div ref={flyoutRef} role="dialog" aria-label="Emojis and icons" className="fixed z-[70] animate-fade-up" style={style}>
+                  <SlkGlyphPicker
+                    value={activeIcon}
+                    onPick={pickIconGlyph}
+                    favourite={fav}
+                    onToggleFavourite={() => useChart.getState().toggleFavouriteTool("icon")}
+                  />
                 </div>
               );
             }
@@ -1882,7 +1743,7 @@ export function ChartPageClient() {
                             selected ? "bg-[var(--chart-active)] font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                           )}
                         >
-                          <Icon size={15} className={selected ? "shrink-0 text-accent" : "shrink-0 text-muted"} />
+                          <Icon size={20} className={selected ? "shrink-0 text-accent" : "shrink-0 text-muted"} />
                           <span className="truncate">{label}</span>
                         </button>
                         {tool !== "cursor" && tool !== "eraser" ? (
@@ -1893,7 +1754,7 @@ export function ChartPageClient() {
                             onClick={() => useChart.getState().toggleFavouriteTool(tool)}
                             className={cls("focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-surface-2", fav ? "text-warn" : "text-faint hover:text-ink")}
                           >
-                            <Star size={13} fill={fav ? "currentColor" : "none"} />
+                            <SlkUiGlyph name="favourites" size={15} className={fav ? "[&_svg]:fill-current" : undefined} />
                           </button>
                         ) : (
                           <span className="w-7" />

@@ -22,6 +22,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { ProviderHealthPanel } from "@/components/provider-health-panel";
 import {
   Badge,
   Button,
@@ -323,6 +324,9 @@ export default function SettingsPage() {
               </span>
             </div>
           </Card>
+
+          {/* Provider health monitor (Phase 9) */}
+          <ProviderHealthPanel />
 
           {/* Alerts & safety */}
           <Card>

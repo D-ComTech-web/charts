@@ -4,6 +4,7 @@ import type { Candle, DataStatus, Instrument, ProviderId, Quote, Tick, Timeframe
 import type { ScanResult } from "@/lib/scanner";
 import type { ProviderCapabilities } from "@/lib/market/capabilities";
 import type { DataQualityReport } from "@/lib/market/quality";
+import type { CalendarFeed } from "@/lib/market/economic-calendar";
 
 export class ApiError extends Error {
   status: number;
@@ -115,6 +116,41 @@ export function fetchQuotes(provider: ProviderId, symbols: string[], signal?: Ab
   return getJson<QuotesResponse>(`/api/market/quotes?${q.toString()}`, signal);
 }
 
+export interface ProviderHealthEntry {
+  provider: ProviderId;
+  label: string;
+  configured: boolean;
+  state: "connected" | "connecting" | "disconnected" | "authentication_error" | "rate_limited" | "delayed" | "stale" | "subscription_error" | "not_configured";
+  dataStatus: DataStatus;
+  lastSuccessAt: number | null;
+  lastFailureAt: number | null;
+  lastError: string | null;
+  lastErrorCode: string | null;
+  lastTickAt: number | null;
+  lastReceivedAt: number | null;
+  reconnectAttempts: number;
+  apiFailures: number;
+  rateLimited: number;
+  activeSubscriptions: number;
+  lastLatencyMs: number | null;
+  avgLatencyMs: number | null;
+  latencySamples: number;
+  stateLabel: string;
+  stale: boolean;
+  lastTickIso: string | null;
+  lastSuccessIso: string | null;
+}
+
+export interface HealthResponse {
+  providers: ProviderHealthEntry[];
+  generatedAt: string;
+  notes: string[];
+}
+
+export function fetchProviderHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  return getJson<HealthResponse>("/api/market/health", signal);
+}
+
 export interface ProviderStatusEntry {
   id: ProviderId;
   label: string;
@@ -124,6 +160,7 @@ export interface ProviderStatusEntry {
   missingEnv: string[];
   requiresCredentials: string[];
   capabilities: ProviderCapabilities;
+  health?: ProviderHealthEntry;
 }
 
 export interface ProvidersResponse {
@@ -199,6 +236,10 @@ export function fetchScanner(
   if (params.minScore !== undefined) q.set("minScore", String(params.minScore));
   if (params.symbols && params.symbols.length > 0) q.set("symbols", params.symbols.join(","));
   return getJson<ScannerResponse>(`/api/scanner?${q.toString()}`, signal);
+}
+
+export function fetchCalendar(signal?: AbortSignal): Promise<CalendarFeed> {
+  return getJson<CalendarFeed>("/api/market/calendar", signal);
 }
 
 export interface AiStatus {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { isProvider, isTimeframe } from "@/lib/types";
-import { fetchCandlesRouted } from "@/lib/market/router";
+import { isProvider, isTimeframe, type ProviderId } from "@/lib/types";
+import { fetchCandlesRouted, resolveAutoInstrument } from "@/lib/market/router";
 import { clientIp, jsonError, rateLimit, rateLimitResponse } from "@/lib/server/http";
 import { marketErrorResponse } from "@/lib/server/market-response";
 
@@ -10,19 +10,32 @@ export async function GET(req: Request) {
   const rl = rateLimit(`candles:${clientIp(req)}`, 180, 60_000);
   if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
   const url = new URL(req.url);
-  const providerParam = url.searchParams.get("provider") ?? "binance";
+  const providerRaw = (url.searchParams.get("provider") ?? "").trim();
   const symbolParam = (url.searchParams.get("symbol") ?? "").trim();
   const timeframeParam = url.searchParams.get("timeframe") ?? "1h";
-  if (!isProvider(providerParam)) {
-    return jsonError("Unknown provider. Use binance, twelvedata, deriv, yahoo or demo.", 400);
-  }
   if (!isTimeframe(timeframeParam)) return jsonError("Unknown timeframe.", 400);
   if (!symbolParam || symbolParam.length > 40) return jsonError("Missing or invalid symbol.", 400);
   const limitRaw = Number(url.searchParams.get("limit") ?? 500);
   const limit = Math.min(1000, Math.max(20, Number.isFinite(limitRaw) ? Math.round(limitRaw) : 500));
 
+  let providerParam: ProviderId;
+  let routedSymbol = symbolParam;
+  if (!providerRaw || providerRaw === "auto") {
+    try {
+      const inst = resolveAutoInstrument(symbolParam, { timeframe: timeframeParam });
+      providerParam = inst.provider;
+      routedSymbol = inst.symbol;
+    } catch (e) {
+      return marketErrorResponse(e, "binance", { timeframe: timeframeParam, requestedSymbol: symbolParam });
+    }
+  } else if (isProvider(providerRaw)) {
+    providerParam = providerRaw;
+  } else {
+    return jsonError("Unknown provider. Use oanda, fxcm, binance, deriv, twelvedata, yahoo, demo or auto.", 400);
+  }
+
   try {
-    const result = await fetchCandlesRouted(providerParam, symbolParam, timeframeParam, limit, { timeframe: timeframeParam });
+    const result = await fetchCandlesRouted(providerParam, routedSymbol, timeframeParam, limit, { timeframe: timeframeParam });
     return NextResponse.json(
       {
         provider: result.provider,

@@ -37,9 +37,9 @@ describe("normalizeChartIndicator", () => {
   });
 
   it("assigns instance-aware default colours for legacy SMA/EMA records", () => {
-    expect(normalizeChartIndicator({ id: "a", type: "sma" }, 0)!.style.colors).toEqual(["#2962ff"]);
-    expect(normalizeChartIndicator({ id: "b", type: "ema" }, 0)!.style.colors).toEqual(["#f59e0b"]);
-    expect(normalizeChartIndicator({ id: "c", type: "rsi" }, 0)!.style.colors).toEqual(["#c084fc"]);
+    expect(normalizeChartIndicator({ id: "a", type: "sma" }, 0)!.style.colors).toEqual(["#0072f5"]);
+    expect(normalizeChartIndicator({ id: "b", type: "ema" }, 0)!.style.colors).toEqual(["#ffb224"]);
+    expect(normalizeChartIndicator({ id: "c", type: "rsi" }, 0)!.style.colors).toEqual(["#bf7af0"]);
   });
 
   it("keeps custom indicators with a scriptId and sanitizes custom params", () => {
@@ -78,7 +78,7 @@ describe("normalizeChartIndicator", () => {
 });
 
 describe("indicator preset schema validation", () => {
-  const valid = [{ id: "i1", type: "sma", params: { period: 20 }, visible: true, style: { colors: ["#2962ff"], lineWidth: 2, lineStyle: "solid", opacity: 1, plots: {}, pane: "auto" } }];
+  const valid = [{ id: "i1", type: "sma", params: { period: 20 }, visible: true, style: { colors: ["#0072f5"], lineWidth: 2, lineStyle: "solid", opacity: 1, plots: {}, pane: "auto" } }];
 
   it("serialises valid indicator stacks", () => {
     const parsed = IndicatorPresetDataSchema.parse(valid);
