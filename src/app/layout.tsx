@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     template: "%s · Vantick",
   },
   description:
-    "Vantick is a free charting workspace with alerts, bar replay, market structure, scanner, trade journal, performance analytics, backtesting and chart-aware AI in one app.",
+    "Vantick is a free charting workspace with alerts, bar replay, market structure, watchlists, a trade journal and chart-aware AI in one app.",
   applicationName: "Vantick",
   authors: [{ name: "Vantick" }],
 };

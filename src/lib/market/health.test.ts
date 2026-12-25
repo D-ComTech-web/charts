@@ -88,11 +88,10 @@ describe("provider health monitor", () => {
     expect(snap.lastReceivedAt).toBe(6000);
   });
 
-  it("reports not_configured when credentials are missing and never marks DEMO live", () => {
+  it("reports not_configured when credentials are missing", () => {
     expect(providerHealthSnapshot("oanda").state).toBe("not_configured");
     expect(providerHealthSnapshot("deriv").configured).toBe(true);
-    expect(providerHealthSnapshot("demo").state).not.toBe("connected");
-    expect(allProviderHealth().length).toBe(7);
+    expect(allProviderHealth().length).toBe(6);
   });
 
   it("maps provider error codes to client connection states", () => {

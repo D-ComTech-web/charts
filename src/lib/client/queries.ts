@@ -28,7 +28,6 @@ export function candleQueryKey(provider: ProviderId, symbol: string, timeframe: 
 export function candleRefetchMs(provider: ProviderId, quotesPollMs: number): number {
   if (provider === "yahoo") return 90_000;
   if (provider === "fxcm") return Math.max(120_000, quotesPollMs * 6);
-  if (provider === "demo") return Math.max(10_000, quotesPollMs);
   // OANDA / Deriv stream live; REST polling is only a safety net.
   if (provider === "oanda" || provider === "deriv") return Math.max(30_000, quotesPollMs * 3);
   return Math.max(30_000, quotesPollMs * 3);

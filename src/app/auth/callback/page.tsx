@@ -33,7 +33,7 @@ function CallbackInner() {
         }
         const { data } = await supabase.auth.getSession();
         if (cancelled) return;
-        if (data.session) router.replace("/dashboard");
+        if (data.session) router.replace("/charts");
         else router.replace("/login");
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : "The confirmation link is invalid or has expired.");

@@ -16,6 +16,7 @@ export interface PreferencesBackup {
   defaultSymbol: string;
   defaultTimeframe: string;
   quotesPollMs: number;
+  panelWidth?: number;
   compactNumbers: boolean;
   reduceMotion: boolean;
   confirmDelete: boolean;
@@ -65,6 +66,7 @@ export function buildBackup(): VantickBackup {
       defaultSymbol: p.defaultSymbol,
       defaultTimeframe: p.defaultTimeframe,
       quotesPollMs: p.quotesPollMs,
+      panelWidth: p.panelWidth,
       compactNumbers: p.compactNumbers,
       reduceMotion: p.reduceMotion,
       confirmDelete: p.confirmDelete,
@@ -154,6 +156,7 @@ export function validateBackup(raw: unknown): { ok: true; backup: VantickBackup 
     defaultSymbol: str(prefsRaw.defaultSymbol, "BTCUSDT"),
     defaultTimeframe: str(prefsRaw.defaultTimeframe, "1h"),
     quotesPollMs: typeof prefsRaw.quotesPollMs === "number" && Number.isFinite(prefsRaw.quotesPollMs) ? Math.min(120_000, Math.max(3000, prefsRaw.quotesPollMs)) : 10_000,
+    panelWidth: typeof prefsRaw.panelWidth === "number" && Number.isFinite(prefsRaw.panelWidth) ? Math.min(560, Math.max(240, Math.round(prefsRaw.panelWidth))) : 300,
     compactNumbers: Boolean(prefsRaw.compactNumbers),
     reduceMotion: Boolean(prefsRaw.reduceMotion),
     confirmDelete: prefsRaw.confirmDelete !== false,
@@ -237,10 +240,11 @@ export function applyBackup(backup: VantickBackup): void {
   const p = backup.preferences;
   usePreferences.getState().update({
     theme: p.theme === "light" ? "light" : "dark",
-    defaultProvider: (p.defaultProvider === "yahoo" || p.defaultProvider === "demo" ? p.defaultProvider : "binance") as ProviderId,
+    defaultProvider: (p.defaultProvider === "yahoo" ? p.defaultProvider : "binance") as ProviderId,
     defaultSymbol: p.defaultSymbol,
     defaultTimeframe: p.defaultTimeframe as Timeframe,
     quotesPollMs: p.quotesPollMs,
+    panelWidth: p.panelWidth ?? 300,
     compactNumbers: p.compactNumbers,
     reduceMotion: p.reduceMotion,
     confirmDelete: p.confirmDelete,

@@ -1,7 +1,6 @@
 import type { ProviderId } from "../types";
 import { PROVIDER_IDS, providerInfo } from "../types";
 import { binanceProvider } from "./adapters/binance";
-import { demoProvider } from "./adapters/demo";
 import { derivProvider } from "./adapters/deriv";
 import { fxcmProvider } from "./adapters/fxcm";
 import { oandaProvider } from "./adapters/oanda";
@@ -21,7 +20,6 @@ const providers: Record<ProviderId, MarketProvider> = {
   twelvedata: twelveDataProvider,
   deriv: derivProvider,
   yahoo: yahooProvider,
-  demo: demoProvider,
 };
 
 export function getProvider(id: ProviderId): MarketProvider {
@@ -38,6 +36,5 @@ export function providerStatusText(id: ProviderId): string {
   if (info.status === "live") {
     return `${info.label} — real-time provider (${caps.liveStreaming.available ? "WebSocket streaming" : "REST only"})`;
   }
-  if (info.status === "delayed") return "Delayed / unofficial data";
-  return "DEMO sample data (not real market prices)";
+  return "Delayed / unofficial data";
 }

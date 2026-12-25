@@ -62,9 +62,9 @@ describe("validateCandleSequence", () => {
     const { candles, report } = validateCandleSequence([c(T, 10, 11)], { provider: "yahoo", delayed: true });
     expect(candles[0]!.delayed).toBe(true);
     expect(report.delayed).toBe(true);
-    const demo = validateCandleSequence([c(T, 10, 11)], { provider: "demo", synthetic: true });
-    expect(demo.candles[0]!.synthetic).toBe(true);
-    expect(demo.report.checks.some((m) => m.includes("synthetic DEMO"))).toBe(true);
+    const synthetic = validateCandleSequence([c(T, 10, 11)], { provider: "yahoo", synthetic: true });
+    expect(synthetic.candles[0]!.synthetic).toBe(true);
+    expect(synthetic.report.checks.some((m) => m.includes("synthetic data"))).toBe(true);
   });
 
   it("flags stale data when the last bar is far behind now", () => {

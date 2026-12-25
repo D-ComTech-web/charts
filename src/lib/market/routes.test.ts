@@ -150,14 +150,6 @@ describe("GET /api/market/candles", () => {
     expect(await unknown.json()).toMatchObject({ code: "unknown_symbol", provider: "binance" });
   });
 
-  it("serves DEMO only when explicitly requested", async () => {
-    const res = await candlesGET(req("/api/market/candles?provider=demo&symbol=DEMO-BTC&timeframe=1h&limit=50"));
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body).toMatchObject({ provider: "demo", status: "sample", synthetic: true });
-    expect(body.candles.every((c: { synthetic?: boolean }) => c.synthetic === true)).toBe(true);
-  });
-
   it("returns an honest 502 when the provider fails, never DEMO", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network down")));
     const res = await candlesGET(req("/api/market/candles?provider=binance&symbol=BTCUSDT&timeframe=1h"));
@@ -203,7 +195,7 @@ describe("GET /api/market/providers", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     const ids = body.providers.map((p: { id: string }) => p.id);
-    expect(ids).toEqual(["binance", "oanda", "fxcm", "deriv", "twelvedata", "yahoo", "demo"]);
+    expect(ids).toEqual(["binance", "oanda", "fxcm", "deriv", "twelvedata", "yahoo"]);
     const td = body.providers.find((p: { id: string }) => p.id === "twelvedata");
     expect(td.configured).toBe(true);
     expect(td.missingEnv).toEqual([]);
@@ -221,7 +213,7 @@ describe("GET /api/market/providers", () => {
     expect(deriv.missingEnv).toEqual([]);
     expect(JSON.stringify(body)).not.toContain("super-secret-value");
     expect(body.routingPolicy).toContain("OANDA primary, FXCM secondary");
-    expect(body.routingPolicy).toContain("never to DEMO");
+    expect(body.routingPolicy).toContain("never to manual-only");
   });
 });
 
@@ -234,7 +226,7 @@ describe("GET /api/market/instruments", () => {
     expect(body.instruments.some((i: { provider: string; symbol: string }) => i.provider === "twelvedata" && i.symbol === "EUR/USD")).toBe(true);
     expect(body.instruments.some((i: { provider: string; symbol: string }) => i.provider === "oanda" && i.symbol === "EUR_USD")).toBe(true);
     expect(body.instruments.some((i: { provider: string; symbol: string }) => i.provider === "fxcm" && i.symbol === "EURUSD")).toBe(true);
-    expect(body.providers).toHaveLength(7);
+    expect(body.providers).toHaveLength(6);
     expect(body.providerStatus.find((p: { id: string }) => p.id === "twelvedata").configured).toBe(false);
     expect(body.providerStatus.find((p: { id: string }) => p.id === "deriv").configured).toBe(true);
     expect(body.routingPolicy).toBeTruthy();

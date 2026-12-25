@@ -433,10 +433,10 @@ export function AlertsClient() {
                       New alert
                     </Button>
                     <Link
-                      href="/scanner"
+                      href="/charts"
                       className="focus-ring inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3.5 text-sm font-medium text-ink transition hover:bg-surface-3"
                     >
-                      Find setups in Scanner
+                      Open a chart
                     </Link>
                   </div>
                 }
@@ -522,10 +522,10 @@ export function AlertsClient() {
                           <ChartCandlestick size={12} /> Chart
                         </Link>
                         <Link
-                          href={`/intelligence?provider=${rule.provider}&symbol=${encodeURIComponent(rule.symbol)}&timeframe=${rule.timeframe}`}
+                          href={`/assistant?provider=${rule.provider}&symbol=${encodeURIComponent(rule.symbol)}&timeframe=${rule.timeframe}`}
                           className="focus-ring inline-flex items-center gap-1 rounded-lg border border-line bg-surface-2 px-2 py-1 text-[11px] font-medium text-muted transition hover:border-accent/40 hover:text-accent"
                         >
-                          Intelligence report
+                          Ask AI
                         </Link>
                         <span className="ml-auto text-[10.5px] text-faint">{conditionDescription(rule.conditionType, rule.timeframe)}</span>
                       </div>
@@ -664,7 +664,7 @@ export function AlertsClient() {
                     updateField("symbol", sym);
                   }}
                 >
-                  {(["binance", "yahoo", "demo"] as ProviderId[]).map((p) => {
+                  {(["binance", "yahoo"] as ProviderId[]).map((p) => {
                     const list = groupedInstruments.get(p) ?? [];
                     if (list.length === 0) return null;
                     return (

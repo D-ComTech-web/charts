@@ -6,7 +6,6 @@ import { CONNECTION_STATE_LABEL, providerInfo, type ConnectionState, type Provid
 export function statusDotClass(state: ConnectionState): string {
   if (state === "live") return "bg-up";
   if (state === "delayed" || state === "stale" || state === "degraded") return "bg-warn";
-  if (state === "demo") return "bg-purple";
   if (state === "offline" || state === "not_configured") return "bg-down";
   if (state === "connecting" || state === "reconnecting") return "bg-accent animate-pulse";
   return "bg-faint";
@@ -15,7 +14,6 @@ export function statusDotClass(state: ConnectionState): string {
 export function statusTextClass(state: ConnectionState): string {
   if (state === "live") return "text-up";
   if (state === "delayed" || state === "stale" || state === "degraded") return "text-warn";
-  if (state === "demo") return "text-purple";
   if (state === "offline" || state === "not_configured") return "text-down";
   if (state === "connecting" || state === "reconnecting") return "text-accent";
   return "text-muted";

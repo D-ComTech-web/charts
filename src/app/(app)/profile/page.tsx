@@ -50,7 +50,6 @@ const SYNC_ROWS = [
   ["Watchlists and notes", "Lists replaced by the cloud copy when present, otherwise local lists are uploaded."],
   ["Chart drawings and saved layouts", "Drawing maps are merged on pull; saved layouts come from the cloud when present."],
   ["Journal trades, notes and screenshots", "Trades are pushed with derived P&L. Screenshots upload to the private storage bucket; expired signed links can be re-saved."],
-  ["Scanner presets", "Saved scan presets sync per account."],
   ["Alert rules and event log", "Rules and triggered events sync both ways."],
   ["AI conversations", "Threads sync as text; API keys are never stored in the browser or database."],
 ] as const;
@@ -230,7 +229,7 @@ export default function ProfilePage() {
               />
               <div className="space-y-3 p-4 sm:p-5">
                 <Callout tone="info" title="Everything you've logged stays in this browser" icon={<Info size={15} />}>
-                  Preferences, watchlists, journal trades and screenshots, scanner presets, alerts, AI chats, chart drawings and saved layouts are stored under <code className="font-mono text-[10.5px]">localStorage</code> keys
+                  Preferences, watchlists, journal trades and screenshots, alerts, AI chats, chart drawings and saved layouts are stored under <code className="font-mono text-[10.5px]">localStorage</code> keys
                   prefixed <code className="font-mono text-[10.5px]">vantick.</code>. There is no server database, so nothing leaves this device and nothing syncs between browsers. Export backups regularly.
                 </Callout>
                 <div>
@@ -263,7 +262,7 @@ export default function ProfilePage() {
                   </ol>
                 </div>
                 <p className="text-[11px] leading-relaxed text-faint">
-                  Until then, accounts and server alerts are simply off — every other feature works locally with live Binance, delayed Yahoo and synthetic sample market data. AI responses only need{" "}
+                  Until then, accounts and server alerts are simply off — every other feature works locally with live Binance and delayed Yahoo market data. AI responses only need{" "}
                   <code className="font-mono text-[10.5px]">GROQ_API_KEY</code>, independent of Supabase.
                 </p>
               </div>

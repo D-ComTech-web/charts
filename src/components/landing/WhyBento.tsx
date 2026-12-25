@@ -6,7 +6,6 @@ import {
   ChartCandlestick,
   Check,
   Database,
-  FlaskConical,
   Layers,
   NotebookPen,
   Radar,
@@ -21,7 +20,7 @@ import { TIMEFRAMES } from "@/lib/types";
 
 const CARD = "relative flex flex-col overflow-hidden rounded-[22px] border border-line bg-surface p-6 sm:p-7";
 
-const TICKER = INSTRUMENTS.filter((i) => i.assetClass !== "synthetic" && !i.symbol.startsWith("DEMO")).slice(0, 30);
+const TICKER = INSTRUMENTS.filter((i) => i.assetClass !== "synthetic").slice(0, 30);
 const TICKER_ROWS = [TICKER.slice(0, 10), TICKER.slice(10, 20), TICKER.slice(20, 30)];
 
 const STORE_ROWS = [
@@ -30,7 +29,6 @@ const STORE_ROWS = [
   "Watchlists",
   "Journals",
   "Alert rules",
-  "Scanner presets",
 ];
 
 const STRUCTURE_ROWS = [
@@ -42,11 +40,10 @@ const STRUCTURE_ROWS = [
 
 const SURFACES: Array<{ href: string; icon: LucideIcon; title: string; meta: string }> = [
   { href: "/charts", icon: ChartCandlestick, title: "Charts", meta: "Terminal workspace" },
-  { href: "/scanner", icon: Radar, title: "Scanner", meta: "Ranked & explained" },
+  { href: "/watchlist", icon: Radar, title: "Watchlist", meta: "Live quotes" },
   { href: "/alerts", icon: BellRing, title: "Alerts", meta: "Edge-triggered" },
   { href: "/journal", icon: NotebookPen, title: "Journal", meta: "Trade record" },
   { href: "/assistant", icon: Sparkles, title: "Assistant", meta: "Chart-aware AI" },
-  { href: "/backtesting", icon: FlaskConical, title: "Backtesting", meta: "Next-bar fills" },
 ];
 
 function TickerRow({ items, reverse, duration }: { items: typeof TICKER; reverse?: boolean; duration: string }) {
@@ -225,7 +222,7 @@ export function WhyBento() {
               ))}
             </div>
             <p className="mt-5 text-[11.5px] text-faint">
-              {INSTRUMENTS.length} instruments · Binance spot (live) · Yahoo Finance (delayed) · local sample series.
+              {INSTRUMENTS.length} instruments · Binance spot (live) · Yahoo Finance (delayed) · no sample data.
             </p>
           </article>
 
@@ -388,7 +385,6 @@ export function WhyBento() {
               {[
                 { label: "Crypto", value: "Binance spot · live" },
                 { label: "Forex, stocks, indices, commodities", value: "Yahoo Finance · delayed" },
-                { label: "Development series", value: "Local generator · sample" },
               ].map((source) => (
                 <li key={source.label} className="flex items-start gap-3 text-[12.5px] leading-snug">
                   <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-ink text-accent">

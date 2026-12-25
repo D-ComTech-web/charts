@@ -19,7 +19,6 @@ const MOSAIC = [
 const SOURCES = [
   { label: "Binance spot", status: "Live crypto", tone: "text-up" },
   { label: "Yahoo Finance", status: "Delayed macro", tone: "text-warn" },
-  { label: "Local generator", status: "Sample data", tone: "text-info" },
 ];
 
 export function DataPromise() {
@@ -56,7 +55,7 @@ export function DataPromise() {
       <div className="relative mx-auto max-w-[1160px] px-5 py-28 text-center sm:px-6 sm:py-36 lg:py-44">
         <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-muted">Data trust</p>
         <h2 className="mx-auto mt-5 max-w-[1080px] text-balance text-[44px] font-semibold leading-[0.92] tracking-[-0.055em] text-ink sm:text-[68px] lg:text-[84px]">
-          Live, delayed, sample —
+          Live or delayed —
           <span className="block text-info">always labelled.</span>
         </h2>
         <p className="mx-auto mt-7 max-w-[600px] text-pretty text-[15.5px] leading-[1.65] text-muted sm:text-[17px]">

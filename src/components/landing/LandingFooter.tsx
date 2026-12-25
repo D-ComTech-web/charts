@@ -6,21 +6,17 @@ const COLUMNS: Array<{ title: string; links: Array<{ href: string; label: string
     title: "Product",
     links: [
       { href: "/charts", label: "Charts" },
-      { href: "/scanner", label: "Scanner" },
       { href: "/alerts", label: "Alerts" },
       { href: "/journal", label: "Journal" },
-      { href: "/backtesting", label: "Backtesting" },
       { href: "/assistant", label: "AI assistant" },
     ],
   },
   {
     title: "Workspace",
     links: [
-      { href: "/dashboard", label: "Dashboard" },
       { href: "/watchlist", label: "Watchlist" },
-      { href: "/intelligence", label: "Intelligence" },
-      { href: "/performance", label: "Performance" },
       { href: "/settings", label: "Settings" },
+      { href: "/profile", label: "Profile" },
     ],
   },
   {
@@ -54,8 +50,8 @@ export function LandingFooter() {
               <span className="text-[19px] font-semibold tracking-tight text-ink">Vantick</span>
             </Link>
             <p className="mt-5 text-[13.5px] leading-[1.7] text-muted">
-              A free, browser-first trading workspace: charts, market structure, scanner, alerts, journal, backtesting and
-              chart-aware AI on one dataset.
+              A free, browser-first trading workspace: charts, market structure, alerts, journal and chart-aware AI on one
+              dataset.
             </p>
             <p className="mt-4 text-[12px] leading-relaxed text-faint">
               Market data: Binance spot (live) · Yahoo Finance (delayed) · local sample generator.

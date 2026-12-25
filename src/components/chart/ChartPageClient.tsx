@@ -123,8 +123,6 @@ const FEED_ALIASES: Record<string, ProviderId> = {
   forex: "yahoo",
   yahoo: "yahoo",
   binance: "binance",
-  demo: "demo",
-  sample: "demo",
 };
 
 type ToolbarMenu = "timeframes" | "chartType" | "user" | null;
@@ -299,6 +297,7 @@ export function ChartPageClient() {
   const theme = usePreferences((s) => s.theme);
   const setTheme = usePreferences((s) => s.setTheme);
   const quotesPollMs = usePreferences((s) => s.quotesPollMs);
+  const panelWidthPref = usePreferences((s) => s.panelWidth);
 
   const alertEvents = useAlerts((s) => s.events);
   const recentAlerts = alertEvents.filter((e) => Date.now() - new Date(e.triggeredAt).getTime() < 24 * 3600 * 1000).length;
@@ -318,6 +317,8 @@ export function ChartPageClient() {
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState<PanelTab>("watchlist");
   const [railOpen, setRailOpen] = useState(true);
+  const [panelWidthLive, setPanelWidthLive] = useState<number | null>(null);
+  const [resizingPanel, setResizingPanel] = useState(false);
   const [openFlyout, setOpenFlyout] = useState<{ id: string; top: number } | null>(null);
   const [lastToolByCategory, setLastToolByCategory] = useState<Record<string, DrawingTool>>({});
   const railMenuRef = useRef<HTMLDivElement | null>(null);
@@ -656,6 +657,59 @@ export function ChartPageClient() {
     }
     setPanelTab(tab);
     setPanelOpen(true);
+  }
+
+  const DOCK_MIN = 240;
+  const DOCK_MAX = 560;
+  const DOCK_DEFAULT = 300;
+  const panelWidth = Math.min(DOCK_MAX, Math.max(DOCK_MIN, panelWidthLive ?? panelWidthPref ?? DOCK_DEFAULT));
+  const setStoredPanelWidth = (next: number) => {
+    const clamped = Math.min(DOCK_MAX, Math.max(DOCK_MIN, Math.round(next)));
+    setPanelWidthLive(clamped);
+    usePreferences.getState().update({ panelWidth: clamped });
+  };
+
+  function startPanelResize(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.focus({ preventScroll: true });
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startWidth = panelWidth;
+    let latest = startWidth;
+    setResizingPanel(true);
+    const onMove = (ev: PointerEvent) => {
+      latest = Math.min(DOCK_MAX, Math.max(DOCK_MIN, startWidth + (startX - ev.clientX)));
+      setPanelWidthLive(latest);
+    };
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (handle.hasPointerCapture(ev.pointerId)) handle.releasePointerCapture(ev.pointerId);
+      setResizingPanel(false);
+      usePreferences.getState().update({ panelWidth: Math.round(latest) });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
+  function onPanelResizeKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      setStoredPanelWidth(panelWidth + 16);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      setStoredPanelWidth(panelWidth - 16);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setStoredPanelWidth(DOCK_MIN);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      setStoredPanelWidth(DOCK_MAX);
+    }
   }
 
   return (
@@ -1615,12 +1669,12 @@ export function ChartPageClient() {
                       })}
                       <div className="my-1 h-px bg-line" />
                       <Link
-                        href="/dashboard"
+                        href="/journal"
                         onClick={() => setMobileMenu(null)}
                         role="menuitem"
                         className="flex items-center justify-between rounded-full px-3 py-2 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
                       >
-                        Vantick workspace <ArrowUpRight size={13} />
+                        Trade journal <ArrowUpRight size={13} />
                       </Link>
                     </div>
                   ) : null}
@@ -1633,7 +1687,27 @@ export function ChartPageClient() {
         {/* Mobile / tablet drawer backdrop */}
         {panelOpen ? <div className="fixed inset-0 z-40 bg-black/45 lg:hidden" onClick={() => setPanelOpen(false)} aria-hidden="true" /> : null}
 
-        {/* Dock: overlay drawer below lg, docked 316px column on desktop */}
+        {/* Resize handle: drag to widen the dock (SLK Radar behaviour); the chart reflows live */}
+        {panelOpen ? (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Panel width. Drag, or use the arrow keys; double-click for the usual width."
+            aria-valuenow={Math.round(panelWidth)}
+            aria-valuemin={DOCK_MIN}
+            aria-valuemax={DOCK_MAX}
+            tabIndex={0}
+            onPointerDown={startPanelResize}
+            onDoubleClick={() => setStoredPanelWidth(DOCK_DEFAULT)}
+            onKeyDown={onPanelResizeKeyDown}
+            className={cls(
+              "focus-ring hidden w-1.5 shrink-0 cursor-col-resize touch-none select-none transition-colors lg:block",
+              resizingPanel ? "bg-accent/40" : "bg-transparent hover:bg-accent/20",
+            )}
+          />
+        ) : null}
+
+        {/* Dock: overlay drawer below lg, docked resizable column on desktop */}
         {panelOpen ? (
           <ChartSidePanel
             slot={active}
@@ -1645,7 +1719,8 @@ export function ChartPageClient() {
             onClose={() => setPanelOpen(false)}
             onSelectInstrument={selectInstrument}
             onDrawingCreated={setSelectedDrawingId}
-            className="fixed inset-y-0 right-0 z-50 w-[min(92vw,320px)] shadow-[var(--c-shadow)] lg:static lg:inset-auto lg:z-auto lg:w-[316px] lg:shrink-0 lg:shadow-none"
+            className="fixed inset-y-0 right-0 z-50 w-[min(92vw,320px)] shadow-[var(--c-shadow)] lg:static lg:inset-auto lg:z-auto lg:w-[var(--panel-w,300px)] lg:shrink-0 lg:shadow-none"
+            style={{ "--panel-w": `${panelWidth}px` } as React.CSSProperties}
           />
         ) : null}
 

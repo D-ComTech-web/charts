@@ -202,23 +202,6 @@ export const PROVIDER_CAPABILITIES: Record<ProviderId, ProviderCapabilities> = {
       "Yahoo Finance is an unofficial, delayed source. Not licensed for redistribution or trading decisions — use Twelve Data or a licensed feed for production.",
     aggregation: "2H/4H candles are UTC epoch-aligned aggregates of 1H bars.",
   },
-  demo: {
-    id: "demo",
-    label: "DEMO (sample data)",
-    dataStatus: "sample",
-    assetClasses: ["crypto", "forex", "commodities"],
-    timeframes: ALL_TIMEFRAMES,
-    historicalCandles: { available: true, note: "Deterministic synthetic generator. Never real market data." },
-    liveStreaming: { available: false, note: "No streaming. Polled and labelled DEMO." },
-    quotes: { available: true, note: "Synthetic sample quotes." },
-    historicalTicks: { available: false, note: "Not available." },
-    volume: "synthetic",
-    marketHours: "Synthetic — available any time.",
-    rateLimit: { requestsPerMinute: 600, note: "Local generator; still subject to per-IP route limits." },
-    subscriptionLimit: { symbols: 0, note: "No live subscriptions." },
-    requiresCredentials: [],
-    licensing: "Synthetic sample data for development and UI testing only. Must always be labelled DEMO and is never used as a fallback.",
-  },
 };
 
 export function providerCapabilities(id: ProviderId): ProviderCapabilities {

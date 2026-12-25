@@ -24,10 +24,6 @@ describe("MarketStatusBadge", () => {
     expect(delayed).toContain("DELAYED");
     expect(delayed).toContain("Yahoo Finance");
     expect(delayed).not.toContain(">LIVE<");
-
-    const demo = render("demo", { provider: "demo" });
-    expect(demo).toContain("DEMO");
-    expect(demo).not.toContain(">LIVE<");
   });
 
   it("renders connecting, reconnecting, stale, degraded, offline and not configured states", () => {
@@ -52,7 +48,6 @@ describe("MarketStatusBadge", () => {
     expect(formatFeedTime(Date.UTC(2024, 0, 15, 12, 34, 56))).toMatch(/\d{2}:\d{2}:\d{2}/);
     expect(statusDotClass("live")).toContain("bg-up");
     expect(statusDotClass("delayed")).toContain("bg-warn");
-    expect(statusDotClass("demo")).toContain("bg-purple");
     expect(statusDotClass("offline")).toContain("bg-down");
   });
 });

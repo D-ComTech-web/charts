@@ -483,7 +483,7 @@ function WatchlistPanel({
   }, [menuOpen]);
 
   const symbolsByProvider = useMemo(() => {
-    const groups: Record<ProviderId, string[]> = { binance: [], oanda: [], fxcm: [], twelvedata: [], deriv: [], yahoo: [], demo: [] };
+    const groups: Record<ProviderId, string[]> = { binance: [], oanda: [], fxcm: [], twelvedata: [], deriv: [], yahoo: [] };
     for (const it of items) groups[it.provider].push(it.symbol);
     return groups;
   }, [items]);
@@ -494,7 +494,6 @@ function WatchlistPanel({
   const twelvedataQ = useQuotes("twelvedata", symbolsByProvider.twelvedata, quotesPollMs);
   const derivQ = useQuotes("deriv", symbolsByProvider.deriv, quotesPollMs);
   const yahooQ = useQuotes("yahoo", symbolsByProvider.yahoo, quotesPollMs);
-  const demoQ = useQuotes("demo", symbolsByProvider.demo, quotesPollMs);
 
   const quoteMap = useMemo(() => {
     const map = new Map<string, { price: number; changePercent: number; status: string }>();
@@ -505,18 +504,16 @@ function WatchlistPanel({
       ["twelvedata", twelvedataQ.data],
       ["deriv", derivQ.data],
       ["yahoo", yahooQ.data],
-      ["demo", demoQ.data],
     ] as const) {
       for (const quote of q?.quotes ?? []) map.set(`${provider}:${quote.symbol}`, quote);
     }
     return map;
-  }, [binanceQ.data, oandaQ.data, fxcmQ.data, yahooQ.data, demoQ.data]);
+  }, [binanceQ.data, oandaQ.data, fxcmQ.data, yahooQ.data]);
 
-  const anyLoading = binanceQ.isFetching || yahooQ.isFetching || demoQ.isFetching;
-  const allError = items.length > 0 && binanceQ.isError && yahooQ.isError && demoQ.isError;
+  const anyLoading = binanceQ.isFetching || yahooQ.isFetching;
+  const allError = items.length > 0 && binanceQ.isError && yahooQ.isError;
   const hasYahoo = symbolsByProvider.yahoo.length > 0;
   const hasBinance = symbolsByProvider.binance.length > 0;
-  const hasDemo = symbolsByProvider.demo.length > 0;
   const status = allError
     ? { dot: "bg-faint", label: "Quotes unavailable", pulse: false }
     : hasBinance && hasYahoo
@@ -525,9 +522,7 @@ function WatchlistPanel({
         ? { dot: "bg-up", label: "Live", pulse: true }
         : hasYahoo
           ? { dot: "bg-warn", label: "Delayed", pulse: false }
-          : hasDemo
-            ? { dot: "bg-purple", label: "Sample", pulse: false }
-            : null;
+          : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -1343,14 +1338,8 @@ function StructurePanel({ slot, candles }: { slot: ChartSlot; candles: Candle[] 
 
       <div className="rounded-[18px] border border-line bg-surface-2/60 p-3 text-[11px] leading-relaxed text-muted">
         <p className="flex items-center gap-1.5 font-semibold text-ink"><Brain size={13} className="text-accent" /> Want the full picture?</p>
-        <p className="mt-1">The Intelligence page adds multi-timeframe alignment, liquidity sweeps and indicator context.</p>
+        <p className="mt-1">Switch timeframes on the chart to line up structure across timeframes, or hand the readings to the AI analyst.</p>
         <div className="mt-2.5 flex flex-col gap-1.5">
-          <Link
-            href={`/intelligence?provider=${slot.provider}&symbol=${encodeURIComponent(slot.symbol)}&timeframe=${slot.timeframe}`}
-            className="focus-ring inline-flex items-center justify-between rounded-lg border border-line-strong bg-surface px-2.5 py-2 text-xs font-medium text-ink transition hover:bg-surface-3"
-          >
-            Open full intelligence report <ArrowUpRight size={13} className="text-accent" />
-          </Link>
           <Link
             href={`/assistant?provider=${slot.provider}&symbol=${encodeURIComponent(slot.symbol)}&timeframe=${slot.timeframe}`}
             className="focus-ring inline-flex items-center justify-between rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-2 text-xs font-semibold text-accent transition hover:bg-accent/15"
@@ -1841,6 +1830,7 @@ export function ChartSidePanel({
   onSelectInstrument,
   onDrawingCreated,
   className,
+  style,
 }: {
   slot: ChartSlot;
   candles: Candle[];
@@ -1852,6 +1842,7 @@ export function ChartSidePanel({
   onSelectInstrument?: (provider: ProviderId, symbol: string) => void;
   onDrawingCreated?: (drawingId: string) => void;
   className?: string;
+  style?: React.CSSProperties;
 }) {
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -1883,7 +1874,11 @@ export function ChartSidePanel({
   else body = <AiPanel slot={slot} candles={candles} />;
 
   return (
-    <aside className={cls("flex h-full min-h-0 flex-col overflow-hidden border-l border-line bg-surface", className)} aria-label="Chart side panel">
+    <aside
+      className={cls("flex h-full min-h-0 flex-col overflow-hidden border-l border-line bg-surface", className)}
+      style={style}
+      aria-label="Chart side panel"
+    >
       {tab !== "watchlist" && tab !== "objects" ? (
         <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
           <div className="flex min-w-0 items-baseline gap-2">

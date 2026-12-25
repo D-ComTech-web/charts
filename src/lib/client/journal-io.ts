@@ -127,7 +127,7 @@ export function parseJournalImport(text: string): { ok: true; trades: ImportedTr
     const target = num(r.takeProfit);
     const fees = num(r.fees);
     const providerRaw = str(r.provider);
-    const provider = providerRaw === "binance" || providerRaw === "yahoo" || providerRaw === "demo" ? (providerRaw as ProviderId) : undefined;
+    const provider = providerRaw === "binance" || providerRaw === "yahoo" ? (providerRaw as ProviderId) : undefined;
     const id = str(r.id) || undefined;
     trades.push({
       id,

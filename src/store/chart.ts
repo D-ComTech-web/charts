@@ -777,7 +777,14 @@ export const useChart = create<ChartState>()(
             if (i !== index) return s;
             const next = { ...s, ...patch };
             if (patch.provider && patch.provider !== s.provider && !patch.symbol) {
-              next.symbol = patch.provider === "binance" ? "BTCUSDT" : patch.provider === "yahoo" ? "AAPL" : "DEMO-BTC";
+              next.symbol =
+                patch.provider === "binance"
+                  ? "BTCUSDT"
+                  : patch.provider === "yahoo"
+                    ? "AAPL"
+                    : patch.provider === "deriv"
+                      ? "R_100"
+                      : "EURUSD";
             }
             return next;
           }),

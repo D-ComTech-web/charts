@@ -9,7 +9,6 @@ export type NewTradeInput = Omit<JournalTrade, "id" | "createdAt" | "updatedAt">
 
 export interface JournalState {
   trades: JournalTrade[];
-  closedSampleSeeded?: boolean;
   addTrade: (input: NewTradeInput) => string;
   updateTrade: (id: string, patch: Partial<JournalTrade>) => void;
   removeTrade: (id: string) => void;

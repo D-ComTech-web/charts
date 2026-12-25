@@ -24,7 +24,7 @@ export function AuthShell({
           <span className="text-[19px] font-semibold tracking-tight text-ink">Vantick</span>
         </Link>
         <Link
-          href="/dashboard"
+          href="/charts"
           className="focus-ring inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-surface/60 px-4 text-[14px] text-muted backdrop-blur transition hover:bg-surface-2 hover:text-ink"
         >
           Continue in local mode <ArrowUpRight size={15} aria-hidden="true" />

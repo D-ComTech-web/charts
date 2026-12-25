@@ -35,7 +35,7 @@ import { useSyncStatus } from "@/store/sync";
 
 // The landing header's six surfaces plus the dashboard stay visible at laptop widths;
 // the remaining workspace pages join at xl so the bar never overflows.
-const CORE_HREFS = new Set(["/dashboard", "/charts", "/scanner", "/alerts", "/journal", "/backtesting", "/assistant"]);
+const CORE_HREFS = new Set(["/charts", "/watchlist", "/alerts", "/journal", "/assistant"]);
 
 function SyncBadge() {
   const { configured, user } = useAuth();
