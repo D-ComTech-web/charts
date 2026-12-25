@@ -25,9 +25,9 @@ second engine.
 | Rate limiting | `src/lib/market/rate-limit.ts`, per-IP `rateLimit()` in routes | Reused with per-provider budgets. |
 | Live transport | Server `MarketStreamConnection` state machine (`connection.ts`) + SSE proxy `/api/market/stream` + client `useMarketStream` (`lib/client/market-stream.ts`) | Extended: HTTP chunked NDJSON transport (`http-stream.ts`) for OANDA, new server states mapped to client states, tick payloads now carry bid/ask/spread/precision/basis. |
 | Stream hub | `src/lib/market/stream-hub.ts` | Channel de-duplication kept; now also updates the provider health registry. |
-| API surface | `/api/market/candles`, `/quotes`, `/instruments`, `/providers`, `/stream`, `/ticks`, `/book`, `/lookup` | Added `auto` provider routing, `/api/market/health`, `/api/market/compare`. |
+| API surface | `/api/market/candles`, `/quotes`, `/instruments`, `/providers`, `/stream`, `/ticks`, `/book`, `/lookup` | Added `auto` provider routing and `/api/market/health`. |
 | Client data | TanStack Query hooks (`lib/client/queries.ts`), Zustand market status store (`store/market-status.ts`) | Per-provider polling intervals; status entries carry normalized book fields. |
-| Chart | Lightweight Charts 5.4 fork, `PriceChart.tsx`, `ChartPageClient.tsx` | One chart slot still uses one provider for its whole series. New `ProviderSourceBar` in the chart toolbar. |
+| Chart | Lightweight Charts 5.4 fork, `PriceChart.tsx`, `ChartPageClient.tsx` | One chart slot uses one provider for its whole series. |
 | UI health | `/settings` provider list | New `ProviderHealthPanel` card (Phase 9). |
 
 Twelve Data code is intentionally still present: it remains selectable as a manual legacy source
@@ -238,19 +238,10 @@ Rules enforced by the router (`router.ts`):
 
 ## 9. Provider selector UI (Phase 8)
 
-`src/components/chart/ProviderSourceBar.tsx` (chart toolbar, next to the symbol picker):
-
-- Shows the provider actually supplying the chart (`data.provider`), connection/data state badge
-  (`LIVE`, `DELAYED`, `CONNECTING`, `AUTH ERROR`, `RATE LIMITED`, `NOT CONFIGURED`, …), live
-  bid/ask/spread + price basis + precision when available, last update time (UTC) and an
-  auto-fallback note when applicable.
-- Opens a **Data source** menu listing every provider for the same instrument: recommended first
-  (OANDA, FXCM for FX), legacy/manual-only last, with readiness (`ready` / `not configured`) and
-  the provider-native symbol. Switching calls `setSlotInstrument`, which unsubscribes the old
-  stream (effect cleanup), clears the slot status, and loads the new provider's history.
-- **Compare** button opens the comparison tool for the active instrument/timeframe.
-- The instrument picker (`instrument-picker.tsx`) also lists OANDA/FXCM/Deriv sources and marks
-  legacy providers.
+The chart toolbar source selector (`ProviderSourceBar`) and its comparison modal were removed.
+The chart legend (`PriceChart.tsx` / `LiveStatus.tsx`) still names the provider supplying the
+slot and labels delayed feeds, and the instrument picker (`instrument-picker.tsx`) still lists
+OANDA/FXCM/Deriv sources and marks legacy providers.
 
 ## 10. Provider health monitoring (Phase 9)
 
@@ -267,12 +258,8 @@ never `connected`/`LIVE`; a live provider without a recent update is reported `s
 
 ## 11. Data accuracy & comparison tool (Phase 10)
 
-- `compareProviders` (`src/lib/market/compare.ts`) + `GET /api/market/compare?symbol=…&timeframe=…&provider=…&providers=…`
-  fetch each provider independently with `allowFallback: false`, returning per-provider rows
-  (source label, native symbol, status, bid/ask/mid/spread, precision, basis, candle counts, last
-  bar time, last close, spread-at-close, latency, error) and an alignment summary.
-- The comparison tool (`CompareSourcesModal` in `ProviderSourceBar.tsx`) renders those rows and
-  explicitly states that providers are separate feeds and nothing is merged.
+- The provider comparison endpoint (`/api/market/compare`) and modal were removed with the
+  toolbar source selector; providers remain separate feeds and are never merged into one series.
 - Unit tests cover: bid/ask consistency, mid/spread, timestamp normalization (UTC), BA→mid candle
   OHLC, mid-bar construction, 3m aggregation, streaming frame parsing, FXCM week math/CSV parsing,
   delayed labels, provider failure visibility, and normalization edge cases.
@@ -321,7 +308,7 @@ Live endpoint verification performed against real providers from the workspace:
   through `/api/market/candles`, `/api/market/quotes`, `/api/market/ticks` and `/api/market/stream`.
 - **FXCM** (real archive): `/api/market/candles?provider=fxcm&symbol=EURUSD&timeframe=1h` returns
   delayed mid candles; `/api/market/quotes?provider=fxcm&symbols=EURUSD` returns delayed bid/ask;
-  `/api/market/compare?provider=fxcm&symbol=EURUSD` works. XAUUSD correctly reports unsupported.
+  `GET /api/market/candles?provider=fxcm&symbol=EURUSD` works. XAUUSD correctly reports unsupported.
 - **OANDA**: unit-tested with mocked HTTP only; live verification is pending an eligible v20 token
   (provider reports `not_configured` until then — no data is substituted).
 

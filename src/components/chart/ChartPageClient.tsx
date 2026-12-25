@@ -51,7 +51,6 @@ import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/ch
 import { SlkGlyphPicker } from "@/components/chart/SlkGlyphPicker";
 import { SlkIconToolGlyph, SlkUiGlyph, slkToolIcon, slkUiIcon } from "@/components/chart/slk-tool-icons";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
-import { ProviderSourceBar } from "@/components/chart/ProviderSourceBar";
 import { Button, Field, Input, Modal, Select, Toggle } from "@/components/ui";
 import { DEFAULT_STRUCTURE_OPTIONS } from "@/lib/structure";
 import { DIRECT_TOOLS, TOOL_CATEGORIES, categoryOfTool, toolDisplayLabel } from "@/lib/drawing-tool-catalog";
@@ -703,9 +702,6 @@ export function ChartPageClient() {
           <span className="truncate">{display}</span>
           <ChevronDown size={14} className="shrink-0 text-muted" />
         </button>
-
-        {/* Data source selector: provider, live/delayed status, bid/ask/spread, basis, compare tool */}
-        <ProviderSourceBar slot={active} data={activeQuery.data} onSelect={selectInstrument} />
 
         {/* Add symbol to watchlist (compare / add) */}
         <button

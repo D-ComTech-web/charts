@@ -7,7 +7,7 @@ import { instrumentsByRouteKey } from "./instruments";
  * - Synthetic indices: Deriv only.
  * - Forex: OANDA primary, FXCM secondary. Twelve Data and Yahoo are manual-only for forex.
  * - Gold / silver: whichever provider actually lists the instrument (OANDA spot metals).
- * - Crypto: Binance primary; Yahoo Finance is an explicit (manual-only) alternative.
+ * - Crypto: Binance (unchanged).
  */
 export const DEFAULT_ROUTE_PRIORITY: Record<AssetClass, ProviderId[]> = {
   synthetic: ["deriv"],
@@ -21,7 +21,6 @@ export const DEFAULT_ROUTE_PRIORITY: Record<AssetClass, ProviderId[]> = {
 /** Providers that stay selectable for an asset class but are never used for automatic fallback. */
 export const MANUAL_ONLY_PROVIDERS: Partial<Record<AssetClass, ProviderId[]>> = {
   forex: ["twelvedata", "yahoo"],
-  crypto: ["yahoo"],
 };
 
 export const LEGACY_FOREX_PROVIDERS: ProviderId[] = ["twelvedata", "yahoo"];

@@ -173,50 +173,6 @@ export function fetchProviderStatus(signal?: AbortSignal): Promise<ProvidersResp
   return getJson<ProvidersResponse>("/api/market/providers", signal);
 }
 
-export interface CompareProviderRow {
-  provider: ProviderId;
-  label: string;
-  configured: boolean;
-  dataStatus: DataStatus;
-  delayed: boolean;
-  ok: boolean;
-  error?: string;
-  code?: string;
-  symbol: string;
-  display: string;
-  precision?: number;
-  basis?: "bid" | "ask" | "mid";
-  quote?: { bid?: number; ask?: number; mid?: number; spread?: number; price: number; time: number; status: DataStatus };
-  candleCount: number;
-  firstCandleTime: number | null;
-  lastCandleTime: number | null;
-  lastClose: number | null;
-  lastSpreadAtClose: number | null;
-  volume: string;
-  latencyMs: number;
-}
-
-export interface CompareResponse {
-  requested: string;
-  requestedProvider: ProviderId;
-  assetClass: Instrument["assetClass"];
-  timeframe: Timeframe;
-  limit: number;
-  providers: CompareProviderRow[];
-  alignment: { comparedProviders: ProviderId[]; closeDiffAbs: number | null; closeDiffPct: number | null; note: string };
-  notes: string[];
-  fetchedAt: string;
-}
-
-export function fetchCompare(
-  params: { provider: ProviderId | "auto"; symbol: string; timeframe: Timeframe; limit?: number; providers?: ProviderId[] },
-  signal?: AbortSignal,
-): Promise<CompareResponse> {
-  const q = new URLSearchParams({ provider: params.provider, symbol: params.symbol, timeframe: params.timeframe, limit: String(params.limit ?? 200) });
-  if (params.providers && params.providers.length > 0) q.set("providers", params.providers.join(","));
-  return getJson<CompareResponse>(`/api/market/compare?${q.toString()}`, signal);
-}
-
 export interface LookupResponse {
   provider: ProviderId | "all";
   configured?: boolean;
