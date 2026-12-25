@@ -242,6 +242,30 @@ input[type="range"].slk-range::-moz-range-thumb {
   animation: vt-pulse-dot 1.8s ease-in-out infinite;
 }
 
+@keyframes vt-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.vt-marquee {
+  animation: vt-marquee var(--vt-marquee-duration, 48s) linear infinite;
+  will-change: transform;
+}
+
+.vt-marquee[data-reverse="true"] {
+  animation-direction: reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-marquee {
+    animation: none;
+  }
+}
+
 .skeleton {
   background: linear-gradient(90deg, var(--c-surface-2) 0%, var(--c-surface-3) 50%, var(--c-surface-2) 100%);
   background-size: 800px 100%;

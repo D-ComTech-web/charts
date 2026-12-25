@@ -1,30 +1,35 @@
-import { Sparkles } from "lucide-react";
-
 export function SectionHeading({
-  eyebrow,
   title,
   accent,
   description,
   align = "center",
+  size = "md",
 }: {
-  eyebrow: string;
   title: string;
-  accent: string;
+  accent?: string;
   description?: string;
   align?: "center" | "left";
+  size?: "md" | "lg";
 }) {
   const centered = align === "center";
   return (
-    <div className={centered ? "mx-auto max-w-[760px] text-center" : "max-w-[560px]"}>
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
-        <Sparkles size={11} className="text-info" aria-hidden="true" />
-        {eyebrow}
-      </span>
-      <h2 className="mt-5 text-balance text-[32px] font-medium leading-[1.08] tracking-[-0.03em] text-ink sm:text-[40px] lg:text-[46px]">
-        {title} <span className="block text-info">{accent}</span>
+    <div className={centered ? "mx-auto max-w-[920px] text-center" : "max-w-[600px]"}>
+      <h2
+        className={
+          size === "lg"
+            ? "text-balance text-[40px] font-semibold leading-[0.95] tracking-[-0.045em] text-ink sm:text-[58px] lg:text-[72px]"
+            : "text-balance text-[36px] font-semibold leading-[0.97] tracking-[-0.045em] text-ink sm:text-[48px] lg:text-[60px]"
+        }
+      >
+        {title}
+        {accent ? <span className="block text-info">{accent}</span> : null}
       </h2>
       {description ? (
-        <p className={centered ? "mx-auto mt-4 max-w-[600px] text-pretty text-[15px] leading-[1.65] text-muted" : "mt-4 text-pretty text-[15px] leading-[1.65] text-muted"}>
+        <p
+          className={`mt-5 text-pretty text-[15px] leading-[1.65] text-muted sm:text-[16px] ${
+            centered ? "mx-auto max-w-[580px]" : "max-w-[520px]"
+          }`}
+        >
           {description}
         </p>
       ) : null}

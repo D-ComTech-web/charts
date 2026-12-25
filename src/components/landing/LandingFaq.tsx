@@ -30,23 +30,26 @@ const FAQ = [
 
 export function LandingFaq() {
   return (
-    <section id="faq" className="scroll-mt-24">
+    <section id="faq" className="scroll-mt-32 border-t border-line">
       <div className="mx-auto w-full max-w-[1240px] px-5 py-20 sm:px-6 lg:py-28">
         <SectionHeading
-          eyebrow="FAQ"
-          title="Key points to know"
-          accent="before you start."
-          description="Straight answers about data, accounts, the AI analyst and what Vantick will never do."
+          title="Questions,"
+          accent="answered."
+          description="Straight answers about data, accounts, the AI assistant and what Vantick will never do."
         />
 
-        <div className="mx-auto mt-12 max-w-[860px] space-y-2.5">
+        <div className="mx-auto mt-12 max-w-[860px] border-t border-line">
           {FAQ.map((item) => (
-            <details key={item.q} className="group rounded-[18px] border border-line bg-surface transition open:border-line-strong">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4.5 text-[15.5px] font-medium text-ink [&::-webkit-details-marker]:hidden sm:px-6">
+            <details key={item.q} className="group border-b border-line">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-[16px] font-medium text-ink transition hover:text-info [&::-webkit-details-marker]:hidden sm:text-[17px]">
                 {item.q}
-                <ChevronDown size={18} className="shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden="true" />
+                <ChevronDown
+                  size={18}
+                  className="shrink-0 text-muted transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
               </summary>
-              <p className="px-5 pb-5 text-[14px] leading-[1.7] text-muted sm:px-6">{item.a}</p>
+              <p className="max-w-[720px] pb-6 text-[14.5px] leading-[1.75] text-muted">{item.a}</p>
             </details>
           ))}
         </div>
