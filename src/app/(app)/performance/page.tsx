@@ -103,7 +103,8 @@ export default function PerformancePage() {
     <div>
       <PageHeader
         eyebrow="Analytics"
-        title="Performance"
+        title="Performance,"
+        accent="feedback from your own trades."
         description="Objective feedback from your own trade journal: realized P&L, win rate, expectancy, drawdown and breakdowns by setup, symbol, tag, time and emotion. Computed entirely in your browser from your closed trades."
         actions={
           <Link

@@ -132,6 +132,7 @@ export default function DashboardPage() {
       <PageHeader
         eyebrow="Workspace overview"
         title={`${greeting()}, ${user ? displayName : "Trader"}`}
+        accent="Your desk, at a glance."
         description="One screen for market pulse, deterministic structure, journal performance and your AI research desk. All readings are technical analysis for education — not financial advice."
         actions={
           <>

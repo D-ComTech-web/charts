@@ -25,6 +25,10 @@
   --c-accent: #0072f5;
   --c-accent-strong: #0062d1;
   --c-accent-ink: #ffffff;
+  /* Upcomers CTA fill: blue-700 with white label in both themes */
+  --c-brand: #0072f5;
+  --c-brand-hover: #0062d1;
+  --c-brand-ink: #ffffff;
   --c-up: #297a3a;
   --c-down: #cb2a2f;
   --c-warn: #a35200;
@@ -52,6 +56,9 @@
   --c-accent: #52a8ff;
   --c-accent-strong: #0091ff;
   --c-accent-ink: #0a0a0a;
+  --c-brand: #0072f5;
+  --c-brand-hover: #3291ff;
+  --c-brand-ink: #ffffff;
   --c-up: #62c073;
   --c-down: #ff6166;
   --c-warn: #f2a20d;
@@ -106,6 +113,9 @@
   --color-accent: var(--c-accent);
   --color-accent-strong: var(--c-accent-strong);
   --color-accent-ink: var(--c-accent-ink);
+  --color-brand: var(--c-brand);
+  --color-brand-hover: var(--c-brand-hover);
+  --color-brand-ink: var(--c-brand-ink);
   --color-up: var(--c-up);
   --color-down: var(--c-down);
   --color-warn: var(--c-warn);
@@ -242,11 +252,37 @@ input[type="range"].slk-range::-moz-range-thumb {
   animation: vt-pulse-dot 1.8s ease-in-out infinite;
 }
 
-.skeleton {
-  background: linear-gradient(90deg, var(--c-surface-2) 0%, var(--c-surface-3) 50%, var(--c-surface-2) 100%);
-  background-size: 800px 100%;
-  animation: vt-shimmer 1.4s linear infinite;
-  border-radius: 6px;
+@keyframes vt-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.vt-marquee {
+  animation: vt-marquee var(--vt-marquee-duration, 48s) linear infinite;
+  will-change: transform;
+}
+
+.vt-marquee[data-reverse="true"] {
+  animation-direction: reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-marquee {
+    animation: none;
+  }
+}
+
+@layer components {
+  .skeleton {
+    background: linear-gradient(90deg, var(--c-surface-2) 0%, var(--c-surface-3) 50%, var(--c-surface-2) 100%);
+    background-size: 800px 100%;
+    animation: vt-shimmer 1.4s linear infinite;
+    border-radius: 6px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -283,27 +319,28 @@ input[type="range"].slk-range::-moz-range-thumb {
 }
 
 /* ---------------------------------------------------------------------------
-   Chart tabs — SLK Radar tab bar. The active tab attaches to the toolbar below
-   (concave shoulders, inverted bottom radius); inactive tabs sit on the bar
-   and their close button only appears on hover, focus or when active.
+   Chart tabs — SLK Radar's tab strip wearing the Upcomers pill language: tabs
+   are rounded pills on the page background, the active one carries a hairline
+   border, and the close button only shows on hover, focus or when active.
 --------------------------------------------------------------------------- */
 .chart-tabbar {
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  gap: 8px;
   flex: 0 0 auto;
-  height: 36px;
-  background: var(--chart-bar);
-  /* inset line so an active tab can paint over it and merge with the toolbar */
+  height: 40px;
+  padding: 0 10px;
+  background: var(--c-bg-soft);
   box-shadow: inset 0 -1px var(--c-line);
 }
 .chart-tabbar-strip {
   position: relative;
   display: flex;
-  align-items: stretch;
-  gap: 2px;
+  align-items: center;
+  gap: 4px;
   flex: 0 1 auto;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -311,40 +348,26 @@ input[type="range"].slk-range::-moz-range-thumb {
   display: none;
 }
 .chart-tab {
-  --tab-curve: 8px;
   position: relative;
   display: flex;
   align-items: center;
   flex: 0 0 auto;
+  height: 30px;
   max-width: 220px;
   color: var(--c-muted);
-  border-radius: 8px 8px 0 0;
-  transition: color 0.12s ease-out;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  transition: color 0.12s ease-out, background-color 0.12s ease-out, border-color 0.12s ease-out;
 }
 .chart-tab:hover {
+  background: var(--c-surface-2);
   color: var(--c-ink);
 }
 .chart-tab[data-active="true"] {
   z-index: 1;
-  background: var(--c-surface);
+  background: var(--c-surface-2);
+  border-color: var(--c-line);
   color: var(--c-ink);
-}
-.chart-tab[data-active="true"]::before,
-.chart-tab[data-active="true"]::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  width: var(--tab-curve);
-  height: var(--tab-curve);
-  pointer-events: none;
-}
-.chart-tab[data-active="true"]::before {
-  left: calc(-1 * var(--tab-curve));
-  background: radial-gradient(circle at 0 0, transparent calc(var(--tab-curve) - 0.5px), var(--c-surface) var(--tab-curve));
-}
-.chart-tab[data-active="true"]::after {
-  right: calc(-1 * var(--tab-curve));
-  background: radial-gradient(circle at 100% 0, transparent calc(var(--tab-curve) - 0.5px), var(--c-surface) var(--tab-curve));
 }
 .chart-tab-pick {
   display: flex;
@@ -352,7 +375,7 @@ input[type="range"].slk-range::-moz-range-thumb {
   gap: 6px;
   height: 100%;
   min-width: 0;
-  padding: 0 6px 0 12px;
+  padding: 0 8px 0 12px;
   font-size: 13px;
   font-weight: 600;
   color: inherit;
@@ -377,8 +400,8 @@ input[type="range"].slk-range::-moz-range-thumb {
   flex: 0 0 auto;
   width: 20px;
   height: 20px;
-  margin-right: 6px;
-  border-radius: 5px;
+  margin-right: 5px;
+  border-radius: 999px;
   color: var(--c-muted);
   cursor: pointer;
   opacity: 0;
@@ -413,13 +436,13 @@ input[type="range"].slk-range::-moz-range-thumb {
   align-self: center;
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 999px;
   color: var(--c-muted);
   cursor: pointer;
   transition: transform 0.12s ease-out, background-color 0.12s ease-out, color 0.12s ease-out;
 }
 .chart-tab-add:hover {
-  background: var(--chart-active);
+  background: var(--c-surface-2);
   color: var(--c-ink);
 }
 .chart-tab-add:active {

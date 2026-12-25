@@ -22,9 +22,9 @@ const VARIANTS: Record<Variant, string> = {
 };
 
 const SIZES: Record<Size, string> = {
-  sm: "h-8 px-3 text-xs gap-1.5",
-  md: "h-9 px-3.5 text-[13px] gap-2",
-  lg: "h-11 px-5 text-sm gap-2",
+  sm: "h-8 px-3.5 text-xs gap-1.5",
+  md: "h-9 px-4 text-[13px] gap-2",
+  lg: "h-12 px-6 text-[15px] gap-2",
   icon: "h-9 w-9",
   "icon-sm": "h-8 w-8",
 };
@@ -42,7 +42,7 @@ export function Button({ variant = "secondary", size = "md", loading, icon, clas
       type={type}
       disabled={disabled || loading}
       className={cls(
-        "focus-ring inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-[9px] transition-colors disabled:pointer-events-none disabled:opacity-50",
+        "focus-ring inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-full transition-colors disabled:pointer-events-none disabled:opacity-50",
         VARIANTS[variant],
         SIZES[size],
         className,
@@ -61,7 +61,7 @@ export function Button({ variant = "secondary", size = "md", loading, icon, clas
 
 export function Card({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cls("rounded-[10px] border border-line bg-surface", className)} {...rest}>
+    <div className={cls("rounded-[18px] border border-line bg-surface", className)} {...rest}>
       {children}
     </div>
   );
@@ -81,12 +81,12 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cls("flex items-start justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-5", className)}>
+    <div className={cls("flex items-start justify-between gap-3 border-b border-line px-5 py-4", className)}>
       <div className="flex min-w-0 items-start gap-2.5">
         {icon ? <div className="mt-0.5 text-accent">{icon}</div> : null}
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold tracking-tight text-ink">{title}</h2>
-          {subtitle ? <p className="mt-0.5 text-xs leading-relaxed text-muted">{subtitle}</p> : null}
+          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+          {subtitle ? <p className="mt-1 text-xs leading-relaxed text-muted">{subtitle}</p> : null}
         </div>
       </div>
       {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
@@ -96,21 +96,33 @@ export function CardHeader({
 
 export function PageHeader({
   title,
+  accent,
   description,
   actions,
   eyebrow,
 }: {
   title: string;
+  accent?: string;
   description?: ReactNode;
   actions?: ReactNode;
   eyebrow?: string;
 }) {
   return (
-    <div className="mb-5 flex flex-col justify-between gap-3 sm:mb-6 sm:flex-row sm:items-end">
+    <div className="mb-8 flex flex-col justify-between gap-5 border-b border-line pb-8 sm:flex-row sm:items-end">
       <div className="min-w-0">
-        {eyebrow ? <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{eyebrow}</p> : null}
-        <h1 className="text-[22px] font-medium tracking-tight text-ink sm:text-[26px]">{title}</h1>
-        {description ? <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-muted">{description}</p> : null}
+        {eyebrow ? (
+          <p className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-info">
+            <span className="h-1.5 w-1.5 rounded-full bg-info" aria-hidden="true" />
+            {eyebrow}
+          </p>
+        ) : null}
+        <h1 className="text-balance text-[34px] font-semibold leading-[0.98] tracking-[-0.045em] text-ink sm:text-[46px] lg:text-[52px]">
+          {title}
+          {accent ? <span className="block text-info">{accent}</span> : null}
+        </h1>
+        {description ? (
+          <p className="mt-4 max-w-[620px] text-pretty text-[14.5px] leading-[1.65] text-muted sm:text-[15.5px]">{description}</p>
+        ) : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
@@ -166,7 +178,7 @@ export function StatusPill({ status, label, className }: { status: DataStatus; l
 // ---------------------------------------------------------------------------
 
 const FIELD_BASE =
-  "w-full rounded-lg border border-line bg-surface px-3 text-[13px] text-ink placeholder:text-faint outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full rounded-xl border border-line bg-surface px-3 text-[13px] text-ink placeholder:text-faint outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60";
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cls(FIELD_BASE, "h-9", className)} {...rest} />;
@@ -247,7 +259,7 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cls("inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5", className)} role="tablist">
+    <div className={cls("inline-flex items-center gap-0.5 rounded-full border border-line bg-surface p-0.5", className)} role="tablist">
       {options.map((o) => (
         <button
           key={o.value}
@@ -257,9 +269,9 @@ export function Segmented<T extends string>({
           title={o.title}
           onClick={() => onChange(o.value)}
           className={cls(
-            "focus-ring cursor-pointer rounded-md font-medium transition-colors",
-            size === "sm" ? "px-2 py-1 text-[11px]" : "px-2.5 py-1.5 text-xs",
-            value === o.value ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink",
+            "focus-ring cursor-pointer rounded-full font-medium transition-colors",
+            size === "sm" ? "px-2.5 py-1 text-[11px]" : "px-3 py-1.5 text-xs",
+            value === o.value ? "bg-surface-2 text-ink" : "text-muted hover:text-ink",
           )}
         >
           {o.label}
@@ -316,17 +328,17 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         className={cls(
-          "relative my-auto w-full rounded-[12px] border border-line bg-surface shadow-[var(--c-shadow)] animate-fade-up",
+          "relative my-auto w-full rounded-[22px] border border-line bg-surface shadow-[var(--c-shadow)] animate-fade-up",
           width,
           panelClassName,
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-3.5">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-ink">{title}</h3>
+            <h3 className="text-base font-semibold tracking-[-0.01em] text-ink">{title}</h3>
             {subtitle ? <p className="mt-1 text-xs leading-relaxed text-muted">{subtitle}</p> : null}
           </div>
-          <button onClick={onClose} className="focus-ring -mr-1 -mt-1 rounded-lg p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close dialog">
+          <button onClick={onClose} className="focus-ring -mr-1 -mt-1 rounded-full p-1.5 text-faint transition hover:bg-surface-2 hover:text-ink" aria-label="Close dialog">
             <X size={16} />
           </button>
         </div>

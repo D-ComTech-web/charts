@@ -247,7 +247,8 @@ export default function BacktestingPage() {
     <div>
       <PageHeader
         eyebrow="Research lab"
-        title="Backtesting"
+        title="Backtesting,"
+        accent="test it on real history."
         description="Simulate a transparent long-only strategy on real historical candles with fees, slippage and optional stop-loss / take-profit. Signals use completed bars and fill at the next bar's open — no look-ahead, no hidden optimiser."
       />
 

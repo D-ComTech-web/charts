@@ -352,7 +352,8 @@ export function AlertsClient() {
     <div>
       <PageHeader
         eyebrow="Automation"
-        title="Alerts"
+        title="Alerts,"
+        accent="triggered by structure."
         description="Edge-triggered price, indicator and market-structure alerts evaluated by a shared deterministic engine — locally every 30 seconds while the workspace is open, and server-side via cron when Supabase is connected."
         actions={
           <>

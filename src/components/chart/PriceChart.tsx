@@ -1810,10 +1810,21 @@ export function PriceChart({
 
       {/* Loading / error / empty states */}
       {loading && candles.length === 0 ? (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-surface/85">
-          <div className="flex flex-col items-center gap-2 text-xs text-muted">
-            <span className="h-5 w-5 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
-            Loading {display} {timeframeLabel(slot.timeframe)}…
+        <div className="absolute inset-0 z-30 flex flex-col gap-4 bg-surface p-4 sm:p-6" role="status" aria-live="polite">
+          <span className="sr-only">Loading {display} {timeframeLabel(slot.timeframe)}…</span>
+          <div className="flex items-center gap-2.5" aria-hidden="true">
+            <span className="skeleton h-7 w-7 rounded-full" />
+            <span className="skeleton h-3.5 w-28 rounded-full" />
+            <span className="skeleton h-3.5 w-16 rounded-full" />
+          </div>
+          <div className="flex flex-1 items-end gap-1.5 sm:gap-2.5" aria-hidden="true">
+            {Array.from({ length: 34 }).map((_, i) => (
+              <span
+                key={i}
+                className="skeleton flex-1"
+                style={{ height: `${26 + Math.round(48 * (0.5 + 0.5 * Math.sin(i * 0.62 + 0.8)) * (0.72 + 0.28 * Math.cos(i * 0.27)))}%` }}
+              />
+            ))}
           </div>
         </div>
       ) : null}

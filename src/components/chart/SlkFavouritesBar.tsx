@@ -183,7 +183,7 @@ export function SlkFavouritesBar({
       data-dragging={dragging}
       style={{ left: `${left}%`, top: `${top}%` }}
       className={cls(
-        "absolute z-30 hidden touch-none select-none items-center rounded-lg border border-line bg-surface shadow-[0_4px_16px_rgba(0,0,0,0.12)] md:flex",
+        "absolute z-30 hidden touch-none select-none items-center rounded-[18px] border border-line bg-surface shadow-[var(--c-shadow)] md:flex",
         horizontal ? "flex-row" : "flex-col",
         compact ? "gap-px p-0.5" : "gap-0.5 p-1",
       )}
@@ -205,7 +205,7 @@ export function SlkFavouritesBar({
           setMenuOpen(true);
         }}
         className={cls(
-          "focus-ring flex shrink-0 touch-none cursor-grab items-center justify-center rounded-md text-faint transition-colors hover:bg-surface-2 hover:text-muted active:cursor-grabbing",
+          "focus-ring flex shrink-0 touch-none cursor-grab items-center justify-center rounded-full text-faint transition-colors hover:bg-surface-2 hover:text-muted active:cursor-grabbing",
           compact ? (horizontal ? "h-8 w-4" : "h-4 w-8") : horizontal ? "h-9 w-[18px]" : "h-[18px] w-9",
         )}
       >
@@ -225,7 +225,7 @@ export function SlkFavouritesBar({
             disabled={disabled}
             onClick={() => onPick(tool)}
             className={cls(
-              "focus-ring flex shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+              "focus-ring flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
               compact ? "h-8 w-8" : "h-9 w-9",
               active ? "bg-[var(--chart-active)] text-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
             )}
@@ -241,7 +241,7 @@ export function SlkFavouritesBar({
           role="menu"
           aria-label="Favourites bar layout"
           className={cls(
-            "absolute z-40 w-[148px] rounded-lg border border-line bg-surface p-1 shadow-[0_8px_24px_rgba(0,0,0,0.16)]",
+            "absolute z-40 w-[164px] rounded-[18px] border border-line bg-surface p-2 shadow-[var(--c-shadow)]",
             horizontal ? "left-0 top-full mt-1.5" : "left-full top-0 ml-1.5",
           )}
         >
@@ -259,7 +259,7 @@ export function SlkFavouritesBar({
                   setMenuOpen(false);
                 }}
                 className={cls(
-                  "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors",
+                  "flex w-full cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-left text-[12px] transition-colors",
                   active ? "bg-[var(--chart-active)] font-medium text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
@@ -277,7 +277,7 @@ export function SlkFavouritesBar({
               setMenuOpen(false);
             }}
             className={cls(
-              "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors",
+              "flex w-full cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-left text-[12px] transition-colors",
               compact ? "bg-[var(--chart-active)] font-medium text-accent" : "text-muted hover:bg-surface-2 hover:text-ink",
             )}
           >

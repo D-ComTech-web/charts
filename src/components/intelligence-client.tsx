@@ -208,7 +208,8 @@ export function IntelligenceClient() {
     <div>
       <PageHeader
         eyebrow="Deterministic research"
-        title="Intelligence report"
+        title="Intelligence report,"
+        accent="structure, computed."
         description="A structured, reproducible read of one market: trend, dealing range, break-of-structure events, fair value gaps, order blocks and multi-timeframe alignment — every number computed from real OHLCV candles. No AI is involved in this report."
         actions={
           <>
