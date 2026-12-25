@@ -25,33 +25,7 @@ const now = () => new Date().toISOString();
 
 function defaultLists(): Watchlist[] {
   const ts = now();
-  return [
-    {
-      id: "wl_majors",
-      name: "Crypto majors",
-      createdAt: ts,
-      updatedAt: ts,
-      items: ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "ADAUSDT", "DOGEUSDT", "AVAXUSDT"].map((symbol, i) => ({
-        id: `wi_majors_${i}`,
-        provider: "binance" as ProviderId,
-        symbol,
-        addedAt: ts,
-      })),
-    },
-    {
-      id: "wl_markets",
-      name: "Macro & equities",
-      createdAt: ts,
-      updatedAt: ts,
-      items: [
-        { provider: "yahoo" as ProviderId, symbol: "EURUSD=X" },
-        { provider: "yahoo" as ProviderId, symbol: "GC=F" },
-        { provider: "yahoo" as ProviderId, symbol: "^GSPC" },
-        { provider: "yahoo" as ProviderId, symbol: "AAPL" },
-        { provider: "yahoo" as ProviderId, symbol: "NVDA" },
-      ].map((x, i) => ({ id: `wi_markets_${i}`, provider: x.provider, symbol: x.symbol, addedAt: ts })),
-    },
-  ];
+  return [{ id: "wl_default", name: "Watchlist", items: [], createdAt: ts, updatedAt: ts }];
 }
 
 export interface WatchlistState {
@@ -72,7 +46,7 @@ export const useWatchlist = create<WatchlistState>()(
   persist(
     (set, get) => ({
       lists: defaultLists(),
-      activeListId: "wl_majors",
+      activeListId: "wl_default",
       addList: (name) => {
         const id = uid("wl");
         const ts = now();

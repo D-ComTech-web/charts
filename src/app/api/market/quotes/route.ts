@@ -72,7 +72,7 @@ export async function GET(req: Request) {
   } else if (isProvider(providerRaw)) {
     providerParam = providerRaw;
   } else {
-    return jsonError("Unknown provider. Use oanda, fxcm, binance, deriv, twelvedata, yahoo, demo or auto.", 400);
+    return jsonError("Unknown provider. Use oanda, fxcm, binance, deriv, twelvedata, yahoo or auto.", 400);
   }
 
   try {

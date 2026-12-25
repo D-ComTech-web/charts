@@ -12,6 +12,8 @@ export interface PreferencesState {
   defaultSymbol: string;
   defaultTimeframe: Timeframe;
   quotesPollMs: number;
+  /** Width (px) of the desktop chart side panel; resizable between 240 and 560. */
+  panelWidth: number;
   compactNumbers: boolean;
   reduceMotion: boolean;
   confirmDelete: boolean;
@@ -29,6 +31,7 @@ const DEFAULTS = {
   defaultSymbol: "BTCUSDT",
   defaultTimeframe: "1h" as Timeframe,
   quotesPollMs: 10_000,
+  panelWidth: 300,
   compactNumbers: false,
   reduceMotion: false,
   confirmDelete: true,

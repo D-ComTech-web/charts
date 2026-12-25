@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   let provider: "all" | (typeof PROVIDER_IDS)[number] = "all";
   if (providerParam && providerParam !== "all") {
     if (!isProvider(providerParam)) {
-      return jsonError("Unknown provider. Use oanda, fxcm, binance, deriv, twelvedata, yahoo, demo or all.", 400);
+      return jsonError("Unknown provider. Use oanda, fxcm, binance, deriv, twelvedata, yahoo or all.", 400);
     }
     provider = providerParam;
   }

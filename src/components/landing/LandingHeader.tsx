@@ -7,16 +7,15 @@ import { TIMEFRAMES } from "@/lib/types";
 
 const RIBBON = [
   { href: "/charts", title: "Charts", sub: "Candles, structure, replay" },
-  { href: "/scanner", title: "Scanner", sub: "Ranked setups, explained" },
+  { href: "/alerts", title: "Alerts", sub: "Price and structure alerts" },
   { href: "/journal", title: "Journal", sub: "Your record, measured" },
 ];
 
 const NAV = [
   { href: "/charts", label: "Charts" },
-  { href: "/scanner", label: "Scanner" },
+  { href: "/watchlist", label: "Watchlist" },
   { href: "/alerts", label: "Alerts" },
   { href: "/journal", label: "Journal" },
-  { href: "/backtesting", label: "Backtesting" },
   { href: "/assistant", label: "AI" },
 ];
 

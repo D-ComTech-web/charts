@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { EquityCurve, StructureDiagram } from "@/components/landing/ChartArt";
+import { StructureDiagram } from "@/components/landing/ChartArt";
 import { SectionHeading } from "@/components/landing/SectionHeading";
 
 const CARDS = [
@@ -10,13 +10,6 @@ const CARDS = [
     body: "Causal pivots, BOS, CHoCH, fair value gaps, order blocks, breakers, sweeps and premium/discount — computed by published rules from closed candles.",
     href: "/charts",
     cta: "See structure overlays",
-  },
-  {
-    label: "Backtesting",
-    title: "Honest fills, costs included",
-    body: "Signals fill at the next bar’s open, stops and targets resolve intrabar, and fees plus slippage come off every simulated trade.",
-    href: "/backtesting",
-    cta: "Open backtesting",
   },
   {
     label: "AI assistant",
@@ -52,10 +45,10 @@ export function BuiltShowcase() {
         <SectionHeading
           title="Built in-house,"
           accent="from the candles up"
-          description="The structure engine, backtests and assistant all run on the same closed-candle data — no repainting pivots, no hidden fills, no invented prices."
+          description="The structure engine, alerts and assistant all run on the same closed-candle data — no repainting pivots, no hidden fills, no invented prices."
         />
 
-        <div className="mt-14 grid gap-4 lg:grid-cols-3">
+        <div className="mt-14 grid gap-4 lg:grid-cols-2">
           <article className={CARD}>
             <div className="pointer-events-none absolute inset-x-4 top-5 select-none sm:inset-x-6" aria-hidden="true">
               <div className="rounded-[16px] border border-line bg-bg-soft/85 p-3">
@@ -84,36 +77,6 @@ export function BuiltShowcase() {
               }}
             />
             <CardText card={CARDS[0]!} />
-          </article>
-
-          <article className={CARD}>
-            <div className="pointer-events-none absolute inset-x-4 top-5 select-none sm:inset-x-6" aria-hidden="true">
-              <div className="rounded-[16px] border border-line bg-bg-soft/85 p-3">
-                <div className="flex items-center justify-between px-1 pb-2 text-[11px]">
-                  <span className="font-mono text-muted">Strategy preset · 1 year</span>
-                  <span className="text-faint">simulated</span>
-                </div>
-                <div className="rounded-[10px] border border-line bg-surface p-2">
-                  <EquityCurve />
-                </div>
-                <div className="mt-2.5 flex flex-wrap gap-1.5 px-1">
-                  {["Next-bar fills", "Fees + slippage", "Open trade log"].map((chip) => (
-                    <span key={chip} className="rounded-full border border-line bg-surface px-2 py-0.5 text-[10.5px] text-muted">
-                      {chip}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div
-              className="pointer-events-none absolute inset-0"
-              aria-hidden="true"
-              style={{
-                backgroundImage:
-                  "linear-gradient(to top, var(--c-surface) 26%, color-mix(in srgb, var(--c-surface) 86%, transparent) 44%, transparent 70%)",
-              }}
-            />
-            <CardText card={CARDS[1]!} />
           </article>
 
           <article className={CARD}>
@@ -154,7 +117,7 @@ export function BuiltShowcase() {
                   "linear-gradient(to top, var(--c-surface) 26%, color-mix(in srgb, var(--c-surface) 86%, transparent) 44%, transparent 70%)",
               }}
             />
-            <CardText card={CARDS[2]!} />
+            <CardText card={CARDS[1]!} />
           </article>
         </div>
 

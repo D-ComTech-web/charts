@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BellRing, ChartCandlestick, Check, NotebookPen, Radar } from "lucide-react";
+import { ArrowUpRight, BellRing, ChartCandlestick, Check, NotebookPen, Star } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 interface Step {
@@ -17,13 +17,13 @@ interface Step {
 
 const STEPS: Step[] = [
   {
-    id: "scan",
-    label: "Scan",
-    meta: "Ranked setups",
-    body: "Run the deterministic scanner on crypto or macro instruments, filtered by bias and minimum score. Every row lists the checklist that produced it.",
-    href: "/scanner",
-    cta: "Open the scanner",
-    icon: Radar,
+    id: "watch",
+    label: "Watch",
+    meta: "Watchlist + live quotes",
+    body: "Keep the markets you follow in watchlists with live crypto and delayed macro quotes, then jump straight into any chart.",
+    href: "/watchlist",
+    cta: "Open watchlists",
+    icon: Star,
   },
   {
     id: "investigate",

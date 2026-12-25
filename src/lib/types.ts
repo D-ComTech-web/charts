@@ -65,8 +65,8 @@ export function timeframeLabel(tf: Timeframe): string {
   return TIMEFRAMES.find((t) => t.id === tf)?.label ?? tf;
 }
 
-export type ProviderId = "binance" | "oanda" | "fxcm" | "twelvedata" | "deriv" | "yahoo" | "demo";
-export const PROVIDER_IDS: ProviderId[] = ["binance", "oanda", "fxcm", "deriv", "twelvedata", "yahoo", "demo"];
+export type ProviderId = "binance" | "oanda" | "fxcm" | "twelvedata" | "deriv" | "yahoo";
+export const PROVIDER_IDS: ProviderId[] = ["binance", "oanda", "fxcm", "deriv", "twelvedata", "yahoo"];
 
 /** Which side of the book (or the midpoint) a price series represents. Never conflate these. */
 export type PriceBasis = "bid" | "ask" | "mid";
@@ -89,7 +89,6 @@ export type ConnectionState =
   | "polling"
   | "delayed"
   | "offline"
-  | "demo"
   | "not_configured"
   | "auth_error"
   | "rate_limited"
@@ -104,7 +103,6 @@ export const CONNECTION_STATE_LABEL: Record<ConnectionState, string> = {
   polling: "POLLING",
   delayed: "DELAYED",
   offline: "OFFLINE",
-  demo: "DEMO",
   not_configured: "NOT CONFIGURED",
   auth_error: "AUTH ERROR",
   rate_limited: "RATE LIMITED",
@@ -138,7 +136,6 @@ export const PROVIDERS: { id: ProviderId; label: string; status: DataStatus; not
     note: "Synthetic indices · public market-data WebSocket: symbol discovery, historical candles & ticks, live candle/tick stream",
   },
   { id: "yahoo", label: "Yahoo Finance", status: "delayed", note: "Stocks, indices & commodities · delayed / unofficial" },
-  { id: "demo", label: "DEMO (sample data)", status: "sample", note: "Deterministic synthetic series for development only — never real market data" },
 ];
 
 export function providerInfo(id: ProviderId) {
@@ -148,7 +145,7 @@ export function providerInfo(id: ProviderId) {
 export function statusLabel(status: DataStatus): string {
   if (status === "live") return "Real-time";
   if (status === "delayed") return "Delayed";
-  return "DEMO";
+  return "Sample";
 }
 
 export interface Candle {
@@ -189,7 +186,7 @@ export interface Candle {
 }
 
 export interface Instrument {
-  /** Provider-native symbol used in API requests (e.g. BTCUSDT, EUR/USD, R_100, EURUSD=X, AAPL, DEMO-BTC). */
+  /** Provider-native symbol used in API requests (e.g. BTCUSDT, EUR/USD, R_100, EURUSD=X, AAPL). */
   symbol: string;
   /** Short label shown in UI. */
   display: string;
@@ -269,8 +266,7 @@ export function isProvider(value: unknown): value is ProviderId {
     value === "fxcm" ||
     value === "twelvedata" ||
     value === "deriv" ||
-    value === "yahoo" ||
-    value === "demo"
+    value === "yahoo"
   );
 }
 
@@ -278,6 +274,3 @@ export function isDelayedProvider(provider: ProviderId): boolean {
   return provider === "yahoo" || provider === "fxcm";
 }
 
-export function isDemoProvider(provider: ProviderId): boolean {
-  return provider === "demo";
-}

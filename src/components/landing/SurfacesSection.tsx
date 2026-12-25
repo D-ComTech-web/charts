@@ -1,17 +1,11 @@
 import Link from "next/link";
-import { ArrowUpRight, BellRing, ChartCandlestick, Check, NotebookPen, Radar } from "lucide-react";
+import { ArrowUpRight, BellRing, ChartCandlestick, Check, NotebookPen } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { CardChart } from "@/components/landing/ChartArt";
 import { SectionHeading } from "@/components/landing/SectionHeading";
 
 const CARD = "flex flex-col rounded-[22px] border border-line bg-surface p-6 sm:p-7";
 const WIDGET = "rounded-[16px] border border-line bg-bg-soft p-3.5";
-
-const SCAN_ROWS = [
-  { symbol: "BTCUSDT", bias: "Long", score: 86, checks: ["BOS", "RSI 58", "FVG below"], up: true },
-  { symbol: "EURUSD", bias: "Short", score: 71, checks: ["CHoCH", "SMA20 < SMA50", "Premium"], up: false },
-  { symbol: "XAUUSD", bias: "Long", score: 64, checks: ["HL", "Sweep", "Discount"], up: true },
-];
 
 const ALERTS = [
   { symbol: "BTCUSDT", condition: "Candle closes above 105,000", state: "Armed", trigger: true },
@@ -79,9 +73,9 @@ export function SurfacesSection() {
     <section id="surfaces" className="scroll-mt-32 border-t border-line">
       <div className="mx-auto w-full max-w-[1240px] px-5 py-20 sm:px-6 lg:py-28">
         <SectionHeading
-          title="Four surfaces,"
+          title="Three surfaces,"
           accent="one dataset"
-          description="Charts, scanner, alerts and journal are separate screens onto the same store — mark it up once and the rest of the workspace already knows about it."
+          description="Charts, alerts and journal are separate screens onto the same store — mark it up once and the rest of the workspace already knows about it."
         />
 
         <div className="mt-14 grid gap-4 md:grid-cols-2">
@@ -107,39 +101,6 @@ export function SurfacesSection() {
               </div>
             </div>
             <CardFooter href="/charts" cta="Open charts" note="Free · no sign-up" />
-          </article>
-
-          <article className={CARD}>
-            <CardHeader icon={Radar} title="Scanner" subtitle="Ranked setups, every one explainable" />
-            <Bullets items={["Deterministic scoring", "Checklist on every row", "Open straight into the chart"]} />
-            <div className={`${WIDGET} mt-6 flex flex-1 flex-col justify-center gap-2`}>
-              {SCAN_ROWS.map((row) => (
-                <div key={row.symbol} className="rounded-[12px] border border-line bg-surface px-3.5 py-3">
-                  <div className="flex items-center gap-2.5 text-[12.5px]">
-                    <span className="font-semibold text-ink">{row.symbol}</span>
-                    <span className="text-muted">{row.bias}</span>
-                    <span
-                      className={
-                        row.up
-                          ? "ml-auto rounded-full bg-up/15 px-2 py-0.5 text-[11px] font-semibold text-up tabular"
-                          : "ml-auto rounded-full bg-down/15 px-2 py-0.5 text-[11px] font-semibold text-down tabular"
-                      }
-                    >
-                      {row.score}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {row.checks.map((check) => (
-                      <span key={check} className="rounded-full border border-line px-2 py-0.5 text-[10.5px] text-faint">
-                        {check}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              <p className="px-1 pt-1 text-[10.5px] text-faint">Example rows — illustrative scores, not a signal service.</p>
-            </div>
-            <CardFooter href="/scanner" cta="Open scanner" note="Crypto + macro" />
           </article>
 
           <article className={CARD}>

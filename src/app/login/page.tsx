@@ -18,7 +18,7 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (ready && configured && user) router.replace("/dashboard");
+    if (ready && configured && user) router.replace("/charts");
   }, [ready, configured, user, router]);
 
   async function onSubmit(e: FormEvent) {
@@ -36,7 +36,7 @@ export default function LoginPage() {
       return;
     }
     toast("Welcome back", { kind: "success", message: "Signed in. Pulling your synced workspace…" });
-    router.replace("/dashboard");
+    router.replace("/charts");
   }
 
   return (
@@ -57,7 +57,7 @@ export default function LoginPage() {
           <Callout tone="warn" title="Accounts are not configured on this deployment" icon={<CloudOff size={15} />}>
             Supabase environment variables (<code className="font-mono text-[11px]">NEXT_PUBLIC_SUPABASE_URL</code> and <code className="font-mono text-[11px]">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>) are missing. Vantick is running in <strong className="text-ink">local mode</strong> — everything works and your data stays in this browser.
           </Callout>
-          <Button variant="primary" className="w-full" onClick={() => router.push("/dashboard")} icon={<ArrowRight size={15} />}>
+          <Button variant="primary" className="w-full" onClick={() => router.push("/charts")} icon={<ArrowRight size={15} />}>
             Continue to the workspace
           </Button>
           <p className="text-center text-xs leading-relaxed text-faint">

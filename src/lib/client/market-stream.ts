@@ -251,13 +251,6 @@ export function useMarketStream(slot: ChartSlot, query: QuerySnapshot): void {
       sessionNote: data.marketStatus?.session ?? null,
     };
 
-    if (provider === "demo") {
-      store.setEntry(slotKey, baseEntry(slot, provider, nativeSymbol, { ...basePatch, state: "demo", transport: "polling" }));
-      return () => {
-        useMarketStatusStore.getState().removeEntry(slotKey);
-      };
-    }
-
     if (provider === "yahoo") {
       store.setEntry(slotKey, baseEntry(slot, provider, nativeSymbol, { ...basePatch, state: "delayed", transport: "polling" }));
       return () => {

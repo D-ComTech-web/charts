@@ -1306,9 +1306,9 @@ export function PriceChart({
       {/* Brand watermark — matches the reference's bottom-left lockup and links back to the workspace */}
       {appearance.watermark ? (
         <Link
-          href="/dashboard"
-          aria-label="Vantick dashboard"
-          title="Back to Vantick workspace"
+          href="/charts"
+          aria-label="Vantick charts"
+          title="Back to Vantick charts"
           className="absolute bottom-[26px] left-3 z-10 flex select-none items-center gap-1.5 opacity-60 transition-opacity hover:opacity-95"
           style={{ color: appearance.watermarkColor ?? undefined }}
         >

@@ -3,7 +3,6 @@ import { clearCache } from "./cache";
 import { PROVIDER_CAPABILITIES, allProviderCapabilities, providerCapabilities, providerSupportsStreaming } from "./capabilities";
 import { providerConfiguration } from "./config";
 import { binanceProvider } from "./adapters/binance";
-import { demoProvider } from "./adapters/demo";
 import { derivProvider, derivWsUrl } from "./adapters/deriv";
 import { fxcmProvider } from "./adapters/fxcm";
 import { twelveDataProvider } from "./adapters/twelvedata";
@@ -85,11 +84,9 @@ describe("provider capabilities", () => {
     }
   });
 
-  it("marks delayed, DEMO and streaming capabilities honestly", () => {
+  it("marks delayed and streaming capabilities honestly", () => {
     expect(providerCapabilities("yahoo").dataStatus).toBe("delayed");
     expect(providerCapabilities("yahoo").liveStreaming.available).toBe(false);
-    expect(providerCapabilities("demo").dataStatus).toBe("sample");
-    expect(providerCapabilities("demo").liveStreaming.available).toBe(false);
     expect(providerCapabilities("binance").liveStreaming.available).toBe(true);
     expect(providerCapabilities("twelvedata").requiresCredentials).toEqual(["TWELVE_DATA_API_KEY"]);
     expect(providerCapabilities("deriv").requiresCredentials).toEqual([]);
@@ -114,7 +111,6 @@ describe("provider capabilities", () => {
     expect(derivProvider.isConfigured()).toBe(true);
     expect(derivProvider.isConfigured({})).toBe(true);
     expect(twelveDataProvider.isConfigured()).toBe(false);
-    expect(demoProvider.isConfigured()).toBe(true);
     const cfg = providerConfiguration("twelvedata", {});
     expect(cfg).toEqual({ id: "twelvedata", configured: false, missingEnv: ["TWELVE_DATA_API_KEY"], requiresCredentials: ["TWELVE_DATA_API_KEY"] });
     const oandaCfg = providerConfiguration("oanda", {});
@@ -613,23 +609,3 @@ describe("Yahoo Finance adapter", () => {
   });
 });
 
-describe("DEMO adapter", () => {
-  it("returns deterministic synthetic data explicitly flagged as DEMO", async () => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date("2024-01-15T12:00:00Z"));
-      clearCache();
-      const a = await demoProvider.getCandles("DEMO-BTC", "1h", 50);
-      const b = await demoProvider.getCandles("DEMO-BTC", "1h", 50);
-      expect(a).toHaveLength(50);
-      expect(a[49]!.time).toBe(b[49]!.time);
-      expect(a[49]!.close).toBeCloseTo(b[49]!.close, 10);
-      expect(a.every((c) => c.synthetic === true && c.source === "demo")).toBe(true);
-      const quote = await demoProvider.getQuote("DEMO-BTC");
-      expect(quote).toMatchObject({ provider: "demo", status: "sample", synthetic: true });
-      expect(demoProvider.subscribe).toBeUndefined();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});

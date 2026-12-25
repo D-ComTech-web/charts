@@ -116,7 +116,7 @@ export function validateCandleSequence(raw: Candle[], opts: ValidateCandleOption
   if (duplicatesRemoved > 0) checks.push(`${duplicatesRemoved} duplicate timestamp(s) removed`);
   if (outOfOrderFixed > 0) checks.push("out-of-order candles sorted ascending");
   if (gapsDetected > 0) checks.push(`${gapsDetected} gap(s) detected`);
-  if (opts.synthetic) checks.push("synthetic DEMO data — not real market prices");
+  if (opts.synthetic) checks.push("synthetic data — not real market prices");
   if (opts.delayed) checks.push("delayed source");
   if (last && last.volumeAvailable === false) checks.push("volume not reported by source");
   if (checks.length === 0) checks.push("OHLC consistency checks passed");

@@ -326,7 +326,7 @@ function inferAssetClass(provider: ProviderId, text: string): AssetClass {
   if (COMMODITIES[clean]) return "commodities";
   if (INDICES[clean]) return "indices";
   if (STOCKS[clean]) return "stocks";
-  return provider === "demo" ? "crypto" : "stocks";
+  return "stocks";
 }
 
 export function InstrumentIcon({ provider, symbol, display, size = 22, className }: InstrumentIconProps) {

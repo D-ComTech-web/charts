@@ -211,12 +211,6 @@ describe("resolveInstrumentRoute", () => {
     expect(() => resolveInstrumentRoute("oanda", "XAU_USD", { env: {} })).toThrowError(MarketDataError);
   });
 
-  it("never routes away from an explicit DEMO request", () => {
-    const d = resolveInstrumentRoute("demo", "DEMO-BTC", { env: { TWELVE_DATA_API_KEY: "k", DERIV_APP_ID: "1" } });
-    expect(d.provider).toBe("demo");
-    expect(d.fallback).toBe(false);
-  });
-
   it("honours an explicit Yahoo request even when other providers are configured", () => {
     const d = resolveInstrumentRoute("yahoo", "EURUSD=X", { env: { TWELVE_DATA_API_KEY: "k" } });
     expect(d.provider).toBe("yahoo");
@@ -296,19 +290,6 @@ describe("fetchCandlesRouted", () => {
       provider: "oanda",
       missingEnv: ["OANDA_API_TOKEN", "OANDA_ACCOUNT_ID", "OANDA_ENVIRONMENT"],
     });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("returns DEMO data only when explicitly requested, clearly flagged", async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    const result = await fetchCandlesRouted("demo", "DEMO-BTC", "1h", 100);
-    expect(result.provider).toBe("demo");
-    expect(result.status).toBe("sample");
-    expect(result.synthetic).toBe(true);
-    expect(result.candles.every((c) => c.synthetic === true && c.source === "demo")).toBe(true);
-    expect(result.quality.synthetic).toBe(true);
-    expect(result.streaming.available).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -436,11 +417,6 @@ describe("fetchQuoteRouted and fetchQuotesRouted", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("returns DEMO quotes only when explicit", async () => {
-    const res = await fetchQuotesRouted("demo", ["DEMO-BTC"]);
-    expect(res.quotes[0]).toMatchObject({ symbol: "DEMO-BTC", provider: "demo", status: "sample", synthetic: true });
-    expect(res.status).toBe("sample");
-  });
 });
 
 describe("fetchTicksRouted", () => {

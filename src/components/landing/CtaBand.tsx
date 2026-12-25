@@ -5,16 +5,15 @@ import { INSTRUMENTS } from "@/lib/market/instruments";
 import { TIMEFRAMES } from "@/lib/types";
 
 const ITEMS = [
-  ...INSTRUMENTS.filter((instrument) => instrument.assetClass !== "synthetic" && !instrument.symbol.startsWith("DEMO"))
+  ...INSTRUMENTS.filter((instrument) => instrument.assetClass !== "synthetic")
     .slice(0, 22)
     .map((instrument) => instrument.display),
   `${TIMEFRAMES.length} timeframes`,
   "Bar replay",
   "Structure overlays",
-  "Scanner",
+  "Watchlists",
   "Alerts",
   "Journal",
-  "Backtesting",
   "AI assistant",
   "Local-first",
   "Optional cloud sync",

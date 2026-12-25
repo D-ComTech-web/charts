@@ -4,15 +4,15 @@ import { SectionHeading } from "@/components/landing/SectionHeading";
 const FAQ = [
   {
     q: "Is Vantick free?",
-    a: "Yes. Every chart, indicator, drawing tool, alert, journal entry and backtest works in the browser with no sign-up wall. A Supabase account is optional and only adds cloud sync across devices.",
+    a: "Yes. Every chart, indicator, drawing tool, alert and journal entry works in the browser with no sign-up wall. A Supabase account is optional and only adds cloud sync across devices.",
   },
   {
     q: "Do I need API keys to use it?",
-    a: "No for the workspace itself — charts, structure, scanner, alerts, journal, performance and backtesting all run without keys. A server-side GROQ_API_KEY enables live AI chat, and Supabase credentials enable accounts and sync.",
+    a: "No for the workspace itself — charts, structure, alerts, watchlists and journal all run without keys. A server-side GROQ_API_KEY enables live AI chat, and Supabase credentials enable accounts and sync.",
   },
   {
     q: "Where does market data come from?",
-    a: "Crypto comes from Binance spot with live candles. Forex, indices, commodities and stocks come from Yahoo Finance and are labelled delayed. Sample series are generated locally and always marked as sample data.",
+    a: "Crypto comes from Binance spot with live candles. Forex, indices, commodities and stocks come from Yahoo Finance and are labelled delayed. No sample or synthetic series are used.",
   },
   {
     q: "How does the structure engine work?",

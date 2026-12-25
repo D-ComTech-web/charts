@@ -122,7 +122,7 @@ export default function WatchlistPage() {
         eyebrow="Market tracking"
         title="Watchlist,"
         accent="one live tape."
-        description="Track the instruments you care about across live crypto, delayed Yahoo markets and sample series. Each row links straight to the chart terminal, intelligence report and alert builder."
+        description="Track the instruments you care about across live crypto and delayed Yahoo markets. Each row links straight to the chart terminal and alert builder."
         actions={
           <>
             <Button variant="secondary" icon={<RefreshCw size={15} className={fetching ? "animate-spin" : undefined} />} onClick={refreshAll} disabled={items.length === 0}>
@@ -222,7 +222,7 @@ export default function WatchlistPage() {
             <EmptyState
               icon={<Star size={20} />}
               title="This watchlist is empty"
-              description="Add crypto pairs, forex, stocks, indices or commodities. Mix providers freely — each group is quoted independently and labelled live, delayed or sample."
+              description="Add crypto pairs, forex, stocks, indices or commodities. Mix providers freely — each group is quoted independently and labelled live or delayed."
               action={
                 <Button variant="primary" icon={<Plus size={15} />} onClick={() => setAddOpen(true)}>
                   Add instrument
@@ -325,12 +325,12 @@ export default function WatchlistPage() {
                               <ChartCandlestick size={15} />
                             </Link>
                             <Link
-                              href={`/intelligence?provider=${item.provider}&symbol=${encodeURIComponent(item.symbol)}&timeframe=1h`}
-                              title="Open intelligence report"
-                              aria-label={`Open ${item.symbol} intelligence report`}
+                              href={`/charts?provider=${item.provider}&symbol=${encodeURIComponent(item.symbol)}&timeframe=4h`}
+                              title="Open 4H chart"
+                              aria-label={`Open ${item.symbol} 4H chart`}
                               className="focus-ring rounded-lg p-1.5 text-muted transition hover:bg-surface-2 hover:text-accent"
                             >
-                              <Brain size={15} />
+                              <ChartCandlestick size={15} />
                             </Link>
                             <Link
                               href={`/alerts?new=1&provider=${item.provider}&symbol=${encodeURIComponent(item.symbol)}`}
@@ -396,9 +396,9 @@ export default function WatchlistPage() {
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-[11px] text-faint sm:px-5">
-            <span>Prices update automatically. Rows marked Delayed or Sample are never treated as live.</span>
-            <Link href="/scanner" className="focus-ring inline-flex items-center gap-1 font-medium text-accent hover:underline">
-              Scan these markets for structure <ArrowUpRight size={12} />
+            <span>Prices update automatically. Rows marked Delayed are never treated as live.</span>
+            <Link href="/alerts" className="focus-ring inline-flex items-center gap-1 font-medium text-accent hover:underline">
+              Set a price alert <ArrowUpRight size={12} />
             </Link>
           </div>
         </Card>

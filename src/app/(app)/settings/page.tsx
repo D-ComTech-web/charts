@@ -159,7 +159,7 @@ export default function SettingsPage() {
       downloadBackup();
       toast("Backup exported", {
         kind: "success",
-        message: `${backupFileName()} — includes preferences, watchlists, trades, alerts, events, scanner presets, AI chats, chart drawings and saved layouts.`,
+        message: `${backupFileName()} — includes preferences, watchlists, trades, alerts, events, AI chats, chart drawings and saved layouts.`,
       });
     } catch (e) {
       toast("Export failed", { kind: "error", message: e instanceof Error ? e.message : "Could not build the backup." });
@@ -269,7 +269,7 @@ export default function SettingsPage() {
 
           {/* Default market */}
           <Card>
-            <CardHeader title="Default market & data polling" subtitle="Where charts, scanner, intelligence, assistant and new alerts start." icon={<Database size={16} />} />
+            <CardHeader title="Default market & data polling" subtitle="Where charts, watchlists, assistant and new alerts start." icon={<Database size={16} />} />
             <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
               <Field label="Default provider" hint={providerInfo(prefs.defaultProvider).note}>
                 <Select value={prefs.defaultProvider} onChange={(e) => changeDefaultProvider(e.target.value as ProviderId)}>
@@ -321,7 +321,7 @@ export default function SettingsPage() {
             <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 text-[11px] text-faint sm:px-5">
               <Info size={13} className="shrink-0" />
               <span>
-                Sample data ({providerInfo("demo").label}) is synthetic and deterministic — useful offline, never for real decisions. Yahoo data is delayed/unofficial. Binance public market data is live.
+                Yahoo data is delayed/unofficial. Binance public market data is live. No sample or synthetic data is used.
               </span>
             </div>
           </Card>
@@ -425,7 +425,7 @@ export default function SettingsPage() {
               <div className="rounded-xl border border-line bg-surface-2/40 p-3 text-[11px] leading-relaxed text-muted">
                 <p className="font-semibold text-ink">What the backup contains</p>
                 <p className="mt-0.5">
-                  Preferences, watchlists, journal trades (including embedded local screenshots), alerts and their event log, scanner presets, AI conversations (without API keys — they are never stored here), chart drawings, workspace state
+                  Preferences, watchlists, journal trades (including embedded local screenshots), alerts and their event log, AI conversations (without API keys — they are never stored here), chart drawings, workspace state
                   and saved layouts. Backups are plain JSON files downloaded to your device; keep them private.
                 </p>
               </div>
@@ -618,7 +618,7 @@ export default function SettingsPage() {
       >
         <div className="space-y-3 text-xs leading-relaxed text-muted">
           <Callout tone="warn" title="This cannot be undone on this device" icon={<TriangleAlert size={15} />}>
-            Preferences, watchlists, journal trades and screenshots, alerts and events, scanner presets, AI chats, chart drawings and saved layouts saved only in this browser will be deleted.
+            Preferences, watchlists, journal trades and screenshots, alerts and events, AI chats, chart drawings and saved layouts saved only in this browser will be deleted.
           </Callout>
           <ul className="list-disc space-y-1 pl-4">
             <li>

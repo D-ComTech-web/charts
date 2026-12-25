@@ -174,7 +174,7 @@ function formFromTrade(t: JournalTrade): TradeFormState {
 function guessInstrument(symbol: string, provider?: string): { provider: ProviderId; symbol: string } | null {
   const s = symbol.trim();
   if (!s) return null;
-  const providers: ProviderId[] = provider === "binance" || provider === "yahoo" || provider === "demo" ? [provider, "binance", "yahoo", "demo"] : ["binance", "yahoo", "demo"];
+  const providers: ProviderId[] = provider === "binance" || provider === "yahoo" ? [provider, "binance", "yahoo"] : ["binance", "yahoo"];
   for (const p of providers) {
     const inst = findInstrument(p, s);
     if (inst) return { provider: p, symbol: inst.symbol };
@@ -182,7 +182,7 @@ function guessInstrument(symbol: string, provider?: string): { provider: Provide
   return null;
 }
 
-const PROVIDER_LABEL: Record<string, string> = { binance: "Binance", yahoo: "Yahoo", demo: "Sample" };
+const PROVIDER_LABEL: Record<string, string> = { binance: "Binance", yahoo: "Yahoo" };
 
 export default function JournalPage() {
   const { configured: supabaseConfigured, user } = useAuth();
@@ -955,7 +955,6 @@ export default function JournalPage() {
                   <option value="">Auto-detect</option>
                   <option value="binance">Binance (crypto)</option>
                   <option value="yahoo">Yahoo Finance</option>
-                  <option value="demo">Sample data</option>
                 </Select>
               </Field>
               <Field label="Emotions" hint="What did you feel managing it?">
@@ -1080,7 +1079,6 @@ function TradeDetail({ trade: t }: { trade: JournalTrade }) {
   const pnl = typeof t.pnl === "number" && Number.isFinite(t.pnl) ? t.pnl : null;
   const risk = t.stopLoss !== null && t.stopLoss !== undefined ? Math.abs(t.entryPrice - t.stopLoss) * t.size : null;
   const chartHref = inst ? `/charts?provider=${inst.provider}&symbol=${encodeURIComponent(inst.symbol)}` : null;
-  const intelHref = inst ? `/intelligence?provider=${inst.provider}&symbol=${encodeURIComponent(inst.symbol)}&timeframe=1h` : null;
   return (
     <div className="space-y-4">
       <div className="grid gap-2.5 sm:grid-cols-4">
@@ -1173,24 +1171,14 @@ function TradeDetail({ trade: t }: { trade: JournalTrade }) {
         </div>
       ) : null}
 
-      {(chartHref || intelHref) && inst ? (
+      {chartHref && inst ? (
         <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-          {chartHref ? (
-            <Link
-              href={chartHref}
-              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-xs font-medium text-ink transition hover:border-accent/40 hover:text-accent"
-            >
-              <ChartCandlestick size={13} /> Open {instrumentLabel(inst.provider, inst.symbol)} chart
-            </Link>
-          ) : null}
-          {intelHref ? (
-            <Link
-              href={intelHref}
-              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-xs font-medium text-ink transition hover:border-accent/40 hover:text-accent"
-            >
-              <ArrowUpRight size={13} /> Intelligence report
-            </Link>
-          ) : null}
+          <Link
+            href={chartHref}
+            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-xs font-medium text-ink transition hover:border-accent/40 hover:text-accent"
+          >
+            <ChartCandlestick size={13} /> Open {instrumentLabel(inst.provider, inst.symbol)} chart
+          </Link>
         </div>
       ) : null}
     </div>

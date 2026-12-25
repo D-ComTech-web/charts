@@ -754,12 +754,6 @@ export function AssistantClient() {
           >
             <ChartCandlestick size={15} /> Chart
           </Link>
-          <Link
-            href={`/intelligence?${queryStr}`}
-            className="focus-ring inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3.5 text-sm font-medium text-ink transition hover:bg-surface-3"
-          >
-            <Layers size={15} /> Intelligence
-          </Link>
         </div>
       </div>
 
@@ -773,7 +767,7 @@ export function AssistantClient() {
             </Callout>
           ) : aiStatus.data && !aiStatus.data.configured ? (
             <Callout tone="warn" title="AI responses are not configured on this server" icon={<TriangleAlert size={15} />}>
-              {aiStatus.data.note} You can still browse deterministic structure, scanner, alerts, journal and backtesting pages. Deep links and saved threads below keep working.{" "}
+              {aiStatus.data.note} You can still browse charts, structure, watchlists, alerts and journal pages. Deep links and saved threads below keep working.{" "}
               <Link href="/settings" className="font-semibold text-accent hover:underline">
                 Check Settings
               </Link>

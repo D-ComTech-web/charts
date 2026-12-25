@@ -35,10 +35,10 @@ export default function NotFound() {
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
           <Link
-            href="/dashboard"
+            href="/charts"
             className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-ink shadow-sm transition hover:bg-accent-strong"
           >
-            <LayoutDashboard size={15} /> Dashboard
+            <ChartCandlestick size={15} /> Open charts
           </Link>
           <Link
             href="/charts"
@@ -57,8 +57,8 @@ export default function NotFound() {
         <div className="mx-auto mt-8 grid max-w-md grid-cols-2 gap-2 text-left sm:grid-cols-4">
           {[
             ["Watchlist", "/watchlist"],
-            ["Scanner", "/scanner"],
-            ["Intelligence", "/intelligence"],
+            ["Alerts", "/alerts"],
+            ["Journal", "/journal"],
             ["Assistant", "/assistant"],
           ].map(([label, href]) => (
             <Link

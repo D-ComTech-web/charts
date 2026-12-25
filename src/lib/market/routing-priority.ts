@@ -48,12 +48,12 @@ export function orderInstrumentsByPriority(instruments: Instrument[]): Instrumen
 }
 
 /**
- * Instruments the router may use for a given canonical instrument: never DEMO, never a
+ * Instruments the router may use for a given canonical instrument: never a
  * manual-only provider for that asset class, ordered by policy priority.
  */
 export function routingCandidatesFor(routeKey: string | undefined, assetClass?: AssetClass): Instrument[] {
   if (!routeKey) return [];
-  const all = instrumentsByRouteKey(routeKey).filter((i) => i.provider !== "demo");
+  const all = instrumentsByRouteKey(routeKey);
   const usable = all.filter((i) => !isManualOnlyFor(assetClass ?? i.assetClass, i.provider));
   return orderInstrumentsByPriority(usable);
 }
@@ -64,7 +64,7 @@ export function routingCandidatesFor(routeKey: string | undefined, assetClass?: 
  */
 export function selectableSourcesFor(routeKey: string | undefined, assetClass: AssetClass): Instrument[] {
   if (!routeKey) return [];
-  const all = instrumentsByRouteKey(routeKey).filter((i) => i.provider !== "demo");
+  const all = instrumentsByRouteKey(routeKey);
   const manualOnly = MANUAL_ONLY_PROVIDERS[assetClass] ?? [];
   const recommended = orderInstrumentsByPriority(all.filter((i) => !manualOnly.includes(i.provider)));
   const manual = all

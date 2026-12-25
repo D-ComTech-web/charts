@@ -153,13 +153,6 @@ const DERIV_SEED: Seed[] = [
   { symbol: "CRASH1000", display: "Crash 1000", name: "Crash 1000 Index", assetClass: "synthetic", routeKey: "SYNTH:CRASH1000" },
 ];
 
-const DEMO_SEED: Seed[] = [
-  { symbol: "DEMO-BTC", display: "BTCUSD (DEMO)", name: "Demo Bitcoin sample series", assetClass: "crypto" },
-  { symbol: "DEMO-ETH", display: "ETHUSD (DEMO)", name: "Demo Ethereum sample series", assetClass: "crypto" },
-  { symbol: "DEMO-EURUSD", display: "EURUSD (DEMO)", name: "Demo Euro sample series", assetClass: "forex" },
-  { symbol: "DEMO-XAUUSD", display: "XAUUSD (DEMO)", name: "Demo Gold sample series", assetClass: "commodities" },
-];
-
 function build(provider: ProviderId, seed: Seed[], status: Instrument["status"], exchange: string): Instrument[] {
   return seed.map((s) => ({
     symbol: s.symbol,
@@ -180,7 +173,6 @@ export const INSTRUMENTS: Instrument[] = [
   ...build("deriv", DERIV_SEED, "live", "Deriv Synthetic"),
   ...build("twelvedata", TWELVEDATA_SEED, "live", "Twelve Data"),
   ...build("yahoo", YAHOO_SEED, "delayed", "Yahoo Finance"),
-  ...build("demo", DEMO_SEED, "sample", "Local DEMO generator"),
 ];
 
 export const DEFAULT_BINANCE_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "ADAUSDT", "DOGEUSDT", "AVAXUSDT"];

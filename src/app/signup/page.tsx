@@ -21,7 +21,7 @@ export default function SignupPage() {
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
 
   useEffect(() => {
-    if (ready && configured && user) router.replace("/dashboard");
+    if (ready && configured && user) router.replace("/charts");
   }, [ready, configured, user, router]);
 
   async function onSubmit(e: FormEvent) {
@@ -43,7 +43,7 @@ export default function SignupPage() {
       return;
     }
     toast("Account created", { kind: "success", message: "Your workspace will sync to Supabase." });
-    router.replace("/dashboard");
+    router.replace("/charts");
   }
 
   return (
@@ -64,7 +64,7 @@ export default function SignupPage() {
           <Callout tone="warn" title="Accounts are not configured on this deployment" icon={<CloudOff size={15} />}>
             Supabase environment variables are missing, so sign-up is disabled. Vantick runs in <strong className="text-ink">local mode</strong> with all features except cloud sync and server-side alerts.
           </Callout>
-          <Button variant="primary" className="w-full" onClick={() => router.push("/dashboard")} icon={<ArrowRight size={15} />}>
+          <Button variant="primary" className="w-full" onClick={() => router.push("/charts")} icon={<ArrowRight size={15} />}>
             Continue in local mode
           </Button>
         </div>

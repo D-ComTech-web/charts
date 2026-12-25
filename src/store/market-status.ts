@@ -61,7 +61,6 @@ export function useMarketStatusEntry(key: string): MarketStatusEntry | undefined
 
 /** Initial honest state before any stream/poll result arrives. Polling providers are never labelled LIVE. */
 export function defaultConnectionState(provider: ProviderId): ConnectionState {
-  if (provider === "demo") return "demo";
   if (provider === "yahoo" || provider === "fxcm") return "delayed";
   return "polling";
 }

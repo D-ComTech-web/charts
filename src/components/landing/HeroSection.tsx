@@ -34,8 +34,8 @@ export function HeroSection() {
         </h1>
 
         <p className="mx-auto mt-7 max-w-[640px] text-pretty text-[16px] leading-[1.65] text-muted sm:text-[17.5px]">
-          Vantick is a browser-first trading workspace: drawing tools, bar replay, deterministic market structure, a
-          scanner, alerts and a trade journal — all reading and writing one dataset.
+          Vantick is a browser-first trading workspace: drawing tools, bar replay, deterministic market structure,
+          watchlists, alerts, a trade journal and chart-aware AI — all reading and writing one dataset.
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3">

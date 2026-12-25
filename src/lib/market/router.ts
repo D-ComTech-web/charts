@@ -43,7 +43,7 @@ export interface RouteOptions {
 }
 
 export const ROUTING_POLICY =
-  "Central provider router. Default routing: synthetic indices → Deriv; forex → OANDA primary, FXCM secondary; gold/silver → the provider that actually lists the instrument (OANDA); crypto → Binance. An explicit provider selection is honored when configured and the timeframe is supported. Fallback only happens between providers serving the same canonical instrument (same routeKey), in the asset class's priority order, and never to DEMO or to manual-only legacy forex providers (Twelve Data, Yahoo). A response always reports the provider that actually served it, and a chart's history and live stream always come from that single provider.";
+  "Central provider router. Default routing: synthetic indices → Deriv; forex → OANDA primary, FXCM secondary; gold/silver → the provider that actually lists the instrument (OANDA); crypto → Binance. An explicit provider selection is honored when configured and the timeframe is supported. Fallback only happens between providers serving the same canonical instrument (same routeKey), in the asset class's priority order, and never to manual-only legacy forex providers (Twelve Data, Yahoo). A response always reports the provider that actually served it, and a chart's history and live stream always come from that single provider.";
 
 /**
  * Resolve a provider + native instrument for symbol-only requests ("auto" routing).
@@ -64,7 +64,6 @@ export function resolveAutoInstrument(symbol: string, options: RouteOptions = {}
   };
   const ordered = matches.slice().sort((a, b) => rank(a) - rank(b));
   for (const inst of ordered) {
-    if (inst.provider === "demo") continue;
     if (isManualOnlyFor(inst.assetClass, inst.provider)) continue;
     if (!isProviderConfigured(inst.provider, options.env)) continue;
     if (options.timeframe && !providerSupportsTimeframe(inst.provider, options.timeframe)) continue;
@@ -72,7 +71,7 @@ export function resolveAutoInstrument(symbol: string, options: RouteOptions = {}
   }
   // No configured preferred provider: return the highest-priority listing so the normal
   // not_configured / unsupported_timeframe error path explains the problem honestly.
-  return ordered.find((i) => i.provider !== "demo") ?? ordered[0]!;
+  return ordered[0]!;
 }
 
 function skipReason(provider: ProviderId, timeframe?: Timeframe, env?: EnvLike): RouteSkip | null {
@@ -86,7 +85,7 @@ function skipReason(provider: ProviderId, timeframe?: Timeframe, env?: EnvLike):
   return null;
 }
 
-/** Resolve which provider will serve a requested catalog instrument. Never returns the DEMO provider for a non-demo request. */
+/** Resolve which provider will serve a requested catalog instrument. */
 export function resolveInstrumentRoute(requestedProvider: ProviderId, symbol: string, options: RouteOptions = {}): RouteDecision {
   const requestedInstrument = findInstrument(requestedProvider, symbol);
   if (!requestedInstrument) {
@@ -104,13 +103,6 @@ export function resolveInstrumentRoute(requestedProvider: ProviderId, symbol: st
     skips: [],
     reason: null,
   };
-
-  if (requestedProvider === "demo") {
-    if (timeframe && !providerSupportsTimeframe("demo", timeframe)) {
-      throw new MarketDataError("demo", `DEMO does not support ${timeframe}.`, { code: "unsupported_timeframe" });
-    }
-    return base;
-  }
 
   const requestedSkip = skipReason(requestedProvider, timeframe, env);
   if (!requestedSkip) return base;
@@ -150,8 +142,7 @@ export function resolveInstrumentRoute(requestedProvider: ProviderId, symbol: st
 }
 
 function providerCapabilitiesLabel(provider: ProviderId): string {
-  const status = PROVIDER_CAPABILITIES[provider].dataStatus;
-  return status === "sample" ? "DEMO sample" : status;
+  return PROVIDER_CAPABILITIES[provider].dataStatus;
 }
 
 function toRoutingInfo(decision: RouteDecision, skips: RouteSkip[], reason: string | null, fallback: boolean): RoutingInfo {
@@ -166,12 +157,11 @@ function toRoutingInfo(decision: RouteDecision, skips: RouteSkip[], reason: stri
 }
 
 function fallbackCandidates(decision: RouteDecision, tried: Set<ProviderId>, resolvedSkips: RouteSkip[], options: RouteOptions): RouteDecision | null {
-  if (decision.requestedProvider === "demo") return null;
   if (options.allowFallback === false) return null;
   const routeKey = decision.requestedInstrument.routeKey;
   if (!routeKey) return null;
   for (const candidate of routingCandidatesFor(routeKey, decision.requestedInstrument.assetClass)) {
-    if (candidate.provider === "demo" || tried.has(candidate.provider)) continue;
+    if (tried.has(candidate.provider)) continue;
     const skip = skipReason(candidate.provider, options.timeframe, options.env);
     if (skip) continue;
     const reason = `${providerInfo(decision.provider).label} request failed. Fell back to ${providerInfo(candidate.provider).label} (${providerCapabilitiesLabel(candidate.provider)} data) for the same instrument.`;

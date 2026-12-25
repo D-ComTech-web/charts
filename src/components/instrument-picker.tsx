@@ -48,7 +48,6 @@ export function InstrumentPickerModal({
     { id: "deriv", label: "Deriv · synthetic" },
     { id: "twelvedata", label: "Twelve Data · legacy" },
     { id: "yahoo", label: "Yahoo · delayed" },
-    { id: "demo", label: "Sample" },
   ];
   const filters = allowedProviders ? allFilters.filter((f) => f.id === "all" || allowedProviders.includes(f.id as ProviderId)) : allFilters;
 

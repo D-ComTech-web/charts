@@ -53,7 +53,7 @@ export default function ResetPasswordPage() {
     setBusy(false);
     if (res.error) return setError(res.error);
     toast("Password updated", { kind: "success", message: "You are signed in with your new password." });
-    router.replace("/dashboard");
+    router.replace("/charts");
   }
 
   return (
