@@ -8,7 +8,7 @@ import { cls, fmtPrice, fmtTime } from "@/lib/format";
 import { ApiError, fetchCompare, type CandleResponse, type CompareProviderRow } from "@/lib/client/api";
 import { useProviderStatus, useQuotes } from "@/lib/client/queries";
 import { findInstrument, instrumentLabel } from "@/lib/market/instruments";
-import { isLegacyForexProvider, selectableSourcesFor } from "@/lib/market/routing-priority";
+import { isLegacyForexProvider, isManualOnlyFor, selectableSourcesFor } from "@/lib/market/routing-priority";
 import {
   CONNECTION_STATE_LABEL,
   providerInfo,
@@ -79,6 +79,11 @@ export function ProviderSourceBar({ slot, data, onSelect }: ProviderSourceBarPro
   }, [routeKey, assetClass, resolvedProvider, resolvedSymbol, instrument?.name]);
 
   const providerMap = useMemo(() => new Map((providersQ.data?.providers ?? []).map((p) => [p.id, p])), [providersQ.data]);
+  const readySources = useMemo(
+    () => sources.filter((src) => providerMap.get(src.provider)?.configured !== false),
+    [sources, providerMap],
+  );
+  const canSwitch = readySources.length > 1;
 
   const quotesQ = useQuotes(resolvedProvider, [resolvedSymbol], 8000, sources.length > 0);
   const quote = quotesQ.data?.quotes.find((q) => q.symbol === resolvedSymbol) ?? quotesQ.data?.quotes[0];
@@ -112,22 +117,35 @@ export function ProviderSourceBar({ slot, data, onSelect }: ProviderSourceBarPro
 
   return (
     <div ref={rootRef} className="relative flex shrink-0 items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Data source: ${providerInfo(resolvedProvider).label}, ${stateText}. Change data source`}
-        title={`Data source: ${providerInfo(resolvedProvider).label} (${providerInfo(resolvedProvider).id}). History and live updates for this chart come only from this provider.`}
-        className="focus-ring flex h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border border-line bg-surface px-2.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-2"
-      >
-        <Radio size={13} className="shrink-0 text-muted" aria-hidden="true" />
-        <span className="hidden truncate sm:inline">{providerInfo(resolvedProvider).label}</span>
-        <Badge tone={stateTone(state, providerStatus)} className="!px-1.5 !py-0 !text-[10px]">
-          {stateText}
-        </Badge>
-        <ChevronDown size={13} className="shrink-0 text-muted" aria-hidden="true" />
-      </button>
+      {canSwitch ? (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={`Data source: ${providerInfo(resolvedProvider).label}, ${stateText}. Change data source`}
+          title={`Data source: ${providerInfo(resolvedProvider).label} (${providerInfo(resolvedProvider).id}). ${readySources.length} sources available for ${instrumentLabel(slot.provider, slot.symbol)}. History and live updates for this chart come only from the source shown.`}
+          className="focus-ring flex h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border border-line bg-surface px-2.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-2"
+        >
+          <Radio size={13} className="shrink-0 text-muted" aria-hidden="true" />
+          <span className="hidden truncate sm:inline">{providerInfo(resolvedProvider).label}</span>
+          <Badge tone={stateTone(state, providerStatus)} className="!px-1.5 !py-0 !text-[10px]">
+            {stateText}
+          </Badge>
+          <ChevronDown size={13} className="shrink-0 text-muted" aria-hidden="true" />
+        </button>
+      ) : (
+        <span
+          title={`Data source: ${providerInfo(resolvedProvider).label} (${providerInfo(resolvedProvider).id}) — the only source for ${instrumentLabel(slot.provider, slot.symbol)}. History and live updates for this chart come only from it.`}
+          className="flex h-9 items-center gap-1.5 rounded-[9px] border border-line bg-surface px-2.5 text-[12.5px] font-medium text-ink"
+        >
+          <Radio size={13} className="shrink-0 text-muted" aria-hidden="true" />
+          <span className="hidden truncate sm:inline">{providerInfo(resolvedProvider).label}</span>
+          <Badge tone={stateTone(state, providerStatus)} className="!px-1.5 !py-0 !text-[10px]">
+            {stateText}
+          </Badge>
+        </span>
+      )}
 
       {showBook ? (
         <span
@@ -159,7 +177,7 @@ export function ProviderSourceBar({ slot, data, onSelect }: ProviderSourceBarPro
         </span>
       ) : null}
 
-      {open ? (
+      {open && canSwitch ? (
         <div role="menu" aria-label="Data sources" className={POP}>
           <div className="flex items-center justify-between gap-2 px-2 pb-1.5 pt-1">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-faint">Data source · {instrumentLabel(slot.provider, slot.symbol)}</p>
@@ -179,6 +197,8 @@ export function ProviderSourceBar({ slot, data, onSelect }: ProviderSourceBarPro
               const active = src.provider === resolvedProvider && src.symbol === resolvedSymbol;
               const info = providerInfo(src.provider);
               const config = providerMap.get(src.provider);
+              const configured = config?.configured !== false;
+              const manualOnly = isManualOnlyFor(assetClass, src.provider);
               const legacy = assetClass === "forex" && isLegacyForexProvider(src.provider);
               return (
                 <button
@@ -186,12 +206,20 @@ export function ProviderSourceBar({ slot, data, onSelect }: ProviderSourceBarPro
                   type="button"
                   role="menuitemradio"
                   aria-checked={active}
+                  disabled={!configured}
+                  aria-disabled={!configured}
+                  title={
+                    configured
+                      ? undefined
+                      : `Not available yet — set ${config?.missingEnv.join(", ") || "the provider credentials"} to use ${info.label}.`
+                  }
                   onClick={() => {
                     setOpen(false);
                     if (!active) onSelect(src.provider, src.symbol);
                   }}
                   className={cls(
-                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-surface-2",
+                    "flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left transition-colors",
+                    configured ? "cursor-pointer hover:bg-surface-2" : "cursor-not-allowed opacity-55",
                     active && "bg-accent/[0.08]",
                   )}
                 >
@@ -205,13 +233,11 @@ export function ProviderSourceBar({ slot, data, onSelect }: ProviderSourceBarPro
                     </span>
                     <span className="block truncate text-[11px] text-muted">
                       {src.symbol}
-                      {legacy ? " · legacy · manual only" : ""}
-                      {config && !config.configured ? ` · needs ${config.missingEnv.join(", ") || "configuration"}` : ""}
+                      {legacy ? " · legacy · manual only" : manualOnly ? " · manual only" : ""}
+                      {!configured ? ` · needs ${config?.missingEnv.join(", ") || "configuration"}` : ""}
                     </span>
                   </span>
-                  <span className="shrink-0 text-right text-[10.5px] text-faint">
-                    {config?.configured ? "ready" : "not configured"}
-                  </span>
+                  <span className="shrink-0 text-right text-[10.5px] text-faint">{configured ? "ready" : "not configured"}</span>
                 </button>
               );
             })}
@@ -256,6 +282,7 @@ export function ProviderSourceBar({ slot, data, onSelect }: ProviderSourceBarPro
           symbol={resolvedSymbol}
           display={instrumentLabel(slot.provider, slot.symbol)}
           timeframe={slot.timeframe}
+          providers={readySources.map((src) => src.provider)}
           onClose={() => setCompareOpen(false)}
         />
       ) : null}
@@ -273,17 +300,19 @@ function CompareSourcesModal({
   symbol,
   display,
   timeframe,
+  providers,
   onClose,
 }: {
   provider: ProviderId;
   symbol: string;
   display: string;
   timeframe: Timeframe;
+  providers: ProviderId[];
   onClose: () => void;
 }) {
   const query = useQuery({
-    queryKey: ["market-compare", provider, symbol, timeframe],
-    queryFn: ({ signal }) => fetchCompare({ provider, symbol, timeframe, limit: 200 }, signal),
+    queryKey: ["market-compare", provider, symbol, timeframe, providers.join(",")],
+    queryFn: ({ signal }) => fetchCompare({ provider, symbol, timeframe, limit: 200, providers }, signal),
     staleTime: 15_000,
     retry: 0,
   });

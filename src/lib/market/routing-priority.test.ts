@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { instrumentsForProvider } from "./instruments";
 import { DEFAULT_ROUTE_PRIORITY, MANUAL_ONLY_PROVIDERS, isLegacyForexProvider, routingCandidatesFor, selectableSourcesFor } from "./routing-priority";
 
 describe("default provider routing policy", () => {
@@ -7,6 +8,7 @@ describe("default provider routing policy", () => {
     expect(DEFAULT_ROUTE_PRIORITY.forex).toEqual(["oanda", "fxcm"]);
     expect(DEFAULT_ROUTE_PRIORITY.crypto).toEqual(["binance"]);
     expect(MANUAL_ONLY_PROVIDERS.forex).toEqual(["twelvedata", "yahoo"]);
+    expect(MANUAL_ONLY_PROVIDERS.crypto).toEqual(["yahoo"]);
     expect(isLegacyForexProvider("twelvedata")).toBe(true);
     expect(isLegacyForexProvider("yahoo")).toBe(true);
     expect(isLegacyForexProvider("fxcm")).toBe(false);
@@ -33,5 +35,17 @@ describe("default provider routing policy", () => {
     expect(sources).not.toContain("demo");
     expect(selectableSourcesFor("SYNTH:R_100", "synthetic").map((i) => i.provider)).toEqual(["deriv"]);
     expect(selectableSourcesFor(undefined, "forex")).toEqual([]);
+  });
+
+  it("offers Yahoo as an explicit crypto alternative for every Binance listing", () => {
+    expect(selectableSourcesFor("CRYPTO:BTCUSDT", "crypto").map((i) => i.provider)).toEqual(["binance", "yahoo"]);
+    const yahooCryptoRoutes = new Set(
+      instrumentsForProvider("yahoo")
+        .filter((i) => i.assetClass === "crypto")
+        .map((i) => i.routeKey),
+    );
+    for (const listing of instrumentsForProvider("binance")) {
+      expect(yahooCryptoRoutes.has(listing.routeKey)).toBe(true);
+    }
   });
 });

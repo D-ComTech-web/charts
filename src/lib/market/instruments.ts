@@ -107,6 +107,38 @@ const YAHOO_SEED: Seed[] = [
 ];
 
 /**
+ * Yahoo Finance crypto listings. Delayed composite USD prices, used only as an explicit
+ * alternative to Binance (never for automatic routing). Shared routeKeys let the chart switch
+ * source per instrument and let the comparison tool show Binance live vs Yahoo delayed.
+ */
+const YAHOO_CRYPTO_SEED: Seed[] = [
+  { symbol: "BTC-USD", display: "BTC/USD", name: "Bitcoin / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:BTCUSDT" },
+  { symbol: "ETH-USD", display: "ETH/USD", name: "Ethereum / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:ETHUSDT" },
+  { symbol: "SOL-USD", display: "SOL/USD", name: "Solana / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:SOLUSDT" },
+  { symbol: "BNB-USD", display: "BNB/USD", name: "BNB / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:BNBUSDT" },
+  { symbol: "XRP-USD", display: "XRP/USD", name: "XRP / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:XRPUSDT" },
+  { symbol: "ADA-USD", display: "ADA/USD", name: "Cardano / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:ADAUSDT" },
+  { symbol: "DOGE-USD", display: "DOGE/USD", name: "Dogecoin / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:DOGEUSDT" },
+  { symbol: "AVAX-USD", display: "AVAX/USD", name: "Avalanche / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:AVAXUSDT" },
+  { symbol: "LINK-USD", display: "LINK/USD", name: "Chainlink / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:LINKUSDT" },
+  { symbol: "DOT-USD", display: "DOT/USD", name: "Polkadot / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:DOTUSDT" },
+  { symbol: "LTC-USD", display: "LTC/USD", name: "Litecoin / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:LTCUSDT" },
+  { symbol: "BCH-USD", display: "BCH/USD", name: "Bitcoin Cash / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:BCHUSDT" },
+  { symbol: "TRX-USD", display: "TRX/USD", name: "TRON / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:TRXUSDT" },
+  { symbol: "ATOM-USD", display: "ATOM/USD", name: "Cosmos / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:ATOMUSDT" },
+  { symbol: "NEAR-USD", display: "NEAR/USD", name: "NEAR Protocol / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:NEARUSDT" },
+  { symbol: "APT21794-USD", display: "APT/USD", name: "Aptos / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:APTUSDT" },
+  { symbol: "ARB11841-USD", display: "ARB/USD", name: "Arbitrum / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:ARBUSDT" },
+  { symbol: "OP-USD", display: "OP/USD", name: "Optimism / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:OPUSDT" },
+  { symbol: "SUI20947-USD", display: "SUI/USD", name: "Sui / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:SUIUSDT" },
+  { symbol: "FIL-USD", display: "FIL/USD", name: "Filecoin / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:FILUSDT" },
+  { symbol: "UNI7083-USD", display: "UNI/USD", name: "Uniswap / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:UNIUSDT" },
+  { symbol: "AAVE-USD", display: "AAVE/USD", name: "Aave / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:AAVEUSDT" },
+  { symbol: "ETC-USD", display: "ETC/USD", name: "Ethereum Classic / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:ETCUSDT" },
+  { symbol: "XLM-USD", display: "XLM/USD", name: "Stellar / US Dollar", assetClass: "crypto", routeKey: "CRYPTO:XLMUSDT" },
+];
+
+/**
  * Twelve Data catalog. Only routeKeys that represent the same underlying instrument as a
  * Yahoo entry are shared; spot metals (XAU/USD) are NOT mapped to COMEX futures (GC=F).
  */
@@ -179,7 +211,7 @@ export const INSTRUMENTS: Instrument[] = [
   ...build("fxcm", FXCM_SEED, "delayed", "FXCM"),
   ...build("deriv", DERIV_SEED, "live", "Deriv Synthetic"),
   ...build("twelvedata", TWELVEDATA_SEED, "live", "Twelve Data"),
-  ...build("yahoo", YAHOO_SEED, "delayed", "Yahoo Finance"),
+  ...build("yahoo", [...YAHOO_SEED, ...YAHOO_CRYPTO_SEED], "delayed", "Yahoo Finance"),
   ...build("demo", DEMO_SEED, "sample", "Local DEMO generator"),
 ];
 
