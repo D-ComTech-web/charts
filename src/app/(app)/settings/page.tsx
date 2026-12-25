@@ -211,7 +211,8 @@ export default function SettingsPage() {
     <div>
       <PageHeader
         eyebrow="Workspace"
-        title="Settings"
+        title="Settings,"
+        accent="tune your workspace."
         description="Tune how Vantick looks and behaves, set your default market, control alerts and storage, and check which optional server integrations (Groq AI, Supabase accounts & sync) are active."
         actions={
           <Button variant="secondary" size="sm" icon={<RefreshCw size={13} />} onClick={refreshStorage}>

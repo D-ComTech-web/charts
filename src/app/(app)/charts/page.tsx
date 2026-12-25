@@ -11,8 +11,8 @@ export default function ChartsPage() {
     <Suspense
       fallback={
         <div className="space-y-3">
-          <Skeleton className="h-8 w-56" />
-          <Skeleton className="h-[calc(100vh-280px)] min-h-[520px] w-full rounded-xl" />
+          <Skeleton className="h-9 w-56 rounded-full" />
+          <Skeleton className="h-[calc(100vh-210px)] min-h-[420px] w-full rounded-[18px]" />
         </div>
       }
     >

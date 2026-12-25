@@ -732,11 +732,17 @@ export function AssistantClient() {
   return (
     <div>
       {/* Page header */}
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-5 border-b border-line pb-8">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-accent">Chart-aware assistant</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">AI Assistant</h1>
-          <p className="mt-1 max-w-3xl text-sm leading-relaxed text-muted">
+          <p className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-info">
+            <span className="h-1.5 w-1.5 rounded-full bg-info" aria-hidden="true" />
+            Chart-aware assistant
+          </p>
+          <h1 className="text-balance text-[34px] font-semibold leading-[0.98] tracking-[-0.045em] text-ink sm:text-[46px] lg:text-[52px]">
+            AI assistant,
+            <span className="block text-info">grounded in your chart.</span>
+          </h1>
+          <p className="mt-4 max-w-[620px] text-pretty text-[14.5px] leading-[1.65] text-muted sm:text-[15.5px]">
             Ask questions about the market on screen. Every answer is grounded in a computed context snapshot built in your browser from real candles and your chart drawings — the model never fetches
             prices, news or signals on its own, and it is told the data quality label.
           </p>

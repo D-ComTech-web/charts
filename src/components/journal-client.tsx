@@ -528,7 +528,8 @@ export default function JournalPage() {
     <div>
       <PageHeader
         eyebrow="Trading log"
-        title="Trade Journal"
+        title="Trade journal,"
+        accent="your record, measured."
         description="Log entries with risk, setup, execution notes and chart screenshots. P&L, R:R, win rate, drawdown and expectancy are derived automatically from the prices and size you enter — no broker connection is needed."
         actions={
           <>

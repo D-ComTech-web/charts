@@ -109,7 +109,8 @@ export default function ScannerPage() {
     <div>
       <PageHeader
         eyebrow="Market screener"
-        title="Structure Scanner"
+        title="Structure scanner,"
+        accent="every score explained."
         description="Rank a provider's catalog with a transparent, additive checklist computed from real OHLCV candles: structure events, trend, moving averages, RSI, fair value gaps, premium/discount and liquidity sweeps. Every row explains its own score."
         actions={
           <>

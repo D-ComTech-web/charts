@@ -120,7 +120,8 @@ export default function WatchlistPage() {
     <div>
       <PageHeader
         eyebrow="Market tracking"
-        title="Watchlist"
+        title="Watchlist,"
+        accent="one live tape."
         description="Track the instruments you care about across live crypto, delayed Yahoo markets and sample series. Each row links straight to the chart terminal, intelligence report and alert builder."
         actions={
           <>

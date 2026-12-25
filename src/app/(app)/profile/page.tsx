@@ -196,7 +196,8 @@ export default function ProfilePage() {
     <div>
       <PageHeader
         eyebrow="Account"
-        title="Profile"
+        title="Profile,"
+        accent="account and sync."
         description="Manage your Vantick identity, password, cloud sync and this device's local data. Accounts are optional — the workspace runs fully in local mode when Supabase is not configured."
         actions={
           configured && user ? (

@@ -20,7 +20,6 @@ import {
   History,
   Layers,
   Lock,
-  LogOut,
   Magnet,
   Maximize2,
   Minimize2,
@@ -31,7 +30,6 @@ import {
   Radar,
   RotateCcw,
   Save,
-  Settings,
   Settings2,
   SkipBack,
   SkipForward,
@@ -40,11 +38,9 @@ import {
   Sun,
   Trash2,
   TrendingUp,
-  UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useAuth } from "@/components/auth-provider";
 import { ChartPane } from "@/components/chart/ChartPane";
 import { AppearanceModal } from "@/components/chart/ChartSettingsModal";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
@@ -127,7 +123,7 @@ const FEED_ALIASES: Record<string, ProviderId> = {
   sample: "demo",
 };
 
-type ToolbarMenu = "timeframes" | "chartType" | "user" | null;
+type ToolbarMenu = "timeframes" | "chartType" | null;
 type MobileMenu = "tf" | "tools" | "more" | null;
 type ModalId = "symbols" | "indicators" | "smc" | "appearance" | "layouts" | null;
 
@@ -184,15 +180,6 @@ function findDeepLinkInstrument(provider: ProviderId | null, symbol: string) {
     if (found) return found;
   }
   return match(searchInstruments("all", symbol, 200));
-}
-
-function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .map((p) => p[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
 }
 
 function LayoutGlyph({ n }: { n: LayoutCount }) {
@@ -264,7 +251,6 @@ export function ChartPageClient() {
   const appliedQueryRef = useRef("");
   const pendingQueryRef = useRef<string | null>(null);
   const [chartHydrated, setChartHydrated] = useState(false);
-  const { configured, user, displayName, signOut } = useAuth();
 
   // Wait for the persisted chart store before reading the active tab or touching the URL.
   useEffect(() => {
@@ -329,7 +315,6 @@ export function ChartPageClient() {
 
   const tfMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "timeframes", () => setToolbarMenu(null));
   const typeMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "chartType", () => setToolbarMenu(null));
-  const userMenuRef = useDismiss<HTMLDivElement>(toolbarMenu === "user", () => setToolbarMenu(null));
 
   useEffect(() => {
     const category = categoryOfTool(activeTool);
@@ -634,20 +619,12 @@ export function ChartPageClient() {
     toast("Chart snapshot saved", { kind: "success", message: "PNG downloaded with indicators, structure overlays and drawings." });
   }
 
-  async function handleSignOut() {
-    setToolbarMenu(null);
-    await signOut();
-    toast("Signed out", { kind: "info", message: "Your local workspace data remains on this device." });
-    router.push("/");
-  }
-
   const nActive = allActive.length;
   const rIdx = clamp(replayIdx, 1, Math.max(1, nActive));
   const rBar = replayOn ? allActive[rIdx - 1] : undefined;
 
   const activeToolIcon = TOOL_ICONS[activeTool];
   const ActiveToolIcon = activeToolIcon ?? MousePointer2;
-  const initials = initialsOf(displayName || user?.email || "V");
 
   function togglePanelTab(tab: PanelTab) {
     if (panelOpen && panelTab === tab) {
@@ -659,42 +636,13 @@ export function ChartPageClient() {
   }
 
   return (
-    <div ref={workspaceRef} className="flex h-[100dvh] w-full flex-col overflow-hidden bg-surface text-ink">
+    <div ref={workspaceRef} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-ink">
       {/* ------------------------------------------------------------------ */}
       {/* Top tab bar (36px)                                                  */}
       {/* ------------------------------------------------------------------ */}
       <div className="chart-tabbar">
         {/* Chart tabs — desktop / tablet (phones hide the strip like SLK) */}
         <ChartTabs />
-
-        {/* Spacer on mobile (tabs hidden) */}
-        <div className="min-w-0 flex-1 md:hidden" />
-
-        {/* Mobile auth actions (reference: only auth / account in the top bar at 390) */}
-        <div className="flex shrink-0 items-center gap-1.5 pr-2 md:hidden">
-          {user ? (
-            <Link
-              href="/profile"
-              aria-label="Account"
-              title={displayName || user.email || "Account"}
-              className="focus-ring flex h-7 w-7 items-center justify-center rounded-full bg-accent/15 text-[11px] font-semibold text-accent ring-1 ring-accent/30"
-            >
-              {initials || "V"}
-            </Link>
-          ) : (
-            <>
-              <Link href="/login" className="focus-ring inline-flex h-8 items-center rounded-lg px-2 text-[13px] font-medium text-muted transition-colors hover:text-ink">
-                Sign in
-              </Link>
-              <Link
-                href="/signup"
-                className="focus-ring inline-flex h-7 items-center rounded-[7px] bg-ink px-2.5 text-[12px] font-semibold text-surface transition-opacity hover:opacity-90"
-              >
-                Create free account
-              </Link>
-            </>
-          )}
-        </div>
       </div>
 
       {/* ------------------------------------------------------------------ */}
@@ -761,83 +709,6 @@ export function ChartPageClient() {
           {savedLayouts.length > 0 ? (
             <span className="hidden rounded-full bg-surface-2 px-1.5 text-[10px] font-semibold leading-4 text-muted xl:inline">{savedLayouts.length}</span>
           ) : null}
-        </button>
-
-        {/* Auth (desktop) */}
-        <div ref={userMenuRef} className="relative hidden shrink-0 md:block">
-          {user ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setToolbarMenu((m) => (m === "user" ? null : "user"))}
-                aria-haspopup="menu"
-                aria-expanded={toolbarMenu === "user"}
-                aria-label="Account menu"
-                className="focus-ring flex h-9 cursor-pointer items-center gap-1.5 rounded-[8px] px-1.5 transition-colors hover:bg-surface-2"
-              >
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent/15 text-[11px] font-semibold text-accent ring-1 ring-accent/30">{initials || "V"}</span>
-                <ChevronDown size={13} className="text-muted" />
-              </button>
-              {toolbarMenu === "user" ? (
-                <div role="menu" className={cls(POP_MENU, "right-0 top-full mt-1.5 w-60")}>
-                  <div className="border-b border-line px-2.5 py-2">
-                    <p className="truncate text-[13px] font-semibold text-ink">{displayName || "Account"}</p>
-                    <p className="truncate text-[11px] text-muted">{user.email}</p>
-                    {configured ? <p className="mt-1 text-[10px] uppercase tracking-wider text-accent">Cloud account</p> : null}
-                  </div>
-                  <div className="pt-1">
-                    <Link
-                      href="/profile"
-                      onClick={() => setToolbarMenu(null)}
-                      role="menuitem"
-                      className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-                    >
-                      <UserRound size={14} /> Profile
-                    </Link>
-                    <Link
-                      href="/settings"
-                      onClick={() => setToolbarMenu(null)}
-                      role="menuitem"
-                      className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-                    >
-                      <Settings size={14} /> Settings
-                    </Link>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => void handleSignOut()}
-                      className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-muted transition-colors hover:bg-down/10 hover:text-down"
-                    >
-                      <LogOut size={14} /> Sign out
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <Link href="/login" className="focus-ring inline-flex h-9 items-center rounded-[8px] px-2 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-ink">
-                Sign in
-              </Link>
-              <Link
-                href="/signup"
-                className="focus-ring inline-flex h-9 items-center whitespace-nowrap rounded-[10px] bg-ink px-4 text-[13px] font-semibold text-surface transition-opacity hover:opacity-90"
-              >
-                Create free account
-              </Link>
-            </div>
-          )}
-        </div>
-
-        {/* Theme toggle */}
-        <button
-          type="button"
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-          title={theme === "dark" ? "Light theme" : "Dark theme"}
-          className="focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border border-line bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-        >
-          <SlkUiGlyph name="theme" size={18} />
         </button>
 
         {/* Inline timeframes + All timeframes */}

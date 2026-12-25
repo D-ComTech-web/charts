@@ -24,11 +24,11 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-const themeScript = `(function(){try{var t="light";var raw=localStorage.getItem("vantick.preferences.v1");if(raw){var parsed=JSON.parse(raw);var s=parsed&&parsed.state&&parsed.state.theme;if(s==="light"||s==="dark"){t=s;}}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();`;
+const themeScript = `(function(){try{var t="dark";var raw=localStorage.getItem("vantick.preferences.v1");if(raw){var parsed=JSON.parse(raw);var s=parsed&&parsed.state&&parsed.state.theme;if(s==="light"||s==="dark"){t=s;}}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="light" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
+    <html lang="en" data-theme="dark" className={`${GeistSans.variable} ${GeistMono.variable} bg-bg`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
