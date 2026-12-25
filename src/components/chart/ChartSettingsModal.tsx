@@ -370,7 +370,7 @@ function lineStyleOptions() {
 const PRESETS: Array<{ label: string; description: string; patch: Partial<Appearance> }> = [
   {
     label: "SLK Radar defaults",
-    description: "Status line + bid/ask lines, 24h UTC",
+    description: "Status line, 24h UTC",
     patch: { ...DEFAULT_APPEARANCE },
   },
   {
@@ -380,8 +380,6 @@ const PRESETS: Array<{ label: string; description: string; patch: Partial<Appear
       showLogo: false,
       showMarketStatus: false,
       showChartValues: true,
-      showBidAsk: true,
-      showSpread: true,
       showBarTimer: true,
       showClock: true,
       statusLineBackground: false,
@@ -393,27 +391,14 @@ const PRESETS: Array<{ label: string; description: string; patch: Partial<Appear
   },
   {
     label: "Clean canvas",
-    description: "No grid, watermark or bid/ask lines",
+    description: "No grid or watermark",
     patch: {
       gridVert: false,
       gridHorz: false,
       watermark: false,
-      bidAskLines: false,
       sessionBreaks: false,
       statusLineBackground: false,
       statusLineOpacity: 0,
-    },
-  },
-  {
-    label: "High-contrast price lines",
-    description: "2px solid bid/ask lines with axis labels",
-    patch: {
-      bidAskLines: true,
-      bidAskLineLabels: true,
-      bidAskLineWidth: 2,
-      bidAskLineStyle: "solid",
-      showBidAsk: true,
-      showSpread: true,
     },
   },
 ];
@@ -455,7 +440,6 @@ export function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; o
 
   const set = (patch: Partial<Appearance>) => update(patch);
   const indicatorCount = indicators.filter((i) => i.visible).length;
-  const showBidAskNote = "Live Bid/Ask values come from the Binance order-book stream; delayed and sample feeds show dashes instead.";
 
   return (
     <Modal
@@ -612,16 +596,8 @@ export function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; o
               <SlkCheck label="Chart values" checked={appearance.showChartValues} onChange={(v) => set({ showChartValues: v })} />
             </SlkSection>
             <SlkSection title="Live data">
-              <SlkCheck label="Bid / ask quote" checked={appearance.showBidAsk} onChange={(v) => set({ showBidAsk: v })} />
-              <SlkCheck
-                label="Spread"
-                checked={appearance.showSpread}
-                disabled={!appearance.showBidAsk}
-                onChange={(v) => set({ showSpread: v })}
-              />
               <SlkCheck label="Bar close timer" checked={appearance.showBarTimer} onChange={(v) => set({ showBarTimer: v })} />
               <SlkCheck label="Chart clock (UTC / local)" checked={appearance.showClock} onChange={(v) => set({ showClock: v })} />
-              <p className="pt-0.5 text-[10.5px] leading-relaxed text-faint">{showBidAskNote}</p>
             </SlkSection>
             <SlkSection title={`Indicators${indicatorCount > 0 ? ` · ${indicatorCount} visible` : ""}`}>
               <SlkCheck label="Titles" checked={appearance.showIndicatorTitles} onChange={(v) => set({ showIndicatorTitles: v })} />
@@ -762,30 +738,6 @@ export function AppearanceModal({ open, onClose, onOpenSmc }: { open: boolean; o
               >
                 {widthOptions()}
               </SlkSelectRow>
-            </SlkSection>
-            <SlkSection title="Bid & ask lines">
-              <SlkCheck label="Bid & ask lines" checked={appearance.bidAskLines} onChange={(v) => set({ bidAskLines: v })} />
-              <SlkCheck
-                label="Axis labels"
-                checked={appearance.bidAskLineLabels}
-                disabled={!appearance.bidAskLines}
-                onChange={(v) => set({ bidAskLineLabels: v })}
-              />
-              <SlkColorRow label="Bid colour" value={appearance.bidColor} fallback={pal.up} onChange={(v) => set({ bidColor: v ?? pal.up })} />
-              <SlkColorRow label="Ask colour" value={appearance.askColor} fallback={pal.down} onChange={(v) => set({ askColor: v ?? pal.down })} />
-              <SlkSelectRow label="Line style" value={appearance.bidAskLineStyle} onChange={(v) => set({ bidAskLineStyle: v as LineStyleKind })}>
-                {lineStyleOptions()}
-              </SlkSelectRow>
-              <SlkSelectRow
-                label="Thickness"
-                value={String(appearance.bidAskLineWidth)}
-                onChange={(v) => set({ bidAskLineWidth: Number(v) as LineWidthSetting })}
-              >
-                {widthOptions()}
-              </SlkSelectRow>
-              <p className="pt-0.5 text-[10.5px] leading-relaxed text-faint">
-                Bid/Ask price lines sit on the main chart with price-scale labels. Live updates require the Binance feed.
-              </p>
             </SlkSection>
             <SlkSection title="Time scale">
               <SlkSelectRow label="Hours format" value={appearance.timeFormat} onChange={(v) => set({ timeFormat: v as Appearance["timeFormat"] })}>

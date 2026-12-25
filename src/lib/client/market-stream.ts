@@ -376,11 +376,9 @@ export function useMarketStream(slot: ChartSlot, query: QuerySnapshot): void {
               lastMessageAt: receivedAt,
               lastTickAt: incoming.time * 1000,
               error: null,
-              ...(incoming.precision !== undefined ? { precision: incoming.precision } : {}),
-              ...(incoming.basis ? { priceBasis: incoming.basis } : {}),
             });
           } else if (msg.event === "tick" && msg.payload && typeof msg.payload === "object") {
-            const payload = msg.payload as { price?: number; time?: number; bid?: number; ask?: number; mid?: number; spread?: number; precision?: number; basis?: "bid" | "ask" | "mid" };
+            const payload = msg.payload as { price?: number; time?: number };
             if (typeof payload.price !== "number" || typeof payload.time !== "number") return;
             const step = timeframeSeconds(slot.timeframe);
             applyCandles((prev) => {
@@ -392,11 +390,6 @@ export function useMarketStream(slot: ChartSlot, query: QuerySnapshot): void {
               lastMessageAt: receivedAt,
               lastTickAt: payload.time * 1000,
               error: null,
-              ...(typeof payload.bid === "number" ? { bid: payload.bid } : {}),
-              ...(typeof payload.ask === "number" ? { ask: payload.ask } : {}),
-              ...(typeof payload.spread === "number" ? { spread: payload.spread } : {}),
-              ...(typeof payload.precision === "number" ? { precision: payload.precision } : {}),
-              ...(payload.basis ? { priceBasis: payload.basis } : {}),
             });
           }
         },

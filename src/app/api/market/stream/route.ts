@@ -59,19 +59,11 @@ export async function GET(req: Request) {
         queueWrite("candle", { candle: event.candle, closed: Boolean(event.closed) });
       } else if (event.type === "tick") {
         const t = event.tick;
-        // Forward every normalized book field so the client can show live bid/ask/spread/precision/basis.
         queueWrite("tick", {
           price: t.price,
           time: t.time,
           ...(t.provider ? { provider: t.provider } : {}),
           ...(t.symbol ? { symbol: t.symbol } : {}),
-          ...(t.bid !== undefined ? { bid: t.bid } : {}),
-          ...(t.ask !== undefined ? { ask: t.ask } : {}),
-          ...(t.mid !== undefined ? { mid: t.mid } : {}),
-          ...(t.last !== undefined ? { last: t.last } : {}),
-          ...(t.spread !== undefined ? { spread: t.spread } : {}),
-          ...(t.precision !== undefined ? { precision: t.precision } : {}),
-          ...(t.basis ? { basis: t.basis } : {}),
         });
       } else if (event.type === "quote") queueWrite("quote", event.quote);
     },

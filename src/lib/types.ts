@@ -235,18 +235,6 @@ export interface Quote {
   basis?: PriceBasis;
 }
 
-export interface BookQuote {
-  symbol: string;
-  provider: ProviderId;
-  bid: number | null;
-  ask: number | null;
-  bidQty: number | null;
-  askQty: number | null;
-  /** Unix epoch seconds of the book snapshot (or null when the feed has no live book). */
-  time: number | null;
-  status: DataStatus;
-}
-
 /**
  * Normalized tick. `price` keeps the legacy meaning (the price shown on the chart: mid when both
  * sides are published, otherwise the provider quote). Bid, ask, mid, last and spread are kept distinct.

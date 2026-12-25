@@ -86,8 +86,6 @@ export interface Appearance {
   showLogo: boolean;
   showMarketStatus: boolean;
   showChartValues: boolean;
-  showBidAsk: boolean;
-  showSpread: boolean;
   showBarTimer: boolean;
   showClock: boolean;
   statusLineBackground: boolean;
@@ -116,13 +114,6 @@ export interface Appearance {
   showPriceLine: boolean;
   priceLineColor: string | null;
   priceLineWidth: LineWidthSetting;
-  // Bid/ask lines
-  bidAskLines: boolean;
-  bidAskLineLabels: boolean;
-  bidColor: string;
-  askColor: string;
-  bidAskLineWidth: LineWidthSetting;
-  bidAskLineStyle: LineStyleKind;
   // Events
   sessionBreaks: boolean;
   sessionBreakColor: string | null;
@@ -407,8 +398,6 @@ export const DEFAULT_APPEARANCE: Appearance = {
   showLogo: true,
   showMarketStatus: true,
   showChartValues: true,
-  showBidAsk: true,
-  showSpread: true,
   showBarTimer: true,
   showClock: true,
   statusLineBackground: true,
@@ -436,12 +425,6 @@ export const DEFAULT_APPEARANCE: Appearance = {
   showPriceLine: true,
   priceLineColor: null,
   priceLineWidth: 1,
-  bidAskLines: true,
-  bidAskLineLabels: true,
-  bidColor: "#45a557",
-  askColor: "#e5484d",
-  bidAskLineWidth: 2,
-  bidAskLineStyle: "solid",
   sessionBreaks: false,
   sessionBreakColor: null,
   sessionBreakWidth: 1,
@@ -1066,10 +1049,6 @@ export const useChart = create<ChartState>()(
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<ChartState>;
         let appearance = { ...DEFAULT_APPEARANCE, ...(state.appearance ?? {}) } as Appearance;
-        // v4: the original phase-7 defaults (1px dotted) were hard to see; promote only untouched legacy defaults.
-        if (version < 4 && appearance.bidAskLineWidth === 1 && appearance.bidAskLineStyle === "dotted") {
-          appearance = { ...appearance, bidAskLineWidth: 2, bidAskLineStyle: "solid" };
-        }
         if (version < 5) {
           // v5: SLK Radar candle palette and gridless canvas; promote only untouched legacy defaults.
           appearance = upgradeToSlkCandles(appearance);
