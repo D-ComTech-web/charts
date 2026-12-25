@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { encodeEmojiGlyph, encodeIconGlyph, SLK_EMOJIS } from "@/lib/slk-glyphs";
 import { useChart, type Drawing } from "./chart";
 
 const KEY = "binance:BTCUSDT:1h";
@@ -27,6 +28,7 @@ beforeEach(() => {
     past: [],
     future: [],
     toolStyles: {},
+    recentGlyphs: [],
   });
 });
 
@@ -75,6 +77,32 @@ describe("drawing mutations", () => {
     expect(drawings[OTHER]).toEqual([]);
     useChart.getState().undoDrawings();
     expect(useChart.getState().drawings[KEY]).toHaveLength(1);
+  });
+});
+
+describe("Recently used glyphs", () => {
+  it("keeps picked emoji/icon glyphs most recent first, deduped, and ignores plain text", () => {
+    const heart = encodeIconGlyph("heart");
+    const rocket = encodeEmojiGlyph("1f680");
+    const st = useChart.getState();
+
+    st.pushRecentGlyph(heart);
+    st.pushRecentGlyph(rocket);
+    st.pushRecentGlyph(heart);
+    st.pushRecentGlyph(" \u25B2 ");
+    st.pushRecentGlyph("emoji:not-a-codepoint");
+
+    expect(useChart.getState().recentGlyphs).toEqual([heart, rocket]);
+  });
+
+  it("caps the list at 18 glyphs", () => {
+    const st = useChart.getState();
+    const glyphs = SLK_EMOJIS.slice(0, 20).map((e) => encodeEmojiGlyph(e.id));
+    for (const glyph of glyphs) st.pushRecentGlyph(glyph);
+    const recent = useChart.getState().recentGlyphs;
+    expect(recent).toHaveLength(18);
+    expect(recent[0]).toBe(glyphs[19]);
+    expect(recent).not.toContain(glyphs[0]);
   });
 });
 

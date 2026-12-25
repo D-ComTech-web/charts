@@ -9,7 +9,10 @@ import {
   encodeIconGlyph,
   iconGlyphLabel,
   parseIconGlyph,
+  recentEmojiGlyphs,
+  recentIconGlyphs,
   searchSlkGlyphs,
+  SLK_RECENTS_ICON,
 } from "./slk-glyphs";
 
 describe("SLK Emojis and icons picker data", () => {
@@ -63,6 +66,20 @@ describe("SLK Emojis and icons picker data", () => {
     expect(parseIconGlyph("\u25B2")).toEqual({ kind: "text", text: "\u25B2", label: "\u25B2" });
     expect(parseIconGlyph("emoji:not-a-codepoint")).toEqual({ kind: "text", text: "emoji:not-a-codepoint", label: "emoji:not-a-codepoint" });
     expect(parseIconGlyph(undefined)).toEqual({ kind: "text", text: "\u25C9", label: "\u25C9" });
+  });
+
+  it("resolves picked glyphs for the Recently used section, keeping order and dropping unknown ids", () => {
+    const stored = [
+      encodeIconGlyph("rocket"),
+      encodeEmojiGlyph("1f680"),
+      "legacy-text",
+      encodeEmojiGlyph("not-a-codepoint"),
+      encodeIconGlyph("thumbs-up"),
+    ];
+    expect(recentEmojiGlyphs(stored).map((e) => e.label)).toEqual(["Rocket"]);
+    expect(recentIconGlyphs(stored).map((i) => i.label)).toEqual(["Rocket", "Thumbs up"]);
+    expect(recentEmojiGlyphs([])).toEqual([]);
+    expect(SLK_RECENTS_ICON).toMatch(/^<svg [^>]*viewBox="0 0 24 24"/);
   });
 
   it("defaults to SLK's rail marker and searches both tabs", () => {

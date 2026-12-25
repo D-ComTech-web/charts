@@ -133,7 +133,7 @@ Status vocabulary (from the brief): **Existing and working**, **Existing but inc
 
 | Tool | Status | Notes |
 | --- | --- | --- |
-| Icons / Emojis and icons | Imported and integrated | Phase 11 ported SLK's searchable picker: 244 Twemoji emojis (art served from `public/emoji`, CC BY 4.0) and SLK's 120 icon glyphs; marker stored as `emoji:<id>` / `icon:<id>` in `Drawing.text`. See `docs/phase-11-slk-all-tools-parity.md`. |
+| Icons / Emojis and icons | Imported and integrated | Phase 11 ported SLK's searchable picker: 244 Twemoji emojis (art served from `public/emoji`, CC BY 4.0), SLK's 120 icon glyphs and the per-tab "Recently used" section (persisted, 18 max); marker stored as `emoji:<id>` / `icon:<id>` in `Drawing.text`. See `docs/phase-11-slk-all-tools-parity.md`. |
 | Measure | Existing and working | — |
 
 ## 3. Feature status vs the brief

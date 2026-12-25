@@ -51,6 +51,26 @@ export function iconGlyphLabel(value?: string | null): string {
   return parseIconGlyph(value).label;
 }
 
+/** SLK's category tab glyph for the picker's "Recently used" section (18px clock, 1.6px stroke). */
+export const SLK_RECENTS_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" color="currentColor" stroke-width="1.6" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"></circle><path d="M12 7.5V12L15.2 13.9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"></path></svg>';
+
+/** Resolves stored `emoji:<id>` entries to picker items, preserving order (most recent first). */
+export function recentEmojiGlyphs(encoded: readonly string[]): SlkEmojiGlyph[] {
+  return encoded
+    .filter((g) => g.startsWith(EMOJI_PREFIX))
+    .map((g) => EMOJI_BY_ID.get(g.slice(EMOJI_PREFIX.length)))
+    .filter((e): e is SlkEmojiGlyph => Boolean(e));
+}
+
+/** Resolves stored `icon:<id>` entries to picker items, preserving order (most recent first). */
+export function recentIconGlyphs(encoded: readonly string[]): SlkIconGlyph[] {
+  return encoded
+    .filter((g) => g.startsWith(ICON_PREFIX))
+    .map((g) => ICON_BY_ID.get(g.slice(ICON_PREFIX.length)))
+    .filter((i): i is SlkIconGlyph => Boolean(i));
+}
+
 /** Search across both tabs, matching SLK's picker (emojis first, then icons). */
 export function searchSlkGlyphs(query: string): { emojis: SlkEmojiGlyph[]; icons: SlkIconGlyph[] } {
   const q = query.trim().toLowerCase();

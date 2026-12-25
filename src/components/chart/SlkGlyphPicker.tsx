@@ -5,19 +5,32 @@ import { SlkGlyph, SlkUiGlyph } from "@/components/chart/slk-tool-icons";
 import {
   SLK_EMOJI_CATEGORIES,
   SLK_ICON_CATEGORIES,
+  SLK_RECENTS_ICON,
   encodeEmojiGlyph,
   encodeIconGlyph,
   emojiSrc,
+  recentEmojiGlyphs,
+  recentIconGlyphs,
   searchSlkGlyphs,
   type SlkEmojiGlyph,
   type SlkIconGlyph,
 } from "@/lib/slk-glyphs";
 import { cls } from "@/lib/format";
+import { useChart } from "@/store/chart";
 
 const SEARCH_GLYPH =
   '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" color="currentColor" stroke-width="1.6" stroke="currentColor" aria-hidden="true"><path d="M17 17L21 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"></path><path d="M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C15.4183 19 19 15.4183 19 11Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"></path></svg>';
 
 type PickerTab = "emojis" | "icons";
+type PickerCategory = { label: string; icon: string; items: SlkEmojiGlyph[] | SlkIconGlyph[] };
+
+const RECENTS_LABEL = "Recently used";
+
+function firstCategoryLabel(tab: PickerTab, recentGlyphs: readonly string[]): string {
+  const recents = tab === "emojis" ? recentEmojiGlyphs(recentGlyphs) : recentIconGlyphs(recentGlyphs);
+  if (recents.length > 0) return RECENTS_LABEL;
+  return (tab === "emojis" ? SLK_EMOJI_CATEGORIES : SLK_ICON_CATEGORIES)[0]!.label;
+}
 
 interface SlkGlyphPickerProps {
   /** Encoded glyph currently active ("emoji:<id>" or "icon:<id>"). */
@@ -38,13 +51,20 @@ const CELL_OFF = "hover:bg-surface-2";
 export function SlkGlyphPicker({ value, onPick, favourite, onToggleFavourite, inline = false }: SlkGlyphPickerProps) {
   const [tab, setTab] = useState<PickerTab>("emojis");
   const [query, setQuery] = useState("");
-  const [activeCat, setActiveCat] = useState<string>(SLK_EMOJI_CATEGORIES[0]!.label);
+  const recentGlyphs = useChart((s) => s.recentGlyphs);
+  const pushRecentGlyph = useChart((s) => s.pushRecentGlyph);
+  const [activeCat, setActiveCat] = useState<string>(() => firstCategoryLabel("emojis", useChart.getState().recentGlyphs));
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const searching = query.trim().length > 0;
   const results = useMemo(() => searchSlkGlyphs(query), [query]);
-  const categories = tab === "emojis" ? SLK_EMOJI_CATEGORIES : SLK_ICON_CATEGORIES;
+  const categories = useMemo<PickerCategory[]>(() => {
+    const base: PickerCategory[] = tab === "emojis" ? SLK_EMOJI_CATEGORIES : SLK_ICON_CATEGORIES;
+    const recents = tab === "emojis" ? recentEmojiGlyphs(recentGlyphs) : recentIconGlyphs(recentGlyphs);
+    if (recents.length === 0) return base;
+    return [{ label: RECENTS_LABEL, icon: SLK_RECENTS_ICON, items: recents }, ...base];
+  }, [tab, recentGlyphs]);
   const favLabel = favourite ? "Remove Icons from favourites" : "Add Icons to favourites";
 
   function jumpToCategory(label: string) {
@@ -59,8 +79,13 @@ export function SlkGlyphPicker({ value, onPick, favourite, onToggleFavourite, in
   function switchTab(next: PickerTab) {
     setTab(next);
     setQuery("");
-    setActiveCat((next === "emojis" ? SLK_EMOJI_CATEGORIES : SLK_ICON_CATEGORIES)[0]!.label);
+    setActiveCat(firstCategoryLabel(next, recentGlyphs));
     bodyRef.current?.scrollTo({ top: 0 });
+  }
+
+  function pickGlyph(encoded: string) {
+    pushRecentGlyph(encoded);
+    onPick(encoded);
   }
 
   function emojiCell(item: SlkEmojiGlyph) {
@@ -73,7 +98,7 @@ export function SlkGlyphPicker({ value, onPick, favourite, onToggleFavourite, in
         title={item.label}
         aria-label={item.label}
         aria-pressed={selected}
-        onClick={() => onPick(encoded)}
+        onClick={() => pickGlyph(encoded)}
         className={cls(CELL, selected ? CELL_ON : CELL_OFF)}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -92,7 +117,7 @@ export function SlkGlyphPicker({ value, onPick, favourite, onToggleFavourite, in
         title={item.label}
         aria-label={item.label}
         aria-pressed={selected}
-        onClick={() => onPick(encoded)}
+        onClick={() => pickGlyph(encoded)}
         className={cls(CELL, selected ? CELL_ON : CELL_OFF)}
       >
         <SlkGlyph markup={item.markup} size={22} />

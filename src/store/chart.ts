@@ -17,7 +17,7 @@ import {
 } from "@/lib/chart/drawing-settings";
 import type { PositionSettings } from "@/lib/chart/position-settings";
 import { mergeRemoteDrawings } from "@/lib/chart/drawing-sync";
-import { SLK_DEFAULT_ICON_GLYPH } from "@/lib/slk-glyphs";
+import { SLK_DEFAULT_ICON_GLYPH, parseIconGlyph } from "@/lib/slk-glyphs";
 import type { ProviderId, Timeframe } from "@/lib/types";
 
 export type ChartType = "candles" | "hollow" | "heikinAshi" | "bars" | "line" | "area" | "baseline" | "renko";
@@ -475,6 +475,7 @@ export const DEFAULT_SMC: SmcSettings = {
 export const DEFAULT_INDICATORS: ChartIndicator[] = [];
 
 const MAX_HISTORY = 40;
+const MAX_RECENT_GLYPHS = 18;
 
 export interface ChartState {
   layout: LayoutCount;
@@ -492,6 +493,8 @@ export interface ChartState {
   keepDrawing: boolean;
   favouriteTools: DrawingKind[];
   activeIcon: string;
+  /** Recently picked emoji/icon glyphs, most recent first (SLK picker's "Recently used"). */
+  recentGlyphs: string[];
   drawings: DrawingMap;
   /** Last local mutation timestamp (epoch ms) per chart context, used for last-write-wins cloud merge. */
   drawingUpdatedAt: Record<string, number>;
@@ -533,6 +536,7 @@ export interface ChartState {
   setKeepDrawing: (on: boolean) => void;
   toggleFavouriteTool: (kind: DrawingKind) => void;
   setActiveIcon: (glyph: string) => void;
+  pushRecentGlyph: (glyph: string) => void;
   setToolStyle: (kind: DrawingKind, patch: Partial<ToolStyle>) => void;
 
   snapshotDrawings: () => void;
@@ -594,6 +598,7 @@ export const useChart = create<ChartState>()(
       keepDrawing: false,
       favouriteTools: [],
       activeIcon: SLK_DEFAULT_ICON_GLYPH,
+      recentGlyphs: [],
       drawings: {},
       drawingUpdatedAt: {},
       drawingTemplates: [],
@@ -692,6 +697,11 @@ export const useChart = create<ChartState>()(
             : [...get().favouriteTools, kind].slice(-24),
         }),
       setActiveIcon: (glyph) => set({ activeIcon: glyph.trim().slice(0, 48) || SLK_DEFAULT_ICON_GLYPH }),
+      pushRecentGlyph: (glyph) => {
+        const next = glyph.trim();
+        if (parseIconGlyph(next).kind === "text") return;
+        set({ recentGlyphs: [next, ...get().recentGlyphs.filter((g) => g !== next)].slice(0, MAX_RECENT_GLYPHS) });
+      },
       setToolStyle: (kind, patch) => {
         const prev = get().toolStyles[kind] ?? { color: "#0072f5", width: 1.4, lineStyle: "solid" as LineStyleKind };
         set({ toolStyles: { ...get().toolStyles, [kind]: { ...prev, ...patch } } });
@@ -945,6 +955,7 @@ export const useChart = create<ChartState>()(
         keepDrawing: s.keepDrawing,
         favouriteTools: s.favouriteTools,
         activeIcon: s.activeIcon,
+        recentGlyphs: s.recentGlyphs,
         drawings: s.drawings,
         drawingUpdatedAt: s.drawingUpdatedAt,
         drawingTemplates: s.drawingTemplates,

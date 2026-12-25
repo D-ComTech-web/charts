@@ -43,6 +43,9 @@ beaming-face image, not a line glyph).
   Broken heart, Green heart, Black heart, then Heart, Broken heart).
 - Category bar: 8 Twemoji category tabs on the Emojis tab, 5 SLK icon glyph tabs on the Icons tab; clicking scrolls
   the section into view.
+- **Recently used** — every glyph picked from the picker is pushed into `useChart.recentGlyphs` (most recent first,
+  deduped, capped at 18, persisted in `vantick.chart.v1`). When that tab has picks, SLK's clock category tab and a
+  `Recently used` section lead the tab (emojis and icons tracked separately), like SLK does after using a glyph.
 - Body: section headings + 6-column grid of `26px` glyph cells (Twemoji `<img>` for emojis, inline SLK SVG for
   icons) with `aria-pressed` state for the active glyph.
 - Footer: `Emojis` | `Icons` tabs (`role="tab"`), SLK's favourites star (`Add Icons to favourites` — adds the
@@ -66,9 +69,10 @@ beaming-face image, not a line glyph).
 ## 5. Verification
 
 - `pnpm exec tsc --noEmit` — clean.
-- `pnpm exec vitest run` — 46 files / 560 tests passing, including new suites:
-  - `src/lib/slk-glyphs.test.ts` (5 tests): catalogue sizes/order, 120 icon SVGs, encode/parse round-trip,
-    legacy unicode fallback, search "heart" results.
+- `pnpm exec vitest run` — 46 files / 563 tests passing, including new suites:
+  - `src/lib/slk-glyphs.test.ts` (6 tests): catalogue sizes/order, 120 icon SVGs, encode/parse round-trip,
+    legacy unicode fallback, `Recently used` resolution, search "heart" results.
+  - `src/store/chart.test.ts` (+2 tests): `pushRecentGlyph` dedupe/order/validation and the 18-glyph cap.
   - `src/components/chart/slk-tool-icons.test.ts` (2 tests): every `DRAWING_TOOLS` kind + cursor + eraser maps to an
     SLK 28×28 glyph with no leftovers, and the rail/toolbar/right-rail chrome glyphs are present.
 - Browser checks on `http://localhost:3000/charts?provider=yahoo&symbol=EURUSD%3DX&timeframe=1h` (1440×900, light and
@@ -78,14 +82,18 @@ beaming-face image, not a line glyph).
   - Emojis and icons flyout renders SLK's picker (244 emojis in 8 sections, category tabs, footer tabs + star +
     Twemoji credit); search "heart" returns 7 mixed results; picking the Heart icon places the SLK heart marker on
     the chart; picking the Rocket emoji places the Twemoji rocket.
+  - After picking Rocket (emoji) and Heart (icon), reopening the picker shows a highlighted clock "Recently used"
+    category tab and a `RECENTLY USED` section on the matching tab only (`Rocket` on Emojis, `Heart` on Icons),
+    ahead of the normal category sections.
   - Selecting a marker shows the SLK selection box + floating toolbar; the object tree lists `Heart` / `Rocket` /
     `Candlesticks` with their glyph previews; Settings → Text embeds the picker, and switching the rocket to the
     Candlesticks icon persisted `icon:candlesticks`.
   - Light theme, right rail and zoom controls render the SLK glyphs; mobile bottom bar shows them at 390×844.
   - Console clean after reload (no React/Next errors).
 
-## 6. Not ported (unchanged from phase 10)
+## 6. Not ported
 
-- SLK's "Recently used" section in the picker (dynamic history) is not persisted.
 - Timeframe visibility filters, trend-line text styling, snap-to-45° and Shift+click Measure remain as noted in
   `docs/slk-research/DRAWING_IMPLEMENTATION_STATUS.md`.
+- The "Recently used" clock tab glyph is rebuilt in SLK's 24-viewBox / 1.6px stroke style from the captured
+  attributes (the live capture truncated its clock hands).
