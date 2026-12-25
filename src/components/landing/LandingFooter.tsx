@@ -27,7 +27,6 @@ const COLUMNS: Array<{ title: string; links: Array<{ href: string; label: string
     title: "Learn",
     links: [
       { href: "#product", label: "Why Vantick" },
-      { href: "#setup", label: "Choose your workspace" },
       { href: "#workflow", label: "How it works" },
       { href: "#surfaces", label: "Surfaces" },
       { href: "#data", label: "Data trust" },

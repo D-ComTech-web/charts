@@ -6,7 +6,6 @@ import { HowItWorks } from "@/components/landing/HowItWorks";
 import { LandingFaq } from "@/components/landing/LandingFaq";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { LandingHeader, TopRibbon } from "@/components/landing/LandingHeader";
-import { SetupConfigurator } from "@/components/landing/SetupConfigurator";
 import { SurfacesSection } from "@/components/landing/SurfacesSection";
 import { WhyBento } from "@/components/landing/WhyBento";
 
@@ -20,7 +19,6 @@ export default function LandingPage() {
       <main>
         <HeroSection />
         <WhyBento />
-        <SetupConfigurator />
         <HowItWorks />
         <SurfacesSection />
         <DataPromise />
