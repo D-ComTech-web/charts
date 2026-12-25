@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_APPEARANCE, DEFAULT_SMC, useChart, type Appearance, type ChartIndicator, type ChartSlot, type DrawingMap, type LayoutCount, type SavedLayout, type SmcSettings } from "@/store/chart";
+import { DEFAULT_APPEARANCE, DEFAULT_SMC, snapshotConfig, useChart, type Appearance, type ChartIndicator, type ChartSlot, type ChartTab, type DrawingMap, type LayoutCount, type SavedLayout, type SmcSettings } from "@/store/chart";
 import { usePreferences, type ThemeMode } from "@/store/preferences";
 import { useWatchlist, type Watchlist } from "@/store/watchlist";
 import { useJournal } from "@/store/journal";
@@ -33,6 +33,9 @@ export interface ChartBackup {
   smc: SmcSettings;
   drawings: DrawingMap;
   savedLayouts: SavedLayout[];
+  /** Open chart tabs; older backups omit them and restore a single tab. */
+  tabs?: ChartTab[];
+  activeTabId?: string;
 }
 
 export interface VantickBackup {
@@ -84,6 +87,22 @@ export function buildBackup(): VantickBackup {
       smc: c.smc,
       drawings: c.drawings,
       savedLayouts: c.savedLayouts,
+      tabs: c.tabs.map((t) =>
+        t.id === c.activeTabId
+          ? {
+              ...t,
+              config: snapshotConfig({
+                layout: c.layout,
+                slots: c.slots,
+                activeSlot: c.activeSlot,
+                indicators: c.indicators,
+                appearance: c.appearance,
+                smc: c.smc,
+              }),
+            }
+          : { ...t },
+      ),
+      activeTabId: c.activeTabId,
     },
   };
 }
@@ -109,6 +128,8 @@ export function downloadTextFile(filename: string, content: string, mime = "appl
 export function downloadBackup(): void {
   downloadTextFile(backupFileName(), JSON.stringify(buildBackup(), null, 2), "application/json");
 }
+
+const FALLBACK_SLOT: ChartSlot = { provider: "binance", symbol: "BTCUSDT", timeframe: "1h" };
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -154,15 +175,32 @@ export function validateBackup(raw: unknown): { ok: true; backup: VantickBackup 
       if (Array.isArray(v)) drawings[k] = v.filter((d) => isObj(d) && typeof d.id === "string") as unknown as DrawingMap[string];
     }
   }
+  const tabsRaw = arr<ChartTab>(chartRaw.tabs).filter(
+    (t) => isObj(t) && typeof t.id === "string" && isObj(t.config) && Array.isArray((t.config as { slots?: unknown }).slots),
+  );
+  const tabs: ChartTab[] | undefined =
+    tabsRaw.length > 0
+      ? tabsRaw.map((t) => ({
+          id: t.id,
+          ...(typeof t.name === "string" && t.name.trim() ? { name: t.name.trim().slice(0, 40) } : {}),
+          config: t.config,
+        }))
+      : undefined;
+  const activeTabId = tabs
+    ? typeof chartRaw.activeTabId === "string" && tabs.some((t) => t.id === chartRaw.activeTabId)
+      ? chartRaw.activeTabId
+      : tabs[0]?.id
+    : undefined;
   const chart: ChartBackup = {
     layout,
-    slots: slots.length > 0 ? slots : [{ provider: "binance", symbol: "BTCUSDT", timeframe: "1h" }],
+    slots: slots.length > 0 ? slots : [FALLBACK_SLOT],
     activeSlot: Math.min(layout - 1, Math.max(0, Number(chartRaw.activeSlot) || 0)),
     indicators: indicators.length > 0 ? indicators : [],
     appearance: { ...DEFAULT_APPEARANCE, ...(isObj(chartRaw.appearance) ? (chartRaw.appearance as Partial<Appearance>) : {}) },
     smc: { ...DEFAULT_SMC, ...(isObj(chartRaw.smc) ? (chartRaw.smc as Partial<SmcSettings>) : {}) },
     drawings,
     savedLayouts: arr<SavedLayout>(chartRaw.savedLayouts).filter((l) => isObj(l) && typeof l.id === "string" && isObj(l.config)),
+    ...(tabs ? { tabs, activeTabId } : {}),
   };
 
   const backup: VantickBackup = {
@@ -218,13 +256,29 @@ export function applyBackup(backup: VantickBackup): void {
   if (backup.aiConversations.length > 0) useAi.getState().replaceConversations(backup.aiConversations);
 
   const c = backup.chart;
+  const slots: ChartSlot[] = c.slots.length > 0 ? c.slots : [FALLBACK_SLOT];
+  const appearance = { ...DEFAULT_APPEARANCE, ...c.appearance };
+  const smc = { ...DEFAULT_SMC, ...c.smc };
+  const importedTabs = (c.tabs ?? []).filter((t) => t && typeof t.id === "string" && t.config && Array.isArray(t.config.slots));
+  const tabs: ChartTab[] =
+    importedTabs.length > 0
+      ? importedTabs
+      : [
+          {
+            id: "main",
+            config: snapshotConfig({ layout: c.layout, slots, activeSlot: c.activeSlot, indicators: c.indicators, appearance, smc }),
+          },
+        ];
+  const activeTabId = tabs.some((t) => t.id === c.activeTabId) ? (c.activeTabId as string) : (tabs[0]?.id ?? "main");
   useChart.setState({
     layout: c.layout,
-    slots: c.slots.length > 0 ? c.slots : [{ provider: "binance", symbol: "BTCUSDT", timeframe: "1h" }],
+    slots,
     activeSlot: c.activeSlot,
+    tabs,
+    activeTabId,
     indicators: c.indicators,
-    appearance: { ...DEFAULT_APPEARANCE, ...c.appearance },
-    smc: { ...DEFAULT_SMC, ...c.smc },
+    appearance,
+    smc,
     drawings: c.drawings,
     savedLayouts: c.savedLayouts,
     past: [],

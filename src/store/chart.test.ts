@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { encodeEmojiGlyph, encodeIconGlyph, SLK_EMOJIS } from "@/lib/slk-glyphs";
-import { useChart, type Drawing } from "./chart";
+import { snapshotConfig, useChart, type ChartConfig, type Drawing } from "./chart";
 
 const KEY = "binance:BTCUSDT:1h";
 const OTHER = "yahoo:EURUSD=X:1h";
@@ -174,5 +174,116 @@ describe("cloud drawing merge", () => {
     useChart.getState().mergeCloudDrawings({ [KEY]: [] }, { [KEY]: 5000 });
     expect(useChart.getState().drawings[KEY]).toEqual([]);
     expect(useChart.getState().drawingUpdatedAt[KEY]).toBe(5000);
+  });
+});
+
+describe("chart tabs", () => {
+  function resetTabs() {
+    const base = {
+      layout: 1 as const,
+      slots: [
+        { provider: "binance" as const, symbol: "BTCUSDT", timeframe: "1h" as const },
+        { provider: "binance" as const, symbol: "ETHUSDT", timeframe: "15m" as const },
+        { provider: "binance" as const, symbol: "SOLUSDT", timeframe: "4h" as const },
+        { provider: "yahoo" as const, symbol: "EURUSD=X", timeframe: "1d" as const },
+      ],
+      activeSlot: 0,
+    };
+    const current = useChart.getState();
+    const config: ChartConfig = snapshotConfig({
+      ...base,
+      indicators: [],
+      appearance: current.appearance,
+      smc: current.smc,
+    });
+    useChart.setState({
+      ...base,
+      indicators: [],
+      tabs: [{ id: "main", config }],
+      activeTabId: "main",
+    });
+  }
+
+  beforeEach(resetTabs);
+
+  it("adds a tab that clones the active chart right after it and becomes active", () => {
+    const id = useChart.getState().addTab();
+    const st = useChart.getState();
+    expect(st.tabs.map((t) => t.id)).toEqual(["main", id]);
+    expect(st.activeTabId).toBe(id);
+    expect(st.tabs[1]!.config.slots[0]).toEqual({ provider: "binance", symbol: "BTCUSDT", timeframe: "1h" });
+  });
+
+  it("keeps timeframe, layout and indicators independent per tab", () => {
+    const first = useChart.getState().addTab();
+    useChart.getState().setSlotTimeframe(0, "4h");
+    useChart.getState().addIndicator("rsi");
+    useChart.getState().setLayout(2);
+
+    useChart.getState().setActiveTab("main");
+    expect(useChart.getState().slots[0]).toEqual({ provider: "binance", symbol: "BTCUSDT", timeframe: "1h" });
+    expect(useChart.getState().indicators).toHaveLength(0);
+    expect(useChart.getState().layout).toBe(1);
+
+    useChart.getState().setActiveTab(first);
+    expect(useChart.getState().slots[0]!.timeframe).toBe("4h");
+    expect(useChart.getState().indicators.map((i) => i.type)).toEqual(["rsi"]);
+    expect(useChart.getState().layout).toBe(2);
+  });
+
+  it("selects the next tab when the active one closes, else the previous, and never closes the last tab", () => {
+    const a = useChart.getState().addTab();
+    const b = useChart.getState().addTab();
+
+    useChart.getState().setActiveTab(a);
+    useChart.getState().closeTab(a);
+    expect(useChart.getState().tabs.map((t) => t.id)).toEqual(["main", b]);
+    expect(useChart.getState().activeTabId).toBe(b);
+
+    useChart.getState().closeTab(b);
+    expect(useChart.getState().tabs.map((t) => t.id)).toEqual(["main"]);
+    expect(useChart.getState().activeTabId).toBe("main");
+
+    useChart.getState().closeTab("main");
+    expect(useChart.getState().tabs).toHaveLength(1);
+  });
+
+  it("duplicates a tab after it without copying the custom name and activates the copy", () => {
+    const a = useChart.getState().addTab();
+    useChart.getState().renameTab(a, "Scalps");
+    useChart.getState().setSlotTimeframe(0, "15m");
+
+    useChart.getState().duplicateTab(a);
+    const st = useChart.getState();
+    expect(st.tabs).toHaveLength(3);
+    expect(st.tabs[1]!.id).toBe(a);
+    expect(st.tabs[1]!.name).toBe("Scalps");
+    expect(st.tabs[2]!.id).not.toBe(a);
+    expect(st.tabs[2]!.name).toBeUndefined();
+    expect(st.activeTabId).toBe(st.tabs[2]!.id);
+    expect(st.slots[0]!.timeframe).toBe("15m");
+  });
+
+  it("renames a tab, clears the name when empty, and closeOtherTabs activates the kept tab", () => {
+    const a = useChart.getState().addTab();
+    useChart.getState().renameTab(a, "  My EUR  ");
+    expect(useChart.getState().tabs.find((t) => t.id === a)?.name).toBe("My EUR");
+    useChart.getState().renameTab(a, "   ");
+    expect(useChart.getState().tabs.find((t) => t.id === a)?.name).toBeUndefined();
+
+    useChart.getState().addTab();
+    useChart.getState().closeOtherTabs("main");
+    expect(useChart.getState().tabs.map((t) => t.id)).toEqual(["main"]);
+    expect(useChart.getState().activeTabId).toBe("main");
+  });
+
+  it("cycles tabs forwards and backwards with wraparound", () => {
+    const a = useChart.getState().addTab();
+    useChart.getState().addTab();
+    useChart.getState().setActiveTab("main");
+    useChart.getState().cycleTab(1);
+    expect(useChart.getState().activeTabId).toBe(a);
+    useChart.getState().cycleTab(-1);
+    expect(useChart.getState().activeTabId).toBe("main");
   });
 });

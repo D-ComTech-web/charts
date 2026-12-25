@@ -48,6 +48,7 @@ import { useAuth } from "@/components/auth-provider";
 import { ChartPane } from "@/components/chart/ChartPane";
 import { AppearanceModal } from "@/components/chart/ChartSettingsModal";
 import { ChartSidePanel, IndicatorManager, type PanelTab } from "@/components/chart/ChartSidePanel";
+import { ChartTabs } from "@/components/chart/ChartTabs";
 import { SlkGlyphPicker } from "@/components/chart/SlkGlyphPicker";
 import { SlkIconToolGlyph, SlkUiGlyph, slkToolIcon, slkUiIcon } from "@/components/chart/slk-tool-icons";
 import { InstrumentPickerModal } from "@/components/instrument-picker";
@@ -169,6 +170,10 @@ function resolveTimeframe(raw: string | null): Timeframe | null {
   return TIMEFRAMES.find((t) => t.id.toLowerCase() === lower || t.label.toLowerCase() === lower)?.id ?? null;
 }
 
+function chartQueryKey(slot: { provider: ProviderId; symbol: string; timeframe: Timeframe }): string {
+  return new URLSearchParams({ provider: slot.provider, symbol: slot.symbol, timeframe: slot.timeframe }).toString();
+}
+
 function findDeepLinkInstrument(provider: ProviderId | null, symbol: string) {
   const sym = symbol.toLowerCase();
   const match = (pool: ReturnType<typeof searchInstruments>) =>
@@ -256,11 +261,23 @@ export function ChartPageClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const appliedQueryRef = useRef("");
+  const pendingQueryRef = useRef<string | null>(null);
+  const [chartHydrated, setChartHydrated] = useState(false);
   const { configured, user, displayName, signOut } = useAuth();
+
+  // Wait for the persisted chart store before reading the active tab or touching the URL.
+  useEffect(() => {
+    if (useChart.persist.hasHydrated()) {
+      setChartHydrated(true);
+      return;
+    }
+    return useChart.persist.onFinishHydration(() => setChartHydrated(true));
+  }, []);
 
   const layout = useChart((s) => s.layout);
   const slots = useChart((s) => s.slots);
   const activeSlot = useChart((s) => s.activeSlot);
+  const activeTabId = useChart((s) => s.activeTabId);
   const chartType = useChart((s) => s.appearance.chartType);
   const activeTool = useChart((s) => s.activeTool);
   const magnet = useChart((s) => s.magnet);
@@ -395,23 +412,50 @@ export function ChartPageClient() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Deep-link support:
-  //   legacy  /charts?provider=binance&symbol=ETHUSDT&timeframe=4h
-  //   SLK     /charts?symbol=EURUSD&tf=1H&feed=forexcom
+  // Two-way URL sync:
+  //   incoming  /charts?symbol=EURUSD&tf=1H&feed=forexcom  or  ?provider=…&symbol=…&timeframe=…
+  //   outgoing  every tab switch, symbol or timeframe change mirrors the active
+  //             chart into the query string, the way SLK gives each tab its own URL.
   useEffect(() => {
-    const key = searchParams.toString();
-    if (!key || appliedQueryRef.current === key) return;
-    const symbol = searchParams.get("symbol");
-    if (!symbol) return;
-    const provider = resolveProvider(searchParams.get("provider") ?? searchParams.get("feed"));
-    const inst = findDeepLinkInstrument(provider, symbol);
-    if (!inst) return;
-    const tf = resolveTimeframe(searchParams.get("timeframe") ?? searchParams.get("tf"));
-    const store = useChart.getState();
-    store.setSlotInstrument(store.activeSlot, inst.provider, inst.symbol);
-    if (tf) store.setSlotTimeframe(store.activeSlot, tf);
-    appliedQueryRef.current = key;
-  }, [searchParams]);
+    if (!chartHydrated) return;
+    const queryKey = searchParams.toString();
+    // router.replace lands a render later; ignore the stale query until it does.
+    if (pendingQueryRef.current !== null) {
+      if (queryKey === pendingQueryRef.current) {
+        pendingQueryRef.current = null;
+        appliedQueryRef.current = queryKey;
+      }
+      return;
+    }
+    if (queryKey && queryKey !== appliedQueryRef.current) {
+      appliedQueryRef.current = queryKey;
+      const symbol = searchParams.get("symbol");
+      const provider = resolveProvider(searchParams.get("provider") ?? searchParams.get("feed"));
+      const inst = symbol ? findDeepLinkInstrument(provider, symbol) : null;
+      if (inst) {
+        const tf = resolveTimeframe(searchParams.get("timeframe") ?? searchParams.get("tf"));
+        const store = useChart.getState();
+        store.setSlotInstrument(store.activeSlot, inst.provider, inst.symbol);
+        if (tf) store.setSlotTimeframe(store.activeSlot, tf);
+        const canonical = chartQueryKey({
+          provider: inst.provider,
+          symbol: inst.symbol,
+          timeframe: tf ?? store.slots[store.activeSlot]?.timeframe ?? active.timeframe,
+        });
+        if (canonical !== queryKey) {
+          appliedQueryRef.current = canonical;
+          pendingQueryRef.current = canonical;
+          router.replace(`/charts?${canonical}`, { scroll: false });
+        }
+        return;
+      }
+    }
+    const canonical = chartQueryKey(active);
+    if (canonical === queryKey) return;
+    appliedQueryRef.current = canonical;
+    pendingQueryRef.current = canonical;
+    router.replace(`/charts?${canonical}`, { scroll: false });
+  }, [chartHydrated, searchParams, active, router]);
 
   // Reset per-chart transient state when the active chart changes
   useEffect(() => {
@@ -420,7 +464,7 @@ export function ChartPageClient() {
     setPlaying(false);
     setMobileMenu(null);
     setToolbarMenu(null);
-  }, [activeSlot, slotKey]);
+  }, [activeSlot, activeTabId, slotKey]);
 
   // Active chart candles (same query key as the pane → TanStack dedupes the request)
   const activeQuery = useCandles(active, quotesPollMs);
@@ -495,17 +539,6 @@ export function ChartPageClient() {
       toast("Already in watchlist", { kind: "info", message: `${instrumentLabel(provider, symbol)} is already in “${list.name}”.` });
     }
     setAddOpen(false);
-  }
-
-  function addTab() {
-    if (layout >= 4) {
-      toast("Four charts is the maximum", { kind: "info", message: "Switch between layouts 1–4 from the layout menu or restore a saved layout." });
-      return;
-    }
-    const next = (layout + 1) as LayoutCount;
-    const store = useChart.getState();
-    store.setLayout(next);
-    store.setActiveSlot(next - 1);
   }
 
   function setSlotTimeframe(tf: Timeframe) {
@@ -624,45 +657,15 @@ export function ChartPageClient() {
       {/* ------------------------------------------------------------------ */}
       {/* Top tab bar (36px)                                                  */}
       {/* ------------------------------------------------------------------ */}
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line bg-[var(--chart-bar)] px-2">
-        {/* Slot tabs — desktop / tablet */}
-        <div className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden">
-          {visibleSlots.map((slot, i) => {
-            const isActive = i === activeSlot;
-            return (
-              <button
-                key={i}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                title={`Chart ${i + 1}: ${instrumentLabel(slot.provider, slot.symbol)} · ${timeframeLabel(slot.timeframe)} · ${providerInfo(slot.provider).label}`}
-                onClick={() => useChart.getState().setActiveSlot(i)}
-                className={cls(
-                  "focus-ring flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 text-[13px] transition-colors",
-                  isActive ? "bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]" : "text-muted hover:bg-[var(--chart-active)] hover:text-ink",
-                )}
-              >
-                <span className={cls("max-w-[130px] truncate", isActive ? "font-semibold" : "font-medium")}>{instrumentLabel(slot.provider, slot.symbol)}</span>
-                <span className={cls("font-medium", isActive ? "text-ink/60" : "text-faint")}>{timeframeLabel(slot.timeframe)}</span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            title={layout < 4 ? "Add chart tab (up to 4)" : "Maximum of 4 charts"}
-            aria-label="Add chart tab"
-            onClick={addTab}
-            className="focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-muted transition-colors hover:bg-[var(--chart-active)] hover:text-ink"
-          >
-            <SlkUiGlyph name="newTab" size={15} />
-          </button>
-        </div>
+      <div className="chart-tabbar">
+        {/* Chart tabs — desktop / tablet (phones hide the strip like SLK) */}
+        <ChartTabs />
 
         {/* Spacer on mobile (tabs hidden) */}
         <div className="min-w-0 flex-1 md:hidden" />
 
         {/* Mobile auth actions (reference: only auth / account in the top bar at 390) */}
-        <div className="flex shrink-0 items-center gap-1.5 md:hidden">
+        <div className="flex shrink-0 items-center gap-1.5 pr-2 md:hidden">
           {user ? (
             <Link
               href="/profile"
