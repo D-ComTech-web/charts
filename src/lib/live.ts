@@ -5,16 +5,10 @@ export type LiveStatus = "idle" | "connecting" | "live" | "reconnecting" | "unav
 
 export interface LiveMarketState {
   provider: ProviderId;
-  bid: number | null;
-  ask: number | null;
-  bidQty: number | null;
-  askQty: number | null;
   /** Last traded price from the live trade stream (Binance only). */
   last: number | null;
   /** Unix epoch seconds of the last trade. */
   lastTime: number | null;
-  /** Unix epoch seconds of the latest book update. */
-  bookTime: number | null;
   updatedAt: number | null;
   status: LiveStatus;
 }
@@ -22,23 +16,14 @@ export interface LiveMarketState {
 export function initialLiveState(provider: ProviderId): LiveMarketState {
   return {
     provider,
-    bid: null,
-    ask: null,
-    bidQty: null,
-    askQty: null,
     last: null,
     lastTime: null,
-    bookTime: null,
     updatedAt: null,
     status: provider === "binance" ? "idle" : "unavailable",
   };
 }
 
 export interface BinanceStreamUpdate {
-  bid?: number;
-  ask?: number;
-  bidQty?: number;
-  askQty?: number;
   last?: number;
   lastTime?: number;
 }
@@ -49,7 +34,7 @@ function finite(v: unknown): number | undefined {
 }
 
 /**
- * Parse one combined-stream message from Binance (`<symbol>@bookTicker` and `<symbol>@trade`).
+ * Parse one stream message from Binance (`<symbol>@trade`).
  * Accepts both wrapped `{ stream, data }` payloads and raw payloads.
  */
 export function parseBinanceStreamMessage(raw: unknown): BinanceStreamUpdate | null {
@@ -58,23 +43,12 @@ export function parseBinanceStreamMessage(raw: unknown): BinanceStreamUpdate | n
   const stream = typeof envelope.stream === "string" ? envelope.stream : "";
   const data = (envelope.data && typeof envelope.data === "object" ? envelope.data : envelope) as Record<string, unknown>;
   const eventType = typeof data.e === "string" ? data.e : "";
-  const isBook = stream.endsWith("@bookTicker") || (data.b !== undefined && data.a !== undefined && eventType === "");
   const isTrade = stream.endsWith("@trade") || stream.endsWith("@aggTrade") || eventType === "trade" || eventType === "aggTrade";
-  if (isBook) {
-    const bid = finite(data.b);
-    const ask = finite(data.a);
-    if (bid === undefined || ask === undefined) return null;
-    const bidQty = finite(data.B);
-    const askQty = finite(data.A);
-    return { bid, ask, bidQty, askQty };
-  }
-  if (isTrade) {
-    const last = finite(data.p);
-    if (last === undefined) return null;
-    const t = finite(data.T);
-    return { last, lastTime: t !== undefined ? Math.floor(t / 1000) : undefined };
-  }
-  return null;
+  if (!isTrade) return null;
+  const last = finite(data.p);
+  if (last === undefined) return null;
+  const t = finite(data.T);
+  return { last, lastTime: t !== undefined ? Math.floor(t / 1000) : undefined };
 }
 
 /** Unix epoch seconds when the candle that opened at `barOpenTime` closes. Handles calendar months. */
@@ -129,31 +103,3 @@ export function mergeLiveTick(candles: Candle[], tick: { last: number | null; la
   ];
 }
 
-export interface SpreadInfo {
-  abs: number;
-  bps: number;
-  mid: number;
-}
-
-export function spreadInfo(bid: number | null, ask: number | null): SpreadInfo | null {
-  if (bid === null || ask === null) return null;
-  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0 || ask < bid) return null;
-  const abs = ask - bid;
-  const mid = (ask + bid) / 2;
-  return { abs, bps: mid > 0 ? (abs / mid) * 10_000 : 0, mid };
-}
-
-/** Three significant digits without trailing zeros, so tick-sized spreads read naturally (0.01, 0.00012). */
-export function formatSpreadPrice(abs: number): string {
-  if (!Number.isFinite(abs)) return "—";
-  if (abs === 0) return "0";
-  const s = Math.abs(abs).toPrecision(3);
-  if (s.includes("e")) return Math.abs(abs).toLocaleString("en-US", { maximumFractionDigits: 10 });
-  return s.includes(".") ? s.replace(/\.?0+$/, "") : s;
-}
-
-export function formatSpreadBps(bps: number): string {
-  if (!Number.isFinite(bps) || bps <= 0) return "0 bp";
-  if (bps < 0.01) return "<0.01 bp";
-  return `${bps.toFixed(bps >= 10 ? 1 : 2)} bp`;
-}

@@ -32,8 +32,7 @@ import { registerChartSnapshot } from "@/lib/client/chart-registry";
 import { toast } from "@/lib/client/toast";
 import { useLiveMarket } from "@/lib/client/use-live-market";
 import { mergeLiveTick } from "@/lib/live";
-import { useMarketStatusEntry } from "@/store/market-status";
-import { BarCloseTimer, BookQuote, UtcClock } from "./LiveStatus";
+import { BarCloseTimer, UtcClock } from "./LiveStatus";
 import { DrawingSelectionToolbar } from "./DrawingSelectionToolbar";
 import { DrawingSettingsModal } from "./ObjectTreeDock";
 import { cls, fmtPrice } from "@/lib/format";
@@ -316,14 +315,12 @@ export function PriceChart({
 
   const pal = getChartPalette(theme);
   const slotKey = `${slot.provider}:${slot.symbol}:${slot.timeframe}`;
-  const statusEntry = useMarketStatusEntry(slotKey);
   const drawings = allDrawings[slotKey] ?? EMPTY_DRAWINGS;
   const clipId = `vt-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const sourceId = `chart-${paneIndex}`;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const builtRef = useRef<Built | null>(null);
-  const liveLinesRef = useRef<{ bid: IPriceLine | null; ask: IPriceLine | null; series: AnySeries | null }>({ bid: null, ask: null, series: null });
   const candlesRef = useRef<Candle[]>(candles);
   candlesRef.current = candles;
   const slotKeyRef = useRef(slotKey);
@@ -918,69 +915,6 @@ export function PriceChart({
   useEffect(() => {
     applyDataRef.current(false);
   }, [candles, slotKey]);
-
-  // Live bid/ask reference lines on the main price scale (Binance book ticker only, hidden during replay).
-  useEffect(() => {
-    const built = builtRef.current;
-    if (!built || built.slotKey !== slotKey) return;
-    const series = built.mainSeries;
-    if (liveLinesRef.current.series !== series) {
-      liveLinesRef.current = { bid: null, ask: null, series };
-    }
-    const unavailable = replay || slot.provider !== "binance" || !appearance.bidAskLines;
-    const lineStyle = lwLineStyle(appearance.bidAskLineStyle);
-    const applyLine = (key: "bid" | "ask", price: number | null, color: string, title: string) => {
-      const existing = liveLinesRef.current[key];
-      if (unavailable || price === null || !Number.isFinite(price)) {
-        if (existing) {
-          try {
-            series.removePriceLine(existing);
-          } catch {
-            /* series may already be detached after a rebuild */
-          }
-          liveLinesRef.current[key] = null;
-        }
-        return;
-      }
-      const opts = {
-        price,
-        color,
-        lineWidth: appearance.bidAskLineWidth,
-        lineStyle,
-        axisLabelVisible: appearance.bidAskLineLabels,
-        title,
-      };
-      if (!existing) {
-        try {
-          liveLinesRef.current[key] = series.createPriceLine(opts);
-        } catch {
-          /* ignore */
-        }
-      } else {
-        try {
-          existing.applyOptions(opts);
-        } catch {
-          /* ignore */
-        }
-      }
-    };
-    applyLine("bid", live.bid, appearance.bidColor, "Bid");
-    applyLine("ask", live.ask, appearance.askColor, "Ask");
-  }, [
-    live.bid,
-    live.ask,
-    slotKey,
-    slot.provider,
-    replay,
-    theme,
-    buildKey,
-    appearance.bidAskLines,
-    appearance.bidAskLineLabels,
-    appearance.bidColor,
-    appearance.askColor,
-    appearance.bidAskLineWidth,
-    appearance.bidAskLineStyle,
-  ]);
 
   // -------------------------------------------------------------------------
   // Crosshair mirroring between layout slots
@@ -1611,7 +1545,7 @@ export function PriceChart({
             </span>
           ) : null}
         </div>
-        {(appearance.showChartValues && legendCandle) || (!replay && (appearance.showBidAsk || (appearance.showBarTimer && lastBar))) ? (
+        {(appearance.showChartValues && legendCandle) || (!replay && appearance.showBarTimer && lastBar) ? (
           <div className="tabular flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-4">
             {appearance.showChartValues && legendCandle ? (
               <span className="inline-flex flex-wrap items-center gap-x-1.5">
@@ -1631,24 +1565,6 @@ export function PriceChart({
                   </span>
                 ))}
               </span>
-            ) : null}
-            {!replay && appearance.showBidAsk ? (
-              <BookQuote
-                provider={slot.provider}
-                live={live}
-                pal={pal}
-                showSpread={appearance.showSpread}
-                book={
-                  slot.provider === "binance"
-                    ? undefined
-                    : {
-                        bid: statusEntry?.bid ?? null,
-                        ask: statusEntry?.ask ?? null,
-                        precision: statusEntry?.precision ?? null,
-                        basis: statusEntry?.priceBasis ?? null,
-                      }
-                }
-              />
             ) : null}
             {!replay && appearance.showBarTimer && lastBar ? <BarCloseTimer timeframe={slot.timeframe} barOpenTime={lastBar.time} pal={pal} onExpire={onRetry} /> : null}
           </div>

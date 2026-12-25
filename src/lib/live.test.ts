@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   formatCountdown,
-  formatSpreadBps,
-  formatSpreadPrice,
   formatUtcClock,
   mergeLiveTick,
   nextBarClose,
   parseBinanceStreamMessage,
-  spreadInfo,
 } from "./live";
 import { TIMEFRAME_GROUPS, TIMEFRAMES, isTimeframe } from "./types";
 import type { Candle } from "./types";
@@ -58,14 +55,6 @@ describe("timeframe catalog", () => {
 });
 
 describe("parseBinanceStreamMessage", () => {
-  it("parses wrapped bookTicker messages (string numbers included)", () => {
-    const out = parseBinanceStreamMessage({
-      stream: "btcusdt@bookTicker",
-      data: { u: 1, s: "BTCUSDT", b: "47000.10", B: "1.25", a: "47000.40", A: "0.75" },
-    });
-    expect(out).toEqual({ bid: 47000.1, ask: 47000.4, bidQty: 1.25, askQty: 0.75 });
-  });
-
   it("parses wrapped trade messages with millisecond timestamps", () => {
     const out = parseBinanceStreamMessage({
       stream: "btcusdt@trade",
@@ -74,10 +63,10 @@ describe("parseBinanceStreamMessage", () => {
     expect(out).toEqual({ last: 47000.25, lastTime: 1_700_000_123 });
   });
 
-  it("accepts raw payloads and rejects unrelated or malformed messages", () => {
-    expect(parseBinanceStreamMessage({ b: "1.5", a: "1.6", B: "2", A: "3" })).toEqual({ bid: 1.5, ask: 1.6, bidQty: 2, askQty: 3 });
+  it("accepts raw trade payloads and rejects unrelated or malformed messages", () => {
+    expect(parseBinanceStreamMessage({ e: "trade", p: "1.5", T: 1_700_000_000_000 })).toEqual({ last: 1.5, lastTime: 1_700_000_000 });
     expect(parseBinanceStreamMessage({ e: "kline", k: {} })).toBeNull();
-    expect(parseBinanceStreamMessage({ stream: "btcusdt@bookTicker", data: { b: "nope" } })).toBeNull();
+    expect(parseBinanceStreamMessage({ stream: "btcusdt@trade", data: { p: "nope" } })).toBeNull();
     expect(parseBinanceStreamMessage(null)).toBeNull();
   });
 });
@@ -148,32 +137,5 @@ describe("mergeLiveTick", () => {
     const next = mergeLiveTick(bars, { last: 512, lastTime: Date.UTC(2027, 0, 1) / 1000 + 10 }, "1M");
     expect(next).toHaveLength(2);
     expect(next[1]).toMatchObject({ time: Date.UTC(2027, 0, 1) / 1000, open: 500, close: 512 });
-  });
-});
-
-describe("spreadInfo", () => {
-  it("computes absolute and basis-point spread around the mid", () => {
-    const s = spreadInfo(100, 100.1)!;
-    expect(s.abs).toBeCloseTo(0.1, 10);
-    expect(s.bps).toBeCloseTo((0.1 / 100.05) * 10_000, 8);
-  });
-
-  it("returns null for missing, non-positive or crossed quotes", () => {
-    expect(spreadInfo(null, 100)).toBeNull();
-    expect(spreadInfo(100, null)).toBeNull();
-    expect(spreadInfo(100, 99)).toBeNull();
-    expect(spreadInfo(0, 100)).toBeNull();
-  });
-
-  it("formats tick-sized spreads and basis points without noisy trailing zeros", () => {
-    expect(formatSpreadPrice(0.01)).toBe("0.01");
-    expect(formatSpreadPrice(0.00012)).toBe("0.00012");
-    expect(formatSpreadPrice(1.2345)).toBe("1.23");
-    expect(formatSpreadPrice(25)).toBe("25");
-    expect(formatSpreadPrice(0)).toBe("0");
-    expect(formatSpreadBps(0)).toBe("0 bp");
-    expect(formatSpreadBps(0.002)).toBe("<0.01 bp");
-    expect(formatSpreadBps(1.234)).toBe("1.23 bp");
-    expect(formatSpreadBps(12.34)).toBe("12.3 bp");
   });
 });
