@@ -301,7 +301,7 @@ export const DRAWING_TOOLS: DrawingToolMeta[] = [
   { kind: "horizontalRay", label: "Horizontal ray", hint: "Click a price level; the ray extends to the right.", points: 1, group: "Trend tools" },
   { kind: "vertical", label: "Vertical line", hint: "Click a time.", points: 1, group: "Trend tools" },
   { kind: "crossLine", label: "Cross line", hint: "Click a point to draw horizontal and vertical lines.", points: 1, group: "Trend tools" },
-  { kind: "channel", label: "Parallel channel", hint: "Click two points along the channel.", points: 2, group: "Trend tools" },
+  { kind: "channel", label: "Parallel channel", hint: "Click two points along the channel, then a third to set its offset.", points: 3, group: "Trend tools" },
   { kind: "regressionTrend", label: "Regression trend", hint: "Click start and end to fit a regression channel ±2σ over the candles.", points: 2, group: "Trend tools" },
   { kind: "flatTopBottom", label: "Flat top/bottom", hint: "Click two points for the sloped side, then a third for the flat price level.", points: 3, group: "Trend tools" },
   { kind: "disjointChannel", label: "Disjoint channel", hint: "Click two points for the first line, then a third to place the parallel line.", points: 3, group: "Trend tools" },
@@ -310,7 +310,7 @@ export const DRAWING_TOOLS: DrawingToolMeta[] = [
 
   // Gann and Fibonacci tools
   { kind: "fib", label: "Fib retracement", hint: "Click swing start and swing end.", points: 2, group: "Gann and Fibonacci tools" },
-  { kind: "fibExt", label: "Trend-based fib extension", hint: "Click swing start and swing end.", points: 2, group: "Gann and Fibonacci tools" },
+  { kind: "fibExt", label: "Trend-based fib extension", hint: "Click the trend start, trend end, then the projection point (level 0).", points: 3, group: "Gann and Fibonacci tools" },
   { kind: "fibChannel", label: "Fib channel", hint: "Click trend start, trend end, then the channel width point.", points: 3, group: "Gann and Fibonacci tools" },
   { kind: "fibTimeZone", label: "Fib time zone", hint: "Click the start and end of the time unit.", points: 2, group: "Gann and Fibonacci tools" },
   { kind: "gannBox", label: "Gann box", hint: "Click two opposite corners for the Gann ratio box.", points: 2, group: "Gann and Fibonacci tools" },
@@ -318,16 +318,16 @@ export const DRAWING_TOOLS: DrawingToolMeta[] = [
 
   // Patterns
   { kind: "xabcd", label: "XABCD pattern", hint: "Click X, A, B, C then D to complete the harmonic pattern.", points: 5, group: "Patterns" },
-  { kind: "headShoulders", label: "Head and shoulders", hint: "Click left shoulder, neckline, head, neckline, right shoulder.", points: 5, group: "Patterns" },
+  { kind: "headShoulders", label: "Head and shoulders", hint: "Click the seven swing points: left shoulder, neckline, head, neckline, right shoulder.", points: 7, group: "Patterns" },
   { kind: "abcd", label: "ABCD pattern", hint: "Click A, B, C then D to complete the pattern.", points: 4, group: "Patterns" },
-  { kind: "trianglePattern", label: "Triangle pattern", hint: "Click upper start, lower start, upper end, lower end, then the apex.", points: 5, group: "Patterns" },
-  { kind: "threeDrives", label: "Three drives pattern", hint: "Click three drive extremes and the two retracements between them.", points: 5, group: "Patterns" },
+  { kind: "trianglePattern", label: "Triangle pattern", hint: "Click the four corners of the triangle.", points: 4, group: "Patterns" },
+  { kind: "threeDrives", label: "Three drives pattern", hint: "Click the seven drive and retracement points.", points: 7, group: "Patterns" },
   { kind: "elliottImpulse", label: "Elliott impulse wave (1·2·3·4·5)", hint: "Click six points: start, then waves 1 to 5.", points: 6, group: "Patterns" },
   { kind: "elliottCorrection", label: "Elliott correction wave (A·B·C)", hint: "Click start, A, B then C.", points: 4, group: "Patterns" },
 
   // Forecasting and measurement tools
-  { kind: "long", label: "Long position", hint: "Click the entry, then the stop. The target mirrors the risk at 1:1 until you drag it.", points: 2, group: "Forecasting and measurement tools" },
-  { kind: "short", label: "Short position", hint: "Click the entry, then the stop. The target mirrors the risk at 1:1 until you drag it.", points: 2, group: "Forecasting and measurement tools" },
+  { kind: "long", label: "Long position", hint: "Click the entry; drag the box, stop and target handles to size the trade.", points: 1, group: "Forecasting and measurement tools" },
+  { kind: "short", label: "Short position", hint: "Click the entry; drag the box, stop and target handles to size the trade.", points: 1, group: "Forecasting and measurement tools" },
   { kind: "anchoredVwap", label: "Anchored VWAP", hint: "Click a bar to anchor a VWAP line from that bar forward.", points: 1, group: "Forecasting and measurement tools" },
   { kind: "fixedRangeVolumeProfile", label: "Fixed range volume profile", hint: "Click two corners to bound a fixed-range volume profile.", points: 2, group: "Forecasting and measurement tools" },
   { kind: "anchoredVolumeProfile", label: "Anchored volume profile", hint: "Click a bar to anchor a volume profile from that bar to the latest candle.", points: 1, group: "Forecasting and measurement tools" },
@@ -339,7 +339,7 @@ export const DRAWING_TOOLS: DrawingToolMeta[] = [
   // Geometric shapes
   { kind: "brush", label: "Brush", hint: "Click and drag to draw a freehand line.", points: 0, group: "Geometric shapes" },
   { kind: "highlighter", label: "Highlighter", hint: "Click and drag to draw a translucent highlighter stroke.", points: 0, group: "Geometric shapes" },
-  { kind: "arrowMarker", label: "Arrow marker", hint: "Click to place a compact direction marker.", points: 1, group: "Geometric shapes" },
+  { kind: "arrowMarker", label: "Arrow marker", hint: "Click the tail, then the arrow head.", points: 2, group: "Geometric shapes" },
   { kind: "arrow", label: "Arrow", hint: "Click start and arrow tip.", points: 2, group: "Geometric shapes" },
   { kind: "arrowUp", label: "Arrow mark up", hint: "Click to place an up arrow marker.", points: 1, group: "Geometric shapes" },
   { kind: "arrowDown", label: "Arrow mark down", hint: "Click to place a down arrow marker.", points: 1, group: "Geometric shapes" },
@@ -347,7 +347,7 @@ export const DRAWING_TOOLS: DrawingToolMeta[] = [
   { kind: "rotatedRect", label: "Rotated rectangle", hint: "Click two points for one side, then a third for the width.", points: 3, group: "Geometric shapes" },
   { kind: "path", label: "Path", hint: "Click points along the path; double-click or Enter to finish.", points: 0, group: "Geometric shapes" },
   { kind: "circle", label: "Circle", hint: "Click the centre, then a point on the radius.", points: 2, group: "Geometric shapes" },
-  { kind: "ellipse", label: "Ellipse", hint: "Click two opposite corners of the bounding box.", points: 2, group: "Geometric shapes" },
+  { kind: "ellipse", label: "Ellipse", hint: "Click two ends of one axis, then a point on the other axis.", points: 3, group: "Geometric shapes" },
   { kind: "polyline", label: "Polyline", hint: "Click points to connect; double-click or Enter to finish.", points: 0, group: "Geometric shapes" },
   { kind: "triangle", label: "Triangle", hint: "Click three corners of the triangle.", points: 3, group: "Geometric shapes" },
   { kind: "arc", label: "Arc", hint: "Click three points on the arc.", points: 3, group: "Geometric shapes" },
@@ -355,8 +355,8 @@ export const DRAWING_TOOLS: DrawingToolMeta[] = [
 
   // Annotation tools
   { kind: "text", label: "Text", hint: "Click a location, then type inline or edit in properties.", points: 1, group: "Annotation tools" },
-  { kind: "note", label: "Note", hint: "Click to place a note; type inline or edit in properties.", points: 1, group: "Annotation tools" },
-  { kind: "priceNote", label: "Price note", hint: "Click a price level to attach a price note.", points: 1, group: "Annotation tools" },
+  { kind: "note", label: "Note", hint: "Click the anchor, then the label position; type inline.", points: 2, group: "Annotation tools" },
+  { kind: "priceNote", label: "Price note", hint: "Click the price point, then the line end; type inline.", points: 2, group: "Annotation tools" },
   { kind: "callout", label: "Callout", hint: "Click the chart point, then the label position.", points: 2, group: "Annotation tools" },
   { kind: "priceLabel", label: "Price label", hint: "Click a point to tag its price.", points: 1, group: "Annotation tools" },
   { kind: "flagMark", label: "Flag mark", hint: "Click to place a flag marker; add text in properties.", points: 1, group: "Annotation tools" },
@@ -546,7 +546,7 @@ export interface ChartState {
   setToolStyle: (kind: DrawingKind, patch: Partial<ToolStyle>) => void;
 
   snapshotDrawings: () => void;
-  addDrawing: (key: string, drawing: Omit<Drawing, "id" | "createdAt">) => string;
+  addDrawing: (key: string, drawing: Omit<Drawing, "id" | "createdAt">, id?: string) => string;
   updateDrawing: (key: string, id: string, patch: Partial<Drawing>, history?: boolean) => void;
   removeDrawing: (key: string, id: string) => void;
   reorderDrawing: (key: string, id: string, direction: "front" | "back") => void;
@@ -844,8 +844,9 @@ export const useChart = create<ChartState>()(
         const { drawings, past } = get();
         set({ past: [...past, drawings].slice(-MAX_HISTORY), future: [] });
       },
-      addDrawing: (key, drawing) => {
-        const id = uid("dr");
+      addDrawing: (key, drawing, givenId) => {
+        const existing = get().drawings[key] ?? [];
+        const id = givenId && !existing.some((d) => d.id === givenId) ? givenId : uid("dr");
         const now = new Date().toISOString();
         const full: Drawing = { ...drawing, id, createdAt: now, updatedAt: now };
         const { drawings, past, drawingUpdatedAt } = get();
